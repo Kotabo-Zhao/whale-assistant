@@ -8,6 +8,7 @@ import { runtimeBridge } from '../platform/native'
 import { KnowledgeDialog } from './KnowledgeDialog'
 import { CaptureReader, CaptureShelf } from './KnowledgeCaptures'
 import { MemoryDreamingPanel } from './MemoryDreamingPanel'
+import { MemoryGalaxyPanel } from './MemoryGalaxyPanel'
 import './CompanionWorkspace.css'
 
 type Panel = 'reminders' | 'knowledge' | 'memory'
@@ -192,6 +193,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
   const [memoryDomain, setMemoryDomain] = useState<'all' | 'profile' | 'preference' | 'project' | 'people' | 'routine' | 'constraint'>('all')
   const [watchlist, setWatchlist] = useState<Array<{ id: string; title: string; category: string; dueAtMs: number; actionHint: string; status: string }>>([])
   const [memoryOrder, setMemoryOrder] = useState<'recent' | 'oldest' | 'source' | 'type'>('recent')
+  const [memoryViewMode, setMemoryViewMode] = useState<'galaxy' | 'list'>('galaxy')
   const [memorySelectionMode, setMemorySelectionMode] = useState(false)
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(() => new Set())
   const [knowledgeSource, setKnowledgeSource] = useState<KnowledgeSource | 'all'>('all')
@@ -697,8 +699,39 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           </div>
         </section>
       )}
-      {panel === 'memory' && <MemoryDreamingPanel onMutated={() => setRevision(v => v + 1)} />}
       {panel === 'memory' && (
+        <div className="memory-view-switch" role="tablist" aria-label="记忆视图切换">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={memoryViewMode === 'galaxy'}
+            className={memoryViewMode === 'galaxy' ? 'is-active' : ''}
+            onClick={() => setMemoryViewMode('galaxy')}
+          >
+            星图
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={memoryViewMode === 'list'}
+            className={memoryViewMode === 'list' ? 'is-active' : ''}
+            onClick={() => setMemoryViewMode('list')}
+          >
+            列表
+          </button>
+        </div>
+      )}
+      {panel === 'memory' && memoryViewMode === 'galaxy' && (
+        <MemoryGalaxyPanel
+          rows={memoryList}
+          onEdit={row => { setEditing(row); setText(row.text); setWriting(true) }}
+          onTogglePin={row => { void run({ operation: 'memoryUpdateMeta', id: row.id, pinned: row.pinned !== true }, row.pinned === true ? '已取消置顶。' : '已置顶为高权重记忆。') }}
+          onDelete={row => { if (window.confirm('删除这条记忆？')) void run({ operation: 'memoryDelete', id: row.id, expected: expected(row), expectedText: row.text }, '已删除。') }}
+          onMutated={() => setRevision(v => v + 1)}
+        />
+      )}
+      {panel === 'memory' && memoryViewMode === 'list' && <MemoryDreamingPanel onMutated={() => setRevision(v => v + 1)} />}
+      {panel === 'memory' && memoryViewMode === 'list' && (
         <div className="memory-domain-bar" role="group" aria-label="按语义域筛选记忆">
           {([
             ['all', '全部'],
@@ -721,7 +754,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           ))}
         </div>
       )}
-      {panel === 'memory' ? <><div className="memory-groups">{groups.map(group => <details className="memory-group" key={group.name} open={query.trim() ? true : undefined}>
+      {panel === 'memory' ? <>{memoryViewMode === 'list' && <div className="memory-groups">{groups.map(group => <details className="memory-group" key={group.name} open={query.trim() ? true : undefined}>
         <summary><span>{group.name}</span><small>{group.rows.length} 条</small></summary>
         <div className="workspace-list">{group.rows.map(row => <article className="workspace-card workspace-memory-card" data-status={row.status === 'pending' ? 'pending' : 'confirmed'} key={row.id}
           onTouchStart={event => { if (!memorySelectionMode && event.touches.length === 1) swipeStart.current = { x: event.touches[0].clientX, y: event.touches[0].clientY, id: row.id } }}
@@ -739,7 +772,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           </details>
           {!memorySelectionMode && revealedMemory === row.id && <button type="button" className="memory-delete" onClick={() => { if (window.confirm('删除这条记忆？')) void run({ operation: 'memoryDelete', id: row.id, expected: expected(row), expectedText: row.text }, '已删除。') }}>删除</button>}
         </article>)}</div>
-</details>)}</div>{memoryNextBefore !== null && query.trim() === '' && <button className="button button-secondary" type="button" disabled={busy || loadingMoreMemory} onClick={() => { void loadMoreMemory() }}>{loadingMoreMemory ? '正在加载记忆…' : '加载更多记忆'}</button>}</> : <><div className="workspace-list">{list.map(row => <article className="workspace-card" key={row.id}>{knowledgeSelectionMode && <label className="memory-selection"><input type="checkbox" checked={selectedKnowledgeIds.has(row.id)} onChange={() => toggleKnowledgeSelection(row.id)} aria-label={`选择资料：${typeof row.displayName === 'string' && row.displayName !== '' ? row.displayName : row.text}`} />选择</label>}<div className="knowledge-card-copy">{canPreviewKnowledgeImage(row) && <KnowledgeThumbnail row={row} />}{library ? <button type="button" className="library-result" aria-pressed={knowledgeSelectionMode ? selectedKnowledgeIds.has(row.id) : undefined} onClick={() => knowledgeSelectionMode ? toggleKnowledgeSelection(row.id) : showKnowledgeView(row, row.source === 'original' || !!row.documentId ? 'reader' : 'detail')}>
+</details>)}</div>}{memoryNextBefore !== null && query.trim() === '' && <button className="button button-secondary" type="button" disabled={busy || loadingMoreMemory} onClick={() => { void loadMoreMemory() }}>{loadingMoreMemory ? '正在加载记忆…' : '加载更多记忆'}</button>}</> : <><div className="workspace-list">{list.map(row => <article className="workspace-card" key={row.id}>{knowledgeSelectionMode && <label className="memory-selection"><input type="checkbox" checked={selectedKnowledgeIds.has(row.id)} onChange={() => toggleKnowledgeSelection(row.id)} aria-label={`选择资料：${typeof row.displayName === 'string' && row.displayName !== '' ? row.displayName : row.text}`} />选择</label>}<div className="knowledge-card-copy">{canPreviewKnowledgeImage(row) && <KnowledgeThumbnail row={row} />}{library ? <button type="button" className="library-result" aria-pressed={knowledgeSelectionMode ? selectedKnowledgeIds.has(row.id) : undefined} onClick={() => knowledgeSelectionMode ? toggleKnowledgeSelection(row.id) : showKnowledgeView(row, row.source === 'original' || !!row.documentId ? 'reader' : 'detail')}>
           <span className="result-kind" data-kind={knowledgeFileTypeLabel(row)}>{knowledgeFileTypeLabel(row)}</span>
           <span className="result-title">{typeof row.displayName === 'string' && row.displayName ? row.displayName : row.text.split('\n', 1)[0].slice(0, 80)}</span>
           <span className="result-excerpt">{row.source !== 'original' && (typeof row.displayName === 'string' || !!knowledgeQuery || row.text.length > 80) ? <KnowledgeExcerpt text={row.text} query={knowledgeQuery} /> : null}</span>
