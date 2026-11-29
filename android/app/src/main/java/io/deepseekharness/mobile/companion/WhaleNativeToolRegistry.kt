@@ -575,6 +575,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         if (includePhone) {
             array.put(schema("whale_phone_apps", "按名称或拼音检索手机已安装应用及包名。", mapOf("query" to "应用名或关键词"), listOf("query")))
             array.put(schema("whale_phone_launch", "在手机上启动指定包名的目标应用。", mapOf("packageName" to "目标应用完整包名"), listOf("packageName")))
+            array.put(schema("whale_phone_deep_link", "纯本地一步直达系统设置页或高频 App 搜索/导航页（0 费用、跳过桌面翻页点击）。", mapOf("target" to "直达目标：wifi/bluetooth/display/sound/battery/accessibility/apps/location/settings/amap_search/amap_nav/taobao_search/meituan_search/bilibili_search/xhs_search/dial/browser", "query" to "可选：搜索关键词、目的地、号码或网址"), listOf("target")))
             array.put(schema("whale_phone_ui_tree", "极速读取当前屏幕精简控件树（自动剪枝布局噪声、分配 #ref 编号与中心坐标，自动屏蔽密码/支付/系统敏感界面）。", emptyMap(), emptyList()))
             array.put(schema(
                 "whale_phone_action",
@@ -961,6 +962,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         "whale_worker_board",
         "whale_todo_write",
         "whale_phone_launch",
+        "whale_phone_deep_link",
         "whale_phone_action",
         "whale_phone_batch",
         "whale_phone_back",
@@ -1936,6 +1938,23 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     app.startActivity(intent)
                     ToolOutcome(name, "启动手机应用", true, JSONObject().put("launched", pkg).toString(), mutating = true)
                 }
+                "whale_phone_deep_link" -> {
+                    val target = args.str("target").trim()
+                    val query = args.str("query", "").trim()
+                    require(target.isNotEmpty()) { "请提供直达目标 target" }
+                    val outcome = WhalePhoneDeepLinkRouter.launch(app, target, query)
+                    ToolOutcome(
+                        name,
+                        outcome.detail,
+                        outcome.ok,
+                        JSONObject()
+                            .put("ok", outcome.ok)
+                            .put("target", outcome.target)
+                            .put("detail", outcome.detail)
+                            .toString(),
+                        mutating = true,
+                    )
+                }
                 "whale_phone_ui_tree" -> {
                     val service = DeepSeekAccessibilityService.current()
                         ?: run {
@@ -1944,7 +1963,16 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         }
                         ?: throw IllegalStateException("无障碍服务未开启或未连上，可调用 whale_automation_heal 或在「我的 → 自动化设置」一键修复")
                     val res = withPhoneControlNotice("正在读取屏幕…") { service.fastControl("fastTree", "") }
-                    ToolOutcome(name, "极速读取精简控件树", res.ok, res.text)
+                    val enriched = if (res.ok) {
+                        runCatching {
+                            val obj = JSONObject(res.text)
+                            val pkg = obj.optString("packageName", "").trim()
+                            val card = WhaleMobileAppTipsStore.formatCompactHint(WhaleMobileAppTipsStore.load(app, pkg))
+                            if (card.isNotBlank()) obj.put("appCard", card)
+                            obj.toString()
+                        }.getOrDefault(res.text)
+                    } else res.text
+                    ToolOutcome(name, "极速读取精简控件树", res.ok, enriched)
                 }
                 "whale_phone_action" -> {
                     val service = DeepSeekAccessibilityService.current()

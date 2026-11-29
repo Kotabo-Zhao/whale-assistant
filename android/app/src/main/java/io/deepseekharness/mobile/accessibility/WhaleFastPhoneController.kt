@@ -38,7 +38,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val error: String? = null,
     )
 
-    fun captureScreenJpeg(annotateRefs: Boolean = false): ScreenCaptureResult {
+    fun captureScreenJpeg(annotateRefs: Boolean = true): ScreenCaptureResult {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return ScreenCaptureResult(false, error = "无障碍截屏需要 Android 11（API 30）及以上系统")
         }
@@ -218,13 +218,24 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
 
         val results = JSONArray()
         var allOk = true
+        var driftReason = ""
         for (i in 0 until count) {
             val step = stepsArr.optJSONObject(i) ?: continue
-            val res = executeSingleAction(step)
+            val stepAction = step.optString("action", "").trim().lowercase()
+            val (beforePkg, beforeFp) = currentTreeFingerprint()
+            var res = executeSingleAction(step)
+            // 若未找到目标控件，先尝试本地静默清理开屏广告/推广弹窗并重试一次（零额外模型调用）
+            if (!res.ok && res.errorCode == "ACCESSIBILITY_NODE_NOT_FOUND") {
+                val dismissed = performDismissPopup()
+                if (dismissed.ok) {
+                    SystemClock.sleep(260L)
+                    res = executeSingleAction(step)
+                }
+            }
             results.put(
                 JSONObject()
                     .put("step", i + 1)
-                    .put("action", step.optString("action", ""))
+                    .put("action", stepAction)
                     .put("ok", res.ok)
                     .put("detail", res.text.take(180)),
             )
@@ -233,8 +244,22 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                 break
             }
             if (i < count - 1) {
-                val settleMs = step.optLong("waitMs", DEFAULT_STEP_SETTLE_MS).coerceIn(40L, 1200L)
+                val settleMs = step.optLong("waitMs", DEFAULT_STEP_SETTLE_MS).coerceIn(120L, 1200L)
                 SystemClock.sleep(settleMs)
+                val (afterPkg, afterFp) = currentTreeFingerprint()
+                val drift = WhalePhoneControlEnhancer.detectBatchDrift(
+                    action = stepAction,
+                    beforePkg = beforePkg,
+                    afterPkg = afterPkg,
+                    beforeFingerprint = beforeFp,
+                    afterFingerprint = afterFp,
+                    expectedCrossApp = step.optBoolean("allowAppSwitch", false),
+                )
+                if (drift.drifted) {
+                    driftReason = drift.reason
+                    allOk = false
+                    break
+                }
             }
         }
         SystemClock.sleep(100L)
@@ -243,6 +268,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             .put("ok", allOk)
             .put("executed", results.length())
             .put("results", results)
+            .apply { if (driftReason.isNotEmpty()) put("driftDetected", true).put("driftReason", driftReason) }
         if (afterTree.ok) {
             out.put("screen", runCatching { JSONObject(afterTree.text) }.getOrElse { afterTree.text })
         }
@@ -275,6 +301,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             "swipe", "scroll_forward", "scroll_backward" -> performSwipe(args, action)
             "click", "long_click" -> performTapOrClick(root, pkg, args, longClick = action == "long_click")
             "input", "settext" -> performInput(root, pkg, args)
+            "dismiss_popup", "close_ad" -> performDismissPopup()
             else -> DeviceCommandResult(false, 1, "不支持的操作类型：$action", false, "FAST_ACTION_UNSUPPORTED")
         }
     }
@@ -300,6 +327,15 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                     val clickable = findClickableAncestor(liveNode)
                     val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
                     if (clickable != null && clickable.performAction(act)) {
+                        val beforeFp = currentTreeFingerprint().second
+                        SystemClock.sleep(200L)
+                        val afterFp = currentTreeFingerprint().second
+                        if (beforeFp.isNotEmpty() && beforeFp == afterFp) {
+                            val gestured = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
+                            if (gestured) {
+                                return DeviceCommandResult(true, 0, "已通过 #${ref} 点击并手势校验补点「${hit.label.ifBlank { hit.viewId }}」", false, null)
+                            }
+                        }
                         return DeviceCommandResult(true, 0, "已通过 #${ref} 点击「${hit.label.ifBlank { hit.viewId }}」", false, null)
                     }
                 }
@@ -359,6 +395,31 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         }
 
         return DeviceCommandResult(false, 1, "未找到匹配目标控件（请先刷新屏幕控件树或检查 #ref/text）", false, "ACCESSIBILITY_NODE_NOT_FOUND")
+    }
+
+    private fun currentTreeFingerprint(): Pair<String, String> {
+        val pair = requireSafeRoot() ?: return "" to ""
+        val (root, pkg) = pair
+        val metrics = service.resources.displayMetrics
+        val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, 48)
+        return pkg to WhalePhoneControlEnhancer.computeFingerprint(pkg, compact)
+    }
+
+    private fun performDismissPopup(): DeviceCommandResult {
+        val pair = requireSafeRoot() ?: return safeGuardError()
+        val (root, pkg) = pair
+        val metrics = service.resources.displayMetrics
+        val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
+        val popupTarget = WhalePhoneControlEnhancer.findDismissiblePopupTarget(compact)
+            ?: return DeviceCommandResult(false, 1, "当前页面未检测到可安全关闭的开屏广告或推广弹窗", false, "POPUP_NOT_FOUND")
+        val ok = dispatchTapGesture(popupTarget.cx.toFloat(), popupTarget.cy.toFloat(), 55L)
+        return DeviceCommandResult(
+            ok,
+            if (ok) 0 else 1,
+            if (ok) "已自动关闭弹窗「${popupTarget.label}」($pkg)" else "尝试关闭弹窗失败",
+            false,
+            if (ok) null else "POPUP_DISMISS_FAILED",
+        )
     }
 
     private fun performInput(root: AccessibilityNodeInfo, pkg: String, args: JSONObject): DeviceCommandResult {
