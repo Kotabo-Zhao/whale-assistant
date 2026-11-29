@@ -326,6 +326,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val effectiveBudget = budgetProgress
         val routeDecision = WhaleModelRouter.routeWithPrefs(app, rawEndpoint.model, trimmed, images.isNotEmpty(), effectiveBudget)
         val endpoint = rawEndpoint.copy(model = routeDecision.model)
+        val memorySteeringHint = when (routeDecision.tier) {
+            WhaleModelRouter.Tier.FAST -> "\n[记忆策略] 回答涉及主人偏好、过往项目或个人资料的问题前，务必先调用 whale_recall 核对记忆与主题百科，避免凭空猜测。"
+            else -> "\n[记忆策略] 记忆库用于跨会话保存重要事实、长期偏好与已验证规律；是否读写记忆由你结合上下文自主判断，优先信赖已验证条目。"
+        }
         val fallbackEndpoints = allEndpoints.drop(1)
         val expandedCategories = mutableSetOf<String>()
         val expandedDynamicNames = mutableSetOf<String>()
@@ -365,7 +369,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                             "3. 调用工具前先核对用途与参数：查时间、数学计算、定时等待或文件处理直接用内置 Python `whale_code_run`（单次最高支持 180 秒），不要盲调网络抓取或无关工具；\n" +
                             "4. 完成后输出简洁清晰的结构化交付报告（含产出文件路径、关键数据与校验结果）。"
                     } else {
-                        buildStaticSystemPrompt(activePersona)
+                        buildStaticSystemPrompt(activePersona) + memorySteeringHint
                     },
                 ),
         )
@@ -1134,6 +1138,13 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             if (skillCatalog.isNotBlank()) addSec("skills", 2, 240, skillCatalog)
             val mcpSummary = WhaleMcpManager.promptSummary(app)
             if (mcpSummary.isNotBlank()) addSec("mcp", 2, 180, mcpSummary)
+        }
+
+        // 薄索引常驻注入（借鉴 Claude Code MEMORY.md：只注目录与已验证硬约束，明细按需 whale_recall 深读）
+        runCatching {
+            val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
+            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 640)
+            if (thinIndex.isNotBlank()) addSec("memory_index", 1, 640, thinIndex)
         }
 
         // RAG 语义门控：纯控制/短指令不盲目注入无关记忆，有效问题才触发并行 RAG 并与上方档案/待办自动去重

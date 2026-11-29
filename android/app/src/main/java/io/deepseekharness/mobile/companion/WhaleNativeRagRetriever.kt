@@ -31,13 +31,20 @@ internal object WhaleNativeRagRetriever {
         val knowledgeFuture = pool.submit(Callable { fetchKnowledgeSnippets(app, clippedQuery) })
         val memoryFuture = pool.submit(Callable { fetchMemorySnippets(app, clippedQuery) })
 
+        val wikis = runCatching { WhaleTopicWikiStore.searchSnippets(app, clippedQuery, limit = 2, maxChars = 320) }.getOrDefault(emptyList())
         val knowledge = runCatching { knowledgeFuture.get(600L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         val memories = runCatching { memoryFuture.get(400L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
 
-        if (knowledge.isEmpty() && memories.isEmpty()) return ""
+        if (wikis.isEmpty() && knowledge.isEmpty() && memories.isEmpty()) return ""
 
         return buildString {
-            append("\n[自动 RAG 检索上下文 — 仅在相关时引用，禁止编造未提及细节]\n")
+            append("\n[自动 RAG + 主题百科融合检索 — 仅在相关时引用，禁止编造未提及细节]\n")
+            if (wikis.isNotEmpty()) {
+                append("相关主题百科摘要：\n")
+                wikis.forEachIndexed { idx, text ->
+                    append("- [百科#").append(idx + 1).append("] ").append(text).append('\n')
+                }
+            }
             if (memories.isNotEmpty()) {
                 append("相关长期记忆：\n")
                 memories.forEachIndexed { idx, text ->

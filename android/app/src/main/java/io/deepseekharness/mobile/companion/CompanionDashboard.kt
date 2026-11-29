@@ -313,6 +313,20 @@ internal class CompanionDashboard(private val context: Context) {
                     .put("memories", memMatches)
                     .put("knowledge", knMatches)
             }
+            "memoryDreamStatus" -> WhaleDreamingEngine.status(context)
+            "memoryDreamRun" -> WhaleDreamingEngine.run(context, trigger = "manual")
+            "memoryDreamConfig" -> {
+                WhaleDreamingEngine.setAutoDreamEnabled(context, request.optBoolean("enabled", true))
+                WhaleDreamingEngine.status(context)
+            }
+            "memoryDreamResolve" -> WhaleDreamingEngine.resolveIssue(
+                context = context,
+                action = text("action"),
+                targetId = text("targetId"),
+                replacementId = text("replacementId"),
+            )
+            "memoryWikiList" -> JSONObject().put("ok", true).put("items", WhaleTopicWikiStore.listJson(context))
+            "memoryWikiDelete" -> JSONObject().put("ok", WhaleTopicWikiStore.delete(context, text("slug")))
             "memoryList" -> {
                 val store = CompanionStore(context)
                 val suggestions = if (store.notificationMemorySuggestions)

@@ -15,6 +15,12 @@ import java.util.Locale
  */
 internal object WhaleMemoryTaxonomy {
 
+    enum class Verification(val key: String) {
+        VERIFIED("verified"),
+        UNVERIFIED("unverified"),
+        REFUTED("refuted"),
+    }
+
     enum class Category(val key: String, val label: String) {
         PROFILE("profile", "个人画像"),
         PREFERENCE("preference", "偏好习惯"),
@@ -105,11 +111,21 @@ internal object WhaleMemoryTaxonomy {
         if (existingTags == null || existingTags.length() == 0) {
             row.put("tags", JSONArray(extractTags(text)))
         }
+        val existingVer = row.optString("verification", "").trim().lowercase(Locale.ROOT)
+        val normalizedVer = when (existingVer) {
+            Verification.VERIFIED.key, Verification.UNVERIFIED.key, Verification.REFUTED.key -> existingVer
+            else -> {
+                val src = row.optString("source", "").lowercase(Locale.ROOT)
+                if (pinned || src in setOf("user", "manual", "profile", "chat_explicit")) Verification.VERIFIED.key else Verification.UNVERIFIED.key
+            }
+        }
+        row.put("verification", normalizedVer)
         return row
     }
 
     fun isExpiredOrSuperseded(row: JSONObject, nowMs: Long = System.currentTimeMillis()): Boolean {
         if (row.optString("supersededBy", "").isNotBlank()) return true
+        if (row.optString("verification", "").equals(Verification.REFUTED.key, ignoreCase = true)) return true
         val exp = row.optLong("expiresAtMs", 0L)
         return exp > 0L && exp < nowMs
     }
@@ -166,11 +182,12 @@ internal object WhaleMemoryTaxonomy {
             }
 
             val pinnedBonus = if (row.optBoolean("pinned", false)) 0.25 else 0.0
+            val verifiedBonus = if (row.optString("verification") == Verification.VERIFIED.key) 0.16 else 0.0
             val salienceScore = (row.optInt("salience", 3).coerceIn(1, 5) / 5.0) * 0.22
             val updatedMs = row.optLong("updatedAt", row.optLong("createdAt", nowMs))
             val ageDays = ((nowMs - updatedMs).coerceAtLeast(0L) / 86_400_000.0)
             val recencyScore = (1.0 / (1.0 + ageDays / 30.0)) * 0.12
-            val totalScore = lexicalScore * 0.66 + salienceScore + recencyScore + pinnedBonus
+            val totalScore = lexicalScore * 0.66 + salienceScore + recencyScore + pinnedBonus + verifiedBonus
             row to totalScore
         }
             .sortedByDescending { it.second }
@@ -214,6 +231,66 @@ internal object WhaleMemoryTaxonomy {
         return JSONObject()
             .put("activeSummaryCount", activeTotal)
             .put("categories", grouped)
+    }
+
+    /**
+     * 借鉴 Claude Code MEMORY.md 的「薄索引常驻」机制：
+     * 严格控制在 [maxChars] 内，只输出已验证硬约束 + 6 域主题标签目录 + 主题百科入口，
+     * 让模型首轮即拥有全局知识地图，明细按需通过 whale_recall 下钻。
+     */
+    fun buildThinIndex(
+        rows: List<JSONObject>,
+        wikiTitles: List<String> = emptyList(),
+        maxChars: Int = 1_100,
+        nowMs: Long = System.currentTimeMillis(),
+    ): String {
+        val active = rows
+            .map { enrichRow(JSONObject(it.toString())) }
+            .filterNot { isExpiredOrSuperseded(it, nowMs) }
+        if (active.isEmpty() && wikiTitles.isEmpty()) return ""
+
+        val out = StringBuilder()
+        out.append("[记忆目录索引 — 明细请用 whale_recall 按需深读]
+")
+
+        val verifiedConstraints = active
+            .filter { it.optString("category") == Category.CONSTRAINT.key && it.optString("verification") == Verification.VERIFIED.key }
+            .sortedByDescending { it.optInt("salience", 3) }
+            .take(4)
+        if (verifiedConstraints.isNotEmpty()) {
+            out.append("硬约束: ")
+            out.append(verifiedConstraints.joinToString("；") { it.optString("text", "").trim().take(48) })
+            out.append('
+')
+        }
+
+        val catLines = ArrayList<String>()
+        for (cat in Category.values()) {
+            val items = active.filter { it.optString("category") == cat.key }
+            if (items.isEmpty()) continue
+            val tags = LinkedHashSet<String>()
+            items.sortedByDescending {
+                (if (it.optString("verification") == Verification.VERIFIED.key) 10 else 0) + it.optInt("salience", 3)
+            }.forEach { item ->
+                val arr = item.optJSONArray("tags")
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optString(i).trim().takeIf(String::isNotEmpty)?.let(tags::add)
+                    }
+                }
+            }
+            val preview = if (tags.isNotEmpty()) tags.take(5).joinToString("/") else items.first().optString("text", "").take(22)
+            catLines.add("${cat.label}(${items.size}): $preview")
+        }
+        if (catLines.isNotEmpty()) {
+            out.append("分域目录: ").append(catLines.joinToString(" | ")).append('
+')
+        }
+        if (wikiTitles.isNotEmpty()) {
+            out.append("主题百科: ").append(wikiTitles.take(10).joinToString("、")).append('
+')
+        }
+        return out.toString().trim().take(maxChars)
     }
 
     /**

@@ -64,6 +64,7 @@ class MainActivity : BridgeActivity() {
         if (semantic.enabled && !semantic.isComplete()) runCatching { io.deepseekharness.mobile.companion.SemanticIndexJobs.schedule(applicationContext, 5_000) }
         io.deepseekharness.mobile.companion.CompanionRecurringReminder.requestRecovery(applicationContext)
         io.deepseekharness.mobile.companion.WorkerRuntimeWake.resumeInterrupted(applicationContext)
+        io.deepseekharness.mobile.companion.WhaleDreamingJob.schedule(applicationContext)
         AppWindowInsets.apply(this)
         handleExternalFileIntent(intent, acceptText = savedInstanceState == null)
         applySystemFontScale()
