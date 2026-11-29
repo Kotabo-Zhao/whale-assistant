@@ -7,6 +7,7 @@ import { Bell, BookOpen, Brain, Download, Upload, RefreshCw, Search, PenLine, Sh
 import { runtimeBridge } from '../platform/native'
 import { KnowledgeDialog } from './KnowledgeDialog'
 import { CaptureReader, CaptureShelf } from './KnowledgeCaptures'
+import { MemoryDreamingPanel } from './MemoryDreamingPanel'
 import './CompanionWorkspace.css'
 
 type Panel = 'reminders' | 'knowledge' | 'memory'
@@ -696,6 +697,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           </div>
         </section>
       )}
+      {panel === 'memory' && <MemoryDreamingPanel onMutated={() => setRevision(v => v + 1)} />}
       {panel === 'memory' && (
         <div className="memory-domain-bar" role="group" aria-label="按语义域筛选记忆">
           {([

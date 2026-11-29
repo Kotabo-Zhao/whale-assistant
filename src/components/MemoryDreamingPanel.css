@@ -1,0 +1,226 @@
+.dream-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px 13px;
+  margin: 4px 0 8px;
+  border-radius: var(--radius-card, 16px);
+  background: var(--surface);
+  border: 1px solid var(--line-faint, var(--line));
+}
+
+.dream-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.dream-head-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dream-head-copy strong {
+  font-size: 0.9rem;
+  color: var(--ink);
+}
+
+.dream-head-copy small {
+  font-size: 0.74rem;
+  color: var(--muted);
+}
+
+.dream-run-btn {
+  padding: 6px 12px;
+  font-size: 0.78rem;
+  white-space: nowrap;
+}
+
+.dream-metrics {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.dream-metric {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 7px 4px;
+  border-radius: var(--radius-inner, 11px);
+  background: var(--surface-muted);
+}
+
+.dream-metric strong {
+  font-size: 0.98rem;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.dream-metric strong.is-warn {
+  color: var(--warn, #d97706);
+}
+
+.dream-metric span {
+  font-size: 0.68rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.dream-toggle-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-inner, 11px);
+  background: var(--surface-muted);
+}
+
+.dream-toggle-row span {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.dream-toggle-row strong {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.dream-toggle-row small {
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.dream-notice {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--blue);
+  background: var(--blue-soft);
+  padding: 7px 10px;
+  border-radius: var(--radius-inner, 10px);
+}
+
+.dream-disclosure {
+  border-top: 1px solid var(--line-faint, var(--line));
+  padding-top: 8px;
+}
+
+.dream-disclosure summary {
+  cursor: pointer;
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.dream-issue-list,
+.dream-wiki-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+.dream-issue-card,
+.dream-wiki-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 9px 10px;
+  border-radius: var(--radius-inner, 11px);
+  background: var(--surface-muted);
+}
+
+.dream-issue-topic {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.dream-diff-row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 0.8rem;
+  color: var(--ink);
+  line-height: 1.45;
+}
+
+.dream-tag {
+  flex: none;
+  font-size: 0.68rem;
+  font-weight: 700;
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+.dream-tag.is-old {
+  background: rgba(239, 68, 68, 0.14);
+  color: #dc2626;
+}
+
+.dream-tag.is-new {
+  background: rgba(16, 185, 129, 0.16);
+  color: #059669;
+}
+
+.dream-stale-text {
+  font-size: 0.8rem;
+  color: var(--ink);
+}
+
+.dream-issue-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.dream-wiki-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  cursor: pointer;
+}
+
+.dream-wiki-top strong {
+  display: block;
+  font-size: 0.84rem;
+  color: var(--ink);
+}
+
+.dream-wiki-top small {
+  font-size: 0.71rem;
+  color: var(--muted);
+}
+
+.dream-wiki-toggle {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--blue);
+  white-space: nowrap;
+}
+
+.dream-wiki-summary {
+  margin: 0;
+  font-size: 0.78rem;
+  color: var(--muted);
+  line-height: 1.45;
+}
+
+.dream-wiki-body pre {
+  margin: 4px 0 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: 0.76rem;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-word;
+}

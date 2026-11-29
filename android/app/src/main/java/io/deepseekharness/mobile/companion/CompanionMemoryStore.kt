@@ -328,6 +328,52 @@ class CompanionMemoryStore(context: Context) {
         WhaleMemoryTaxonomy.buildDigest(list)
     }
 
+    fun thinIndexForAgent(wikiTitles: List<String> = emptyList(), maxChars: Int = 1_100): String = synchronized(lock) {
+        val all = load()
+        val list = buildList {
+            for (i in 0 until all.length()) all.optJSONObject(i)?.let(::add)
+        }
+        WhaleMemoryTaxonomy.buildThinIndex(list, wikiTitles = wikiTitles, maxChars = maxChars)
+    }
+
+    internal fun applyDreamingUpdates(
+        supersedeMap: Map<String, String>,
+        verifyIds: Set<String>,
+        refuteIds: Set<String>,
+    ): Int = synchronized(lock) {
+        if (supersedeMap.isEmpty() && verifyIds.isEmpty() && refuteIds.isEmpty()) return@synchronized 0
+        val rows = load()
+        val now = System.currentTimeMillis()
+        var changed = 0
+        for (i in 0 until rows.length()) {
+            val row = rows.optJSONObject(i) ?: continue
+            val id = row.optString("id")
+            var dirty = false
+            supersedeMap[id]?.let { keeper ->
+                if (row.optString("supersededBy") != keeper) {
+                    row.put("supersededBy", keeper)
+                    dirty = true
+                }
+            }
+            if (id in verifyIds && row.optString("verification") != WhaleMemoryTaxonomy.Verification.VERIFIED.key) {
+                row.put("verification", WhaleMemoryTaxonomy.Verification.VERIFIED.key)
+                row.put("salience", maxOf(row.optInt("salience", 3), 4))
+                dirty = true
+            }
+            if (id in refuteIds && row.optString("verification") != WhaleMemoryTaxonomy.Verification.REFUTED.key) {
+                row.put("verification", WhaleMemoryTaxonomy.Verification.REFUTED.key)
+                dirty = true
+            }
+            if (dirty) {
+                WhaleMemoryTaxonomy.enrichRow(row)
+                row.put("updatedAt", now)
+                changed++
+            }
+        }
+        if (changed > 0) write(rows)
+        changed
+    }
+
     fun clearForUser() = synchronized(lock) {
         val rows = load()
         val blocked = prefs.getStringSet("memory_deleted_hashes", emptySet()).orEmpty().toMutableSet()
