@@ -42,7 +42,9 @@ internal object WhaleVisionScreenAnalyzer {
 
         val b64 = Base64.encodeToString(jpeg, Base64.NO_WRAP)
         val dataUrl = "data:image/jpeg;base64,$b64"
-        val treeHint = if (uiTreeSummary.isNotBlank()) "\n当前页面精简控件树（优先匹配对应 #ref 编号）：\n${uiTreeSummary.take(1600)}" else ""
+        val appCardText = runCatching { WhaleMobileAppTipsStore.formatCompactHint(WhaleMobileAppTipsStore.load(app, packageName)) }.getOrDefault("")
+        val appCardHint = if (appCardText.isNotBlank()) "\n当前应用本地经验卡片（App Card）：\n$appCardText" else ""
+        val treeHint = (if (uiTreeSummary.isNotBlank()) "\n当前页面精简控件树（优先匹配对应 #ref 编号）：\n${uiTreeSummary.take(4200)}" else "") + appCardHint
         val prompt = if (locateTarget) {
             """你是 Android 手机高精度视觉定位助手。当前应用包名：$packageName。
 图片叠加了 0–1000 归一化坐标网格（左上角 (0,0)，右下角 (1000,1000)）以及可点击控件的红色 #ref 编号框。$treeHint
