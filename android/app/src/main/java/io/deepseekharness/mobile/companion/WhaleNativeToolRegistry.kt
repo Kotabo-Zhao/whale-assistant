@@ -329,6 +329,30 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         array.put(schema("whale_memory_save", "将用户明确表达的偏好或长期事实保存到本地长期记忆。", mapOf("text" to "简明完整的记忆内容"), listOf("text")))
         array.put(schema("whale_memory_digest", "按 6 大语义域（画像/偏好/项目/人际/作息/约束）一次返回高权重长期记忆全貌速览。", emptyMap(), emptyList()))
         array.put(schema(
+            "whale_memory_thin_index",
+            "读取精简的记忆目录索引（已验证硬约束 + 6 域标签目录 + 主题百科入口），快速摸清全局记忆地图。",
+            mapOf("maxChars" to "可选最大字符数（默认 1100）"),
+            emptyList(),
+        ))
+        array.put(schema(
+            "whale_memory_dream",
+            "管理或触发离线「做梦（Dreaming）」记忆整理：查看体检状态、立即执行纠偏/去重/主题百科生成，或开关夜间充电自动做梦。",
+            mapOf("action" to "status（查看体检与冲突）/ run（立即执行做梦整理）/ config（开关夜间自动做梦）", "enabled" to "action=config 时的布尔值 true/false"),
+            listOf("action"),
+        ))
+        array.put(schema(
+            "whale_memory_dream_resolve",
+            "处理记忆体检发现的冲突或陈旧条目：替代旧记忆、标记为已验证规则或移出召回。",
+            mapOf("action" to "supersede（保留较新并替代旧条）/ verify（标为已验证）/ refute（移出召回）", "targetId" to "目标记忆 ID", "replacementId" to "supersede 时保留的新记忆 ID"),
+            listOf("action", "targetId"),
+        ))
+        array.put(schema(
+            "whale_topic_wiki",
+            "浏览、检索、阅读或删除离线做梦生成的「个人主题百科（一主题一页 Markdown 综述）」。",
+            mapOf("action" to "list（列出全部主题）/ read（按 slug 或 query 读全文）/ search（按关键词搜摘要）/ delete（按 slug 删除）", "slug" to "主题百科 slug", "query" to "检索关键词"),
+            listOf("action"),
+        ))
+        array.put(schema(
             "whale_proactive_watchlist",
             "查看或管理事件驱动的主动关注事项（隐式承诺、截止日跟进）。",
             mapOf("action" to "list / done / snooze / dismiss", "id" to "操作单条关注项时的 ID"),
@@ -1225,6 +1249,59 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_memory_digest" -> {
                     val digest = CompanionMemoryStore(app).digestForAgent()
                     ToolOutcome(name, "读取 6 域长期记忆全貌", true, digest.toString())
+                }
+                "whale_memory_thin_index" -> {
+                    val maxChars = args.optInt("maxChars", 1_100).coerceIn(200, 3_000)
+                    val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 12)
+                    val idx = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = maxChars)
+                    ToolOutcome(name, "读取记忆目录薄索引", true, JSONObject().put("ok", true).put("index", idx).put("wikiCount", wikiTitles.size).toString())
+                }
+                "whale_memory_dream" -> {
+                    val action = args.str("action", "status").trim().lowercase().ifEmpty { "status" }
+                    val res = when (action) {
+                        "run" -> WhaleDreamingEngine.run(app, trigger = "agent_tool")
+                        "config" -> {
+                            val enabled = args.optBoolean("enabled", true)
+                            WhaleDreamingEngine.setAutoDreamEnabled(app, enabled)
+                            WhaleDreamingEngine.status(app)
+                        }
+                        else -> WhaleDreamingEngine.status(app)
+                    }
+                    ToolOutcome(name, "记忆做梦整理：$action", res.optBoolean("ok", true), res.toString(), mutating = action != "status")
+                }
+                "whale_memory_dream_resolve" -> {
+                    val action = args.str("action", "").trim().lowercase()
+                    val targetId = args.str("targetId", "").trim()
+                    val replacementId = args.str("replacementId", "").trim()
+                    require(action in setOf("supersede", "verify", "refute") && targetId.isNotEmpty()) {
+                        "需要提供有效 action (supersede/verify/refute) 与 targetId"
+                    }
+                    val res = WhaleDreamingEngine.resolveIssue(app, action, targetId, replacementId)
+                    ToolOutcome(name, "记忆体检处置：$action", res.optBoolean("ok", true), res.toString(), mutating = true)
+                }
+                "whale_topic_wiki" -> {
+                    val action = args.str("action", "list").trim().lowercase().ifEmpty { "list" }
+                    val slug = args.str("slug", "").trim()
+                    val query = args.str("query", "").trim()
+                    val res = when (action) {
+                        "read" -> {
+                            val all = WhaleTopicWikiStore.list(app)
+                            val page = all.firstOrNull { it.slug.equals(slug, ignoreCase = true) || it.title.equals(slug, ignoreCase = true) }
+                                ?: all.firstOrNull { query.isNotEmpty() && (it.title.contains(query, ignoreCase = true) || it.markdown.contains(query, ignoreCase = true)) }
+                            if (page != null) JSONObject().put("ok", true).put("page", page.json())
+                            else JSONObject().put("ok", false).put("error", "未找到对应主题百科")
+                        }
+                        "search" -> {
+                            val hits = WhaleTopicWikiStore.searchSnippets(app, query.ifBlank { slug }, limit = 4, maxChars = 420)
+                            JSONObject().put("ok", true).put("count", hits.size).put("snippets", JSONArray(hits))
+                        }
+                        "delete" -> {
+                            val ok = WhaleTopicWikiStore.delete(app, slug)
+                            JSONObject().put("ok", ok).put("slug", slug)
+                        }
+                        else -> JSONObject().put("ok", true).put("items", WhaleTopicWikiStore.listJson(app))
+                    }
+                    ToolOutcome(name, "主题百科：$action", res.optBoolean("ok", true), res.toString(), mutating = action == "delete")
                 }
                 "whale_proactive_watchlist" -> {
                     val action = args.str("action", "list").trim().lowercase().ifEmpty { "list" }
