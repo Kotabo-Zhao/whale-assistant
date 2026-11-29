@@ -326,10 +326,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val effectiveBudget = budgetProgress
         val routeDecision = WhaleModelRouter.routeWithPrefs(app, rawEndpoint.model, trimmed, images.isNotEmpty(), effectiveBudget)
         val endpoint = rawEndpoint.copy(model = routeDecision.model)
-        val memorySteeringHint = when (routeDecision.tier) {
-            WhaleModelRouter.Tier.FAST -> "\n[记忆策略] 回答涉及主人偏好、过往项目或个人资料的问题前，务必先调用 whale_recall 核对记忆与主题百科，避免凭空猜测。"
-            else -> "\n[记忆策略] 记忆库用于跨会话保存重要事实、长期偏好与已验证规律；是否读写记忆由你结合上下文自主判断，优先信赖已验证条目。"
-        }
+        // KV 锁死：记忆策略提示保持 100% 静态，不随 FAST/SMART 路由档位变化而击穿 messages[0] 前缀缓存
+        val memorySteeringHint = "\n[记忆策略] 记忆库用于跨会话保存重要事实、长期偏好与已验证规律；涉及主人偏好、过往项目或资料时先用 whale_recall 核对主题百科与已验证条目，避免凭空猜测。"
         val fallbackEndpoints = allEndpoints.drop(1)
         val expandedCategories = mutableSetOf<String>()
         val expandedDynamicNames = mutableSetOf<String>()
@@ -342,6 +340,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             WhaleHarnessCore.SessionTodoStore.clear(sessionId, app)
             WhaleAgentBrainEnhancer.DurableTaskCheckpoint.clearState(app, sessionId)
             WhaleContextLedger.clearSession(app, sessionId)
+            WhaleKvPrefixCacheGuard.clearSession(sessionId)
         }
         // 1. KV 锁死型 Append-Only 历史窗口（绝不因轮次推进二次改写历史消息，保跨轮 85%~95% 前缀缓存命中）
         val rawHistoryChars = history.takeLast(16).sumOf { it.second.length }
@@ -380,8 +379,25 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             }.trim()
             messages.put(JSONObject().put("role", "system").put("content", cardsText))
         }
+        if (!isWorkerSession) {
+            val stableSessionCtx = WhaleKvPrefixCacheGuard.getOrFreezeSessionPrefix(sessionId) {
+                buildStableSessionContext(
+                    deferredCustomNames = schemaBundle.deferredCustomNames,
+                    deferredMcpNames = schemaBundle.deferredMcpNames,
+                )
+            }
+            if (stableSessionCtx.isNotBlank()) {
+                messages.put(JSONObject().put("role", "system").put("content", stableSessionCtx))
+            }
+        }
+        var historyUserIdx = 0
         recentHistory.forEach { (role, text) ->
-            messages.put(JSONObject().put("role", role).put("content", text))
+            val content = if (!isWorkerSession && role == "user") {
+                WhaleKvPrefixCacheGuard.resolveHistoryUserContent(sessionId, historyUserIdx++, text)
+            } else {
+                text
+            }
+            messages.put(JSONObject().put("role", role).put("content", content))
         }
 
         // 3. 分级硬预算动态上下文（P0/P1/P2 + 跨段去重 + RAG 语义门控 + 延迟工具单行索引），放在最新用户消息前，绝不污染静态 System Prompt 缓存前缀
@@ -406,13 +422,15 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 val recentUserMsgs = recentHistory.filter { it.first == "user" }.map { it.second }.takeLast(7) + trimmed
                 scheduleEmotionReflection(pid, pname, recentUserMsgs, emotionState)
             }
-            val emotionPrompt = if (emotionState != null) "\n" + WhaleEmotionEngine.buildDynamicPrompt(emotionState) else ""
+            val rawEmotionPrompt = if (emotionState != null) WhaleEmotionEngine.buildDynamicPrompt(emotionState) else ""
+            val emotionPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "emotion", rawEmotionPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
             runCatching {
                 val recentTexts = recentHistory.takeLast(5).map { it.second } + trimmed
                 WhaleProactiveEngine.reconsiderBeforeFire(app, recentTexts)
                 WhaleProactiveEngine.observeAndCapture(app, trimmed)
             }
-            val watchPrompt = runCatching { WhaleProactiveEngine.buildDynamicWatchlistPrompt(app) }.getOrDefault("").let { if (it.isNotBlank()) "\n" + it else "" }
+            val rawWatchPrompt = runCatching { WhaleProactiveEngine.buildDynamicWatchlistPrompt(app) }.getOrDefault("")
+            val watchPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "watch", rawWatchPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
             val primerPrompt = WhaleCapabilityPrimer.buildPrimer(trimmed).let { if (it.isNotBlank()) "\n" + it else "" }
             rawDynamicCtxChars = built.first + silentNotices.length + emotionPrompt.length + watchPrompt.length + primerPrompt.length
             ragSkippedByGate = built.third
@@ -454,6 +472,9 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             messages.put(JSONObject().put("role", "user").put("content", parts))
         } else {
             messages.put(JSONObject().put("role", "user").put("content", userPayload))
+        }
+        if (!isWorkerSession) {
+            WhaleKvPrefixCacheGuard.recordSentUserPayload(sessionId, historyUserIdx, trimmed, userPayload)
         }
 
         val steps = ArrayList<StepRecord>()
@@ -506,7 +527,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     for (ci in 0 until messages.length()) compactReq.put(messages.get(ci))
                     compactReq.put(JSONObject().put("role", "user").put("content", WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_INSTRUCTION))
                     val compactEp = endpoint.copy(model = WhaleModelRouter.routeForInternalTask(app, endpoint.model))
-                    val summaryTurn = callChatCompletionsWithRetry(endpoint = compactEp, messages = compactReq, toolsArray = null, listener = null, control = control, usageAcc = turnUsage)
+                    val summaryTurn = callChatCompletionsWithRetry(endpoint = compactEp, messages = compactReq, toolsArray = null, listener = null, control = control, usageAcc = null)
                     val summaryText = summaryTurn.content.trim()
                     if (summaryText.length >= 40) {
                         val sysMsg = messages.optJSONObject(0)
@@ -1008,6 +1029,59 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         }
     }.trim()
 
+    /**
+     * 会话级稳定上下文（首轮构建并冻结在 `messages[1]`，后续轮次 100% 命中服务端 KV Prefix Cache）。
+     */
+    private fun buildStableSessionContext(
+        deferredCustomNames: List<String> = emptyList(),
+        deferredMcpNames: List<String> = emptyList(),
+    ): String = buildString {
+        runCatching {
+            val owner = OwnerContext(app).read()
+            val fields = owner.optJSONObject("profile")?.optJSONArray("fields")
+            val confirmed = mutableListOf<String>()
+            if (fields != null) {
+                for (i in 0 until fields.length()) {
+                    val f = fields.optJSONObject(i) ?: continue
+                    if (f.optString("state") == "confirmed") {
+                        confirmed.add("${f.optString("label")}=${f.optString("value")}")
+                    }
+                }
+            }
+            if (confirmed.isNotEmpty()) append("[主人档案] ").append(confirmed.joinToString("；").take(320)).append("\n")
+        }
+        runCatching {
+            val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
+            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 640)
+            if (thinIndex.isNotBlank()) append(thinIndex).append("\n")
+        }
+        runCatching {
+            val activeGoals = WhaleGoalGraphStore.list(app, includeCompleted = false)
+            if (activeGoals.isNotEmpty()) {
+                val gLine = activeGoals.take(3).joinToString("；") { g ->
+                    if (g.nextAction.isNotBlank()) "${g.title}(下一步:${g.nextAction.take(20)})" else g.title
+                }
+                append("[长期目标] ").append(gLine.take(220)).append("\n")
+            }
+        }
+        runCatching {
+            val indexParts = mutableListOf<String>()
+            if (deferredCustomNames.isNotEmpty()) indexParts.add("自造工具(${deferredCustomNames.size}):${deferredCustomNames.take(8).joinToString(",")}")
+            if (deferredMcpNames.isNotEmpty()) indexParts.add("MCP(${deferredMcpNames.size}):${deferredMcpNames.take(6).joinToString(",")}")
+            val savedMacros = runCatching { WhaleMacroEngine.list(app) }.getOrDefault(emptyList())
+            if (savedMacros.isNotEmpty()) indexParts.add("0-Token宏:${savedMacros.take(4).joinToString(",") { it.name }}")
+            if (indexParts.isNotEmpty()) append("[可经whale_call直调] ").append(indexParts.joinToString(" | ").take(240)).append("\n")
+        }
+        runCatching {
+            val playbooks = WhalePlaybookStore.promptSummary(app)
+            if (playbooks.isNotBlank()) append(playbooks.take(240)).append("\n")
+            val skillCatalog = WhaleSkillStore.catalogPrompt(app)
+            if (skillCatalog.isNotBlank()) append(skillCatalog.take(240)).append("\n")
+            val mcpSummary = WhaleMcpManager.promptSummary(app)
+            if (mcpSummary.isNotBlank()) append(mcpSummary.take(180)).append("\n")
+        }
+    }.trim()
+
     private fun buildDynamicTurnContext(
         userQuery: String,
         persona: JSONObject? = null,
@@ -1026,7 +1100,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         }
 
         val nowStr = SimpleDateFormat("yyyy-MM-dd EEE HH时", Locale.CHINA).format(Date())
-        addSec("time", 0, 48, "[时间] $nowStr")
+        val timeDelta = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "time", "[时间] $nowStr")
+        if (timeDelta.isNotBlank()) addSec("time", 0, 48, timeDelta)
 
         var hasTodo = false
         var hasCheckpoint = false
@@ -1061,38 +1136,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             }
         }
 
+        // 注：主人档案、记忆薄索引、长期目标、延迟工具/技能/MCP 目录已冻结在会话首轮前缀（buildStableSessionContext）以保 95%+ KV 缓存命中；
+        // 此处仅保留真正跨轮会变的增量（待办变动、后台 Worker 汇报、共享黑板）。
         runCatching {
             val owner = OwnerContext(app).read()
-            val fields = owner.optJSONObject("profile")?.optJSONArray("fields")
-            val confirmed = mutableListOf<String>()
-            if (fields != null) {
-                for (i in 0 until fields.length()) {
-                    val f = fields.optJSONObject(i) ?: continue
-                    if (f.optString("state") == "confirmed") {
-                        confirmed.add("${f.optString("label")}=${f.optString("value")}")
-                    }
-                }
-            }
-            if (confirmed.isNotEmpty()) {
-                addSec("owner", 0, 320, "[主人档案] ${confirmed.joinToString("；")}")
-            }
-
-            // 合并未加载的自造/MCP 工具 + 录制宏为超紧凑单行索引，约 4 tokens/工具
-            val indexParts = mutableListOf<String>()
-            if (deferredCustomNames.isNotEmpty()) {
-                indexParts.add("自造工具(${deferredCustomNames.size}):${deferredCustomNames.take(8).joinToString(",")}")
-            }
-            if (deferredMcpNames.isNotEmpty()) {
-                indexParts.add("MCP(${deferredMcpNames.size}):${deferredMcpNames.take(6).joinToString(",")}")
-            }
-            val savedMacros = runCatching { WhaleMacroEngine.list(app) }.getOrDefault(emptyList())
-            if (savedMacros.isNotEmpty()) {
-                indexParts.add("0-Token宏:${savedMacros.take(4).joinToString(",") { it.name }}")
-            }
-            if (indexParts.isNotEmpty()) {
-                addSec("deferred_index", 1, 240, "[可经whale_call直调] ${indexParts.joinToString(" | ")}")
-            }
-
             val openMatters = owner.optJSONArray("openMatters")
             if (openMatters != null && openMatters.length() > 0) {
                 val top = mutableListOf<String>()
@@ -1103,48 +1150,19 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     if (title.isNotEmpty()) top.add(if (due.isNotEmpty()) "$title($due)" else title)
                 }
                 if (top.isNotEmpty()) {
-                    addSec("matters", 1, 220, "[待办(${openMatters.length()})] ${top.joinToString("；")}")
+                    val mattersDelta = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "matters", "[待办(${openMatters.length()})] ${top.joinToString("；")}")
+                    if (mattersDelta.isNotBlank()) addSec("matters", 1, 220, mattersDelta)
                 }
-            }
-        }
-
-        // 单一来源注入长期目标（消除原先双重注入）
-        runCatching {
-            val activeGoals = WhaleGoalGraphStore.list(app, includeCompleted = false)
-            if (activeGoals.isNotEmpty()) {
-                val gLine = activeGoals.take(3).joinToString("；") { g ->
-                    if (g.nextAction.isNotBlank()) "${g.title}(下一步:${g.nextAction.take(20)})" else g.title
-                }
-                addSec("goals", 1, 220, "[长期目标] $gLine")
             }
         }
 
         runCatching {
             val poolPrompt = WhaleNativeWorkerPool.recentSummaries(3)
-            if (poolPrompt.isNotBlank()) {
-                addSec("workers", 1, 420, poolPrompt)
-            } else {
-                val inboxPrompt = WorkerReportInbox(app).prompt()
-                if (inboxPrompt.isNotBlank()) addSec("workers", 1, 360, inboxPrompt)
-            }
-            val boardKeys = WhaleWorkerBoard.promptKeysSummary(app)
+            val workerRaw = if (poolPrompt.isNotBlank()) poolPrompt else WorkerReportInbox(app).prompt()
+            val workerDelta = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "workers", workerRaw)
+            if (workerDelta.isNotBlank()) addSec("workers", 1, 420, workerDelta)
+            val boardKeys = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "board", WhaleWorkerBoard.promptKeysSummary(app))
             if (boardKeys.isNotBlank()) addSec("board", 2, 160, boardKeys)
-        }
-
-        runCatching {
-            val playbooks = WhalePlaybookStore.promptSummary(app)
-            if (playbooks.isNotBlank()) addSec("playbooks", 2, 240, playbooks)
-            val skillCatalog = WhaleSkillStore.catalogPrompt(app)
-            if (skillCatalog.isNotBlank()) addSec("skills", 2, 240, skillCatalog)
-            val mcpSummary = WhaleMcpManager.promptSummary(app)
-            if (mcpSummary.isNotBlank()) addSec("mcp", 2, 180, mcpSummary)
-        }
-
-        // 薄索引常驻注入（借鉴 Claude Code MEMORY.md：只注目录与已验证硬约束，明细按需 whale_recall 深读）
-        runCatching {
-            val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
-            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 640)
-            if (thinIndex.isNotBlank()) addSec("memory_index", 1, 640, thinIndex)
         }
 
         // RAG 语义门控：纯控制/短指令不盲目注入无关记忆，有效问题才触发并行 RAG 并与上方档案/待办自动去重
