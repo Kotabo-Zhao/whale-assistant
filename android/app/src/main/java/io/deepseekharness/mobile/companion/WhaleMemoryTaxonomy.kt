@@ -250,8 +250,7 @@ internal object WhaleMemoryTaxonomy {
         if (active.isEmpty() && wikiTitles.isEmpty()) return ""
 
         val out = StringBuilder()
-        out.append("[记忆目录索引 — 明细请用 whale_recall 按需深读]
-")
+        out.append("[记忆目录索引 — 明细请用 whale_recall 按需深读]\n")
 
         val verifiedConstraints = active
             .filter { it.optString("category") == Category.CONSTRAINT.key && it.optString("verification") == Verification.VERIFIED.key }
@@ -260,8 +259,7 @@ internal object WhaleMemoryTaxonomy {
         if (verifiedConstraints.isNotEmpty()) {
             out.append("硬约束: ")
             out.append(verifiedConstraints.joinToString("；") { it.optString("text", "").trim().take(48) })
-            out.append('
-')
+            out.append('\n')
         }
 
         val catLines = ArrayList<String>()
@@ -283,12 +281,10 @@ internal object WhaleMemoryTaxonomy {
             catLines.add("${cat.label}(${items.size}): $preview")
         }
         if (catLines.isNotEmpty()) {
-            out.append("分域目录: ").append(catLines.joinToString(" | ")).append('
-')
+            out.append("分域目录: ").append(catLines.joinToString(" | ")).append('\n')
         }
         if (wikiTitles.isNotEmpty()) {
-            out.append("主题百科: ").append(wikiTitles.take(10).joinToString("、")).append('
-')
+            out.append("主题百科: ").append(wikiTitles.take(10).joinToString("、")).append('\n')
         }
         return out.toString().trim().take(maxChars)
     }
