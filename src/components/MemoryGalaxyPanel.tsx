@@ -66,7 +66,7 @@ function shortLabel(text: string): string {
   return `${cleaned.slice(0, 6)}…`
 }
 
-function formatMemoryTime(ts?: number): string {
+function formatMemoryTime(ts: unknown): string {
   if (typeof ts !== 'number' || !Number.isFinite(ts) || ts <= 0) return '已记住'
   const diffDays = Math.floor((Date.now() - ts) / 86400000)
   if (diffDays <= 0) return '今天记住'
@@ -200,7 +200,9 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
   }, [])
 
   useEffect(() => {
-    void loadConflicts()
+    if (rows.length > 0) {
+      void loadConflicts()
+    }
   }, [loadConflicts, rows.length])
 
   const enriched = useMemo(() => {
@@ -273,8 +275,8 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
       const list = groupedByDomain.get(hub.domain.key) ?? []
       // 置顶与冲突记忆优先展示在星图外环
       const sorted = [...list].sort((a, b) => {
-        const aScore = (conflictIds.has(a.row.id) ? 4 : 0) + (a.row.pinned ? 2 : 0)
-        const bScore = (conflictIds.has(b.row.id) ? 4 : 0) + (b.row.pinned ? 2 : 0)
+        const aScore = (conflictIds.has(a.row.id) ? 4 : 0) + (a.row.pinned === true ? 2 : 0)
+        const bScore = (conflictIds.has(b.row.id) ? 4 : 0) + (b.row.pinned === true ? 2 : 0)
         return bScore - aScore
       })
       const picked = sorted.slice(0, maxPerDomain)
@@ -459,7 +461,7 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
                   <div className="mg-mem-top">
                     <span className="mg-mem-badge" style={{ color: meta.colorVar }}>
                       <DomainIcon domain={meta.key} size={11} />
-                      {item.row.pinned ? '置顶记住' : meta.short}
+                      {item.row.pinned === true ? '置顶记住' : meta.short}
                     </span>
                     <span>{item.timeLabel}</span>
                   </div>
@@ -467,7 +469,7 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
                   <div className="mg-mem-actions">
                     {onTogglePin && (
                       <button type="button" onClick={() => onTogglePin(item.row)}>
-                        {item.row.pinned ? '取消置顶' : '置顶'}
+                        {item.row.pinned === true ? '取消置顶' : '置顶'}
                       </button>
                     )}
                     {onEdit && (
@@ -693,7 +695,7 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
               <div className="mg-mem-actions">
                 {onTogglePin && (
                   <button type="button" onClick={() => onTogglePin(selectedItem.row)}>
-                    {selectedItem.row.pinned ? '取消置顶' : '置顶'}
+                    {selectedItem.row.pinned === true ? '取消置顶' : '置顶'}
                   </button>
                 )}
                 {onEdit && (
