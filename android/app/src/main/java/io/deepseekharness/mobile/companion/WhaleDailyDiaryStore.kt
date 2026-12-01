@@ -152,7 +152,12 @@ internal object WhaleDailyDiaryStore {
     fun refreshToday(context: Context, nowMs: Long = System.currentTimeMillis()): JSONObject {
         val today = formatDate(nowMs)
         val dayStartMs = nowMs - 24L * 3_600_000L
-        val allMemRows = runCatching { CompanionMemoryStore(context).activeRowsForDreaming() }.getOrDefault(emptyList())
+        val allMemRows: List<JSONObject> = runCatching {
+            val rawArr = CompanionMemoryStore(context).listForUser()
+            buildList {
+                for (i in 0 until rawArr.length()) rawArr.optJSONObject(i)?.let(::add)
+            }
+        }.getOrDefault(emptyList())
         val todayMems = allMemRows
             .filter { row ->
                 val ts = row.optLong("updatedAt", row.optLong("createdAt", 0L))
@@ -168,7 +173,7 @@ internal object WhaleDailyDiaryStore {
             val card = CompanionPersonaStore(context).active()
             val pid = card?.optString("id")?.ifBlank { "default" } ?: "default"
             val pname = card?.optString("name")?.ifBlank { "鲸鱼娘" } ?: "鲸鱼娘"
-            WhaleEmotionEngine.load(context, pid, pname).mood
+            WhaleEmotionEngine.load(context, pid, pname).mood.label
         }.getOrDefault("温暖陪伴").ifBlank { "温暖陪伴" }
 
         val entry = synthesizeEntry(
