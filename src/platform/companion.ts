@@ -40,7 +40,10 @@ export type CompanionRequest =
   | { operation: 'knowledgeBatchDelete'; entries: Array<{ id: string; expectedText: string }> }
   | { operation: 'memoryClear'; confirmed: true }
   | { operation: 'memoryUpdateMeta'; id: string; category?: string; pinned?: boolean; salience?: number }
-  | { operation: 'memoryDigest' | 'proactiveList' | 'memoryDiaryList' | 'memoryDiaryRefresh' }
+  | { operation: 'memoryDigest' | 'proactiveList' | 'memoryDiaryList' | 'memoryDiaryRefresh' | 'memoryDreamStatus' | 'memoryDreamRun' | 'memoryWikiList' }
+  | { operation: 'memoryDreamConfig'; enabled: boolean }
+  | { operation: 'memoryDreamResolve'; action: 'supersede' | 'verify' | 'refute'; targetId: string; replacementId?: string }
+  | { operation: 'memoryWikiDelete'; slug: string }
   | { operation: 'proactiveAct'; id: string; action: 'done' | 'snooze' | 'dismiss' }
   | { operation: 'knowledgeAdd'; text: string }
   | { operation: 'knowledgeEdit'; id: string; expectedText: string; text: string }

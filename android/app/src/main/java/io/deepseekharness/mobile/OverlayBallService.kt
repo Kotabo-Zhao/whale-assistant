@@ -995,6 +995,19 @@ class OverlayBallService : Service() {
         // 纯图形化提醒：不弹文字气泡，仅触发桌宠轻动效与右上角微型圆点徽标。
         removeCompanionHint()
         if (!ballAttached || ballView == null || CompanionStore(this).inQuietHours()) return false
+        val eventVal = if (reminder) 85 else 55
+        if (!io.deepseekharness.mobile.companion.WhaleProactiveEngine.shouldIntervene(
+                eventValue = eventVal,
+                isUserBusy = petActing.chatThinking || petActing.runningTasks > 0,
+                minutesSinceLastPrompt = 90L,
+                dismissedStreak = 0,
+                isQuietHours = false,
+                unansweredStreak = io.deepseekharness.mobile.companion.WhaleProactiveEngine.unansweredStreak(this),
+            )
+        ) {
+            return false
+        }
+        io.deepseekharness.mobile.companion.WhaleProactiveEngine.recordProactiveDelivery(this)
         petActing.react(PetAction.NOTICE, SystemClock.uptimeMillis())
         wakePetMotion()
         ballView?.findViewById<android.widget.TextView>(R.id.companion_worker_badge)?.apply {

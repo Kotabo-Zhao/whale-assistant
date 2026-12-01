@@ -1,5 +1,6 @@
 package io.deepseekharness.mobile.companion
 
+import android.app.KeyguardManager
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
@@ -129,6 +130,10 @@ internal object WhalePhoneDeepLinkRouter {
         "wifi / bluetooth / display / sound / battery / accessibility / apps / location / settings / amap_search / amap_nav / taobao_search / meituan_search / bilibili_search / xhs_search / dial / browser"
 
     fun launch(context: Context, target: String, query: String = ""): LaunchOutcome {
+        val km = runCatching { context.applicationContext.getSystemService(Context.KEYGUARD_SERVICE) as? KeyguardManager }.getOrNull()
+        if (km?.isKeyguardLocked == true) {
+            return LaunchOutcome(false, target, "设备当前处于锁屏状态，已拒绝自动跳转应用")
+        }
         val spec = resolveRoute(target, query)
             ?: return LaunchOutcome(
                 ok = false,

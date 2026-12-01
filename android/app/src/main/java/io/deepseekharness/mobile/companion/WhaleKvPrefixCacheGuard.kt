@@ -27,6 +27,11 @@ internal object WhaleKvPrefixCacheGuard {
         lastTurnDeltaSignature.remove(sessionId)
     }
 
+    /** 结构性状态变更（清记忆、消解冲突、造工具、加 MCP、改档案）时失效冻结前缀，下轮自动刷新最新状态。 */
+    fun invalidateAllSessionPrefixes() {
+        frozenSessionPrefix.clear()
+    }
+
     /**
      * 获取或冻结本会话的稳定上下文前缀（首轮计算并锁定，同会话后续轮次返回完全一致的字符串）。
      */

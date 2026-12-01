@@ -31,7 +31,8 @@ internal object WhaleNativeRagRetriever {
         val knowledgeFuture = pool.submit(Callable { fetchKnowledgeSnippets(app, clippedQuery) })
         val memoryFuture = pool.submit(Callable { fetchMemorySnippets(app, clippedQuery) })
 
-        val wikis = runCatching { WhaleTopicWikiStore.searchSnippets(app, clippedQuery, limit = 2, maxChars = 320) }.getOrDefault(emptyList())
+        val memoryAllowed = CompanionStore(app).bubbleMemoryAccess && CompanionMemoryStore(app).enabled
+        val wikis = if (memoryAllowed) runCatching { WhaleTopicWikiStore.searchSnippets(app, clippedQuery, limit = 2, maxChars = 320) }.getOrDefault(emptyList()) else emptyList()
         val knowledge = runCatching { knowledgeFuture.get(600L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
         val memories = runCatching { memoryFuture.get(400L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
 
@@ -79,7 +80,7 @@ internal object WhaleNativeRagRetriever {
     }
 
     private fun fetchMemorySnippets(app: Context, query: String): List<String> {
-        if (!CompanionStore(app).bubbleMemoryAccess) return emptyList()
+        if (!CompanionStore(app).bubbleMemoryAccess || !CompanionMemoryStore(app).enabled) return emptyList()
         val raw = runCatching {
             SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", 3).toString())
         }.getOrNull()

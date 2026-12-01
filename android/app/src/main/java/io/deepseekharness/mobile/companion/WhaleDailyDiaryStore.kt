@@ -152,7 +152,8 @@ internal object WhaleDailyDiaryStore {
     fun refreshToday(context: Context, nowMs: Long = System.currentTimeMillis()): JSONObject {
         val today = formatDate(nowMs)
         val dayStartMs = nowMs - 24L * 3_600_000L
-        val allMemRows: List<JSONObject> = runCatching {
+        val memoryEnabled = runCatching { CompanionMemoryStore(context).enabled }.getOrDefault(true)
+        val allMemRows: List<JSONObject> = if (!memoryEnabled) emptyList() else runCatching {
             val rawArr = CompanionMemoryStore(context).listForUser()
             buildList {
                 for (i in 0 until rawArr.length()) rawArr.optJSONObject(i)?.let(::add)

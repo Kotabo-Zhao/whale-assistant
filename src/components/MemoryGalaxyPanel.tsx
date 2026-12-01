@@ -340,9 +340,9 @@ export function MemoryGalaxyPanel({ rows, onEdit, onTogglePin, onDelete, onMutat
     try {
       await runtimeBridge.companionDashboard({
         operation: 'memoryDreamResolve',
-        olderId: c.olderId,
-        newerId: c.newerId,
-        keep,
+        action: keep === 'newer' ? 'supersede' : keep === 'older' ? 'supersede' : 'verify',
+        targetId: keep === 'newer' ? c.olderId : c.newerId,
+        replacementId: keep === 'newer' ? c.newerId : keep === 'older' ? c.olderId : '',
       })
       await loadConflicts()
       onMutated?.()
