@@ -3001,3 +3001,28 @@
 .whale-composer-dock {
   transform: translateZ(0);
 }
+
+/* 轻聊分气泡自然节奏（适配四套主题） */
+.whale-msg-bubble-stack {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 5px;
+  max-width: 100%;
+}
+
+.whale-msg-bubble-stack .whale-msg-bubble.is-follow-bubble {
+  margin-top: 0;
+  animation: whaleFollowBubbleIn 0.22s ease both;
+}
+
+@keyframes whaleFollowBubbleIn {
+  from {
+    opacity: 0;
+    transform: translateY(4px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}

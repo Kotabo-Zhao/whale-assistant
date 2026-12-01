@@ -64,6 +64,9 @@ internal object WhaleExecutionRouter {
     private val followupHints = listOf(
         "补充", "追加", "顺便", "改成", "加上", "再查", "告诉它", "跟它说", "发给后台", "转告", "steer", "followup",
     )
+    private val lightweightCopyHints = listOf(
+        "口播", "照着念", "陪练方案", "写一段", "润色", "发条微信", "回复一下", "起个名字", "一句话总结", "简短回复",
+    )
     private val explicitSpawnHints = listOf(
         "在后台", "后台帮我", "后台跑", "后台执行", "后台查", "后台调研", "后台整理", "后台处理",
         "开个worker", "开个 worker", "起个worker", "起个 worker", "派个worker", "派个 worker",
@@ -147,6 +150,11 @@ internal object WhaleExecutionRouter {
                 targetWorker = target,
                 ambiguousWorkers = if (target == null) activeWorkers else emptyList(),
             )
+        }
+
+        // 4b. 轻文案/口播守卫（借鉴 Today AI 实测教训）：纯文案或口播脚本未明确要求后台时，直接前台快速直答，防止过度升级为重任务
+        if (!hasImages && explicitSpawnHints.none { it in lower } && lightweightCopyHints.any { it in lower } && raw.length <= 120) {
+            return Decision(Mode.DIRECT_CHAT, "lightweight_copy_guard")
         }
 
         // 5. 显式前置派发独立后台 Worker（无需等待 12s 超时降级）

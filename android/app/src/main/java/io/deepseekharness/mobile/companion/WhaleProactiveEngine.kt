@@ -21,6 +21,7 @@ internal object WhaleProactiveEngine {
     private const val KEY_ITEMS = "items"
     private const val KEY_DISMISSED_STREAK = "dismissed_streak"
     private const val KEY_LAST_PROMPT_MS = "last_prompt_ms"
+    private const val KEY_UNANSWERED_STREAK = "unanswered_streak"
     private const val MAX_ITEMS = 24
 
     data class WatchItem(
@@ -92,6 +93,7 @@ internal object WhaleProactiveEngine {
         minutesSinceLastPrompt: Long,
         dismissedStreak: Int,
         isQuietHours: Boolean = false,
+        unansweredStreak: Int = 0,
     ): Boolean {
         if (isQuietHours && eventValue < 90) return false
         var cost = 35
@@ -99,8 +101,28 @@ internal object WhaleProactiveEngine {
         if (minutesSinceLastPrompt < 30L) cost += 40
         else if (minutesSinceLastPrompt < 90L) cost += 18
         cost += (dismissedStreak.coerceAtLeast(0) * 16)
+        cost += (unansweredStreak.coerceAtLeast(0) * 18)
         return eventValue >= cost
     }
+
+    /** 记录一次主动推送/主动提醒已送达，累计未回应次数用于防骚扰退避。 */
+    fun recordProactiveDelivery(context: Context, nowMs: Long = System.currentTimeMillis()) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        val next = (prefs.getInt(KEY_UNANSWERED_STREAK, 0) + 1).coerceAtMost(8)
+        prefs.edit().putInt(KEY_UNANSWERED_STREAK, next).putLong(KEY_LAST_PROMPT_MS, nowMs).apply()
+    }
+
+    /** 用户主动回复或产生正向互动时清零未回应退避计数，恢复正常轻柔频次。 */
+    fun recordPositiveEngagement(context: Context) {
+        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (prefs.getInt(KEY_UNANSWERED_STREAK, 0) != 0) {
+            prefs.edit().putInt(KEY_UNANSWERED_STREAK, 0).apply()
+        }
+    }
+
+    fun unansweredStreak(context: Context): Int =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_UNANSWERED_STREAK, 0)
 
     fun list(context: Context, includeClosed: Boolean = false): List<WatchItem> {
         val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
@@ -164,9 +186,11 @@ internal object WhaleProactiveEngine {
     }
 
     fun buildDynamicWatchlistPrompt(context: Context, nowMs: Long = System.currentTimeMillis()): String {
+        val quietBackoff = unansweredStreak(context) >= 2
+        val windowMs = if (quietBackoff) 2L * 3_600_000L else 36L * 3_600_000L
         val upcoming = list(context, includeClosed = false)
-            .filter { it.dueAtMs <= nowMs + 36 * 3_600_000L }
-            .take(3)
+            .filter { it.dueAtMs <= nowMs + windowMs }
+            .take(if (quietBackoff) 1 else 3)
         if (upcoming.isEmpty()) return ""
         return buildString {
             append("[近期主动关注事项（如与当前话题相关可自然顺带跟进，无需生硬播报）]\n")
