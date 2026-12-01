@@ -131,6 +131,7 @@ chaquopy {
             install("openpyxl")
             install("pypdf")
             install("beautifulsoup4")
+            install("markdownify")
             install("numpy")
             install("requests")
             install("pyyaml")

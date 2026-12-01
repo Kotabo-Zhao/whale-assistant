@@ -86,7 +86,20 @@ internal object WhaleNativeRagRetriever {
         if (raw != null) {
             return parseSnippets(raw, maxItems = 3, maxChars = 180)
         }
-        // Fallback to fast SQLite lexical memory search when semantic index is disabled/warming.
+        // 零外部模型兜底：对本地全量活跃记忆运行亚毫秒级 BM25 + CJK 双字子词余弦 RRF 混合重排
+        val localRanked = runCatching {
+            val arr = CompanionMemoryStore(app).listForUser()
+            val poolItems = ArrayList<Pair<String, String>>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val id = obj.optString("id").ifBlank { "m_$i" }
+                val text = obj.optString("text").trim()
+                if (text.isNotEmpty()) poolItems.add(id to text)
+            }
+            WhaleLocalHybridRanker.rerank(query, poolItems, limit = 3).map { it.text.take(180) }
+        }.getOrDefault(emptyList())
+        if (localRanked.isNotEmpty()) return localRanked
+
         val lexicalRaw = runCatching {
             CompanionMemoryStore(app).execute(JSONObject().put("op", "search").put("query", query).put("limit", 3).toString())
         }.getOrNull()
