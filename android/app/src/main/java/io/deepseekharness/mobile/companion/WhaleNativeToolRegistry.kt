@@ -367,8 +367,6 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             ))
             array.put(schema(
                 "whale_memory_purge_noise",
-        "whale_memory_dream",
-        "whale_memory_dream_resolve",
                 "批量清理长期记忆中自动抓取的垃圾应用通知噪音（绝不会删除主人档案或用户手动保存的记忆）。",
                 mapOf("dryRun" to "可选：true 仅预览数量和样例，false(默认) 直接清理"),
                 emptyList(),
@@ -931,6 +929,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         "whale_memory_save",
         "whale_memory_update",
         "whale_memory_purge_noise",
+        "whale_memory_dream",
+        "whale_memory_dream_resolve",
         "whale_knowledge_edit",
         "whale_knowledge_delete",
         "whale_knowledge_rebuild_index",
