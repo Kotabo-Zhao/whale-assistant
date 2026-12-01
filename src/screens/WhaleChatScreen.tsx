@@ -1557,10 +1557,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         {sending && (
           <div className="whale-msg whale-msg-assistant" role="status">
             {!streamingText && (
-              <div className="whale-grok-status-row" title={phaseLabel}>
-                <span className="whale-grok-status-icon" aria-hidden="true"><AgentStatusIcon style={style} category={streamingReasoning && !streamingText ? 'reasoning' : phaseMeta.category} /></span>
-                <span className="whale-grok-status-label">{phaseLabel}</span>
-                {waitElapsedSec > 0 && <span className="whale-grok-status-sec">{waitElapsedSec}s</span>}
+              <div className="whale-live-presence-wrap">
+                <div className="whale-grok-status-row is-shimmering" title={phaseLabel}>
+                  <span className="whale-grok-status-icon" aria-hidden="true"><AgentStatusIcon style={style} category={streamingReasoning && !streamingText ? 'reasoning' : phaseMeta.category} /></span>
+                  <span className="whale-grok-status-label">{phaseLabel}</span>
+                  {waitElapsedSec > 0 && <span className="whale-grok-status-sec">{waitElapsedSec}s</span>}
+                </div>
+                {!streamingReasoning && (
+                  <div className="whale-typing-bubble-pill" aria-hidden="true">
+                    <span className="whale-typing-dots"><i /><i /><i /></span>
+                  </div>
+                )}
               </div>
             )}
             {streamingSteps.length > 0 && (

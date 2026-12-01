@@ -3026,3 +3026,195 @@
     transform: translateY(0);
   }
 }
+
+/* ==================== 拟人感丝滑微动效系统（60fps GPU-only · 四主题适配） ==================== */
+
+/* 1. 正在思考/输入中的灵动光感状态行 + 呼吸打字气泡 */
+.whale-live-presence-wrap {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  animation: whalePresenceIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(
+    90deg,
+    var(--muted, #64748b) 0%,
+    var(--ink, #0f172a) 45%,
+    var(--muted, #64748b) 90%
+  );
+  background-size: 220% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: whaleLabelShimmer 2.2s ease-in-out infinite;
+}
+
+.whale-grok-status-row.is-shimmering .whale-grok-status-icon {
+  animation: whaleIconBreathe 2.1s ease-in-out infinite;
+}
+
+.whale-typing-bubble-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px 13px;
+  border-radius: 16px 16px 16px 5px;
+  background: var(--surface, #ffffff);
+  border: 1px solid var(--line-faint, var(--line, rgba(15, 23, 42, 0.08)));
+  box-shadow: 0 4px 14px rgba(15, 23, 42, 0.05);
+  animation: whaleSpringPop 0.32s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* 2. 流式回复尾部呼吸光标（像真人实时打字） */
+.whale-msg-bubble.whale-streaming > *:last-child::after {
+  content: '';
+  display: inline-block;
+  width: 6px;
+  height: 13px;
+  margin-left: 4px;
+  vertical-align: -2px;
+  border-radius: 3px;
+  background: var(--accent, #3b82f6);
+  animation: whaleCursorPulse 0.95s ease-in-out infinite;
+}
+
+/* 3. 分气泡弹性错落入场 + 用户气泡轻弹起跳 */
+.whale-msg-user .whale-msg-bubble {
+  transform-origin: bottom right;
+  animation: whaleUserPop 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.whale-msg-bubble-stack .whale-msg-bubble {
+  transform-origin: bottom left;
+  animation: whaleSpringPop 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.whale-msg-bubble-stack .whale-msg-bubble:nth-child(2) {
+  animation-delay: 95ms;
+}
+
+.whale-msg-bubble-stack .whale-msg-bubble:nth-child(3) {
+  animation-delay: 190ms;
+}
+
+/* 4. 工具执行步骤轻滑完成 + 对勾弹入 */
+.whale-msg-steps li {
+  animation: whaleStepSlide 0.26s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.whale-msg-steps li svg {
+  animation: whaleCheckPop 0.34s cubic-bezier(0.34, 1.56, 0.64, 1) both;
+}
+
+/* 5. 快捷回复胶囊错落浮现 + 按压回弹 */
+.whale-next-chip {
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), opacity 0.2s ease, background-color 0.2s ease;
+  animation: whaleChipRise 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.whale-next-chip:nth-child(2) { animation-delay: 45ms; }
+.whale-next-chip:nth-child(3) { animation-delay: 90ms; }
+.whale-next-chip:nth-child(4) { animation-delay: 135ms; }
+
+.whale-send-btn {
+  transition: transform 0.2s cubic-bezier(0.34, 1.56, 0.64, 1), box-shadow 0.2s ease, background-color 0.2s ease;
+}
+
+.whale-send-btn:active {
+  transform: scale(0.88);
+}
+
+/* 四套主题专属动效质感适配 */
+:root[data-style='usagi'] .whale-typing-bubble-pill {
+  border-width: 2px;
+  box-shadow: 2.5px 2.5px 0 var(--line, #3a2718);
+  animation-timing-function: cubic-bezier(0.34, 1.48, 0.64, 1);
+}
+
+:root[data-style='usagi'] .whale-msg-bubble-stack .whale-msg-bubble {
+  animation-timing-function: cubic-bezier(0.34, 1.45, 0.64, 1);
+}
+
+:root[data-style='pixel'] .whale-typing-bubble-pill {
+  border-radius: 4px;
+  border-width: 2px;
+}
+
+:root[data-style='pixel'] .whale-msg-bubble.whale-streaming > *:last-child::after {
+  width: 7px;
+  border-radius: 0;
+  animation: whalePixelCursor 0.8s steps(2, end) infinite;
+}
+
+@keyframes whalePresenceIn {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes whaleLabelShimmer {
+  0% { background-position: 120% 0; }
+  100% { background-position: -100% 0; }
+}
+
+@keyframes whaleIconBreathe {
+  0%, 100% { transform: scale(1); opacity: 0.92; }
+  50% { transform: scale(1.1); opacity: 1; }
+}
+
+@keyframes whaleSpringPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes whaleUserPop {
+  from { opacity: 0; transform: translateY(8px) scale(0.95); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@keyframes whaleCursorPulse {
+  0%, 100% { opacity: 0.95; transform: scaleY(1); }
+  50% { opacity: 0.22; transform: scaleY(0.84); }
+}
+
+@keyframes whalePixelCursor {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0; }
+}
+
+@keyframes whaleStepSlide {
+  from { opacity: 0; transform: translateX(-6px); }
+  to { opacity: 1; transform: translateX(0); }
+}
+
+@keyframes whaleCheckPop {
+  0% { transform: scale(0.55); opacity: 0; }
+  70% { transform: scale(1.14); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+@keyframes whaleChipRise {
+  from { opacity: 0; transform: translateY(6px) scale(0.96); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whale-live-presence-wrap,
+  .whale-grok-status-row.is-shimmering .whale-grok-status-label,
+  .whale-grok-status-row.is-shimmering .whale-grok-status-icon,
+  .whale-typing-bubble-pill,
+  .whale-msg-bubble.whale-streaming > *:last-child::after,
+  .whale-msg-user .whale-msg-bubble,
+  .whale-msg-bubble-stack .whale-msg-bubble,
+  .whale-msg-steps li,
+  .whale-msg-steps li svg,
+  .whale-next-chip {
+    animation: none !important;
+  }
+  .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+    color: var(--muted, #64748b);
+    background: none;
+  }
+}
