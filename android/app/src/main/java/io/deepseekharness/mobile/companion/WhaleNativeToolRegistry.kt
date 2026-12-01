@@ -367,6 +367,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             ))
             array.put(schema(
                 "whale_memory_purge_noise",
+        "whale_memory_dream",
+        "whale_memory_dream_resolve",
                 "批量清理长期记忆中自动抓取的垃圾应用通知噪音（绝不会删除主人档案或用户手动保存的记忆）。",
                 mapOf("dryRun" to "可选：true 仅预览数量和样例，false(默认) 直接清理"),
                 emptyList(),
@@ -1253,6 +1255,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, "读取 6 域长期记忆全貌", true, digest.toString())
                 }
                 "whale_memory_thin_index" -> {
+                    if (!CompanionMemoryStore(app).enabled) {
+                        return ToolOutcome(name, "长期记忆已关闭", false, JSONObject().put("ok", false).put("error", "用户已关闭长期记忆功能").toString())
+                    }
                     val maxChars = args.optInt("maxChars", 1_100).coerceIn(200, 3_000)
                     val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 12)
                     val idx = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = maxChars)
@@ -1279,6 +1284,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         "需要提供有效 action (supersede/verify/refute) 与 targetId"
                     }
                     val res = WhaleDreamingEngine.resolveIssue(app, action, targetId, replacementId)
+                    if (res.optBoolean("ok", false)) WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes()
                     ToolOutcome(name, "记忆体检处置：$action", res.optBoolean("ok", true), res.toString(), mutating = true)
                 }
                 "whale_topic_wiki" -> {
