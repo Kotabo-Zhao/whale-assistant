@@ -9,6 +9,7 @@ import { KnowledgeDialog } from './KnowledgeDialog'
 import { CaptureReader, CaptureShelf } from './KnowledgeCaptures'
 import { MemoryDreamingPanel } from './MemoryDreamingPanel'
 import { MemoryGalaxyPanel } from './MemoryGalaxyPanel'
+import { MemoryDiaryPanel } from './MemoryDiaryPanel'
 import './CompanionWorkspace.css'
 
 type Panel = 'reminders' | 'knowledge' | 'memory'
@@ -193,7 +194,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
   const [memoryDomain, setMemoryDomain] = useState<'all' | 'profile' | 'preference' | 'project' | 'people' | 'routine' | 'constraint'>('all')
   const [watchlist, setWatchlist] = useState<Array<{ id: string; title: string; category: string; dueAtMs: number; actionHint: string; status: string }>>([])
   const [memoryOrder, setMemoryOrder] = useState<'recent' | 'oldest' | 'source' | 'type'>('recent')
-  const [memoryViewMode, setMemoryViewMode] = useState<'galaxy' | 'list'>('galaxy')
+  const [memoryViewMode, setMemoryViewMode] = useState<'galaxy' | 'diary' | 'list'>('galaxy')
   const [memorySelectionMode, setMemorySelectionMode] = useState(false)
   const [selectedMemoryIds, setSelectedMemoryIds] = useState<Set<string>>(() => new Set())
   const [knowledgeSource, setKnowledgeSource] = useState<KnowledgeSource | 'all'>('all')
@@ -713,6 +714,15 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           <button
             type="button"
             role="tab"
+            aria-selected={memoryViewMode === 'diary'}
+            className={memoryViewMode === 'diary' ? 'is-active' : ''}
+            onClick={() => setMemoryViewMode('diary')}
+          >
+            日记
+          </button>
+          <button
+            type="button"
+            role="tab"
             aria-selected={memoryViewMode === 'list'}
             className={memoryViewMode === 'list' ? 'is-active' : ''}
             onClick={() => setMemoryViewMode('list')}
@@ -730,6 +740,7 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
           onMutated={() => setRevision(v => v + 1)}
         />
       )}
+      {panel === 'memory' && memoryViewMode === 'diary' && <MemoryDiaryPanel />}
       {panel === 'memory' && memoryViewMode === 'list' && <MemoryDreamingPanel onMutated={() => setRevision(v => v + 1)} />}
       {panel === 'memory' && memoryViewMode === 'list' && (
         <div className="memory-domain-bar" role="group" aria-label="按语义域筛选记忆">

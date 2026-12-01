@@ -327,6 +327,8 @@ internal class CompanionDashboard(private val context: Context) {
             )
             "memoryWikiList" -> JSONObject().put("ok", true).put("items", WhaleTopicWikiStore.listJson(context))
             "memoryWikiDelete" -> JSONObject().put("ok", WhaleTopicWikiStore.delete(context, text("slug")))
+            "memoryDiaryList" -> WhaleDailyDiaryStore.listJson(context)
+            "memoryDiaryRefresh" -> WhaleDailyDiaryStore.refreshToday(context)
             "memoryList" -> {
                 val store = CompanionStore(context)
                 val suggestions = if (store.notificationMemorySuggestions)

@@ -344,6 +344,7 @@ internal object WhaleDreamingEngine {
                 tmp.delete()
             }
         }
+        runCatching { WhaleDailyDiaryStore.refreshToday(app, now) }
         return report
     }
 

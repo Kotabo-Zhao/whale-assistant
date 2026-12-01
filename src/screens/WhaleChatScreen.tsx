@@ -311,6 +311,18 @@ export interface WhaleChatScreenProps {
   isVisible?: boolean
 }
 
+function splitNaturalBubbles(md: string): string[] {
+  const trimmed = md.trim()
+  if (!trimmed || trimmed.length > 360) return [trimmed]
+  if (trimmed.includes('```') || trimmed.includes('|---') || /^\s*([#>]|[-*+]\s|\d+\.\s)/m.test(trimmed)) {
+    return [trimmed]
+  }
+  const parts = trimmed.split(/\n{2,}/).map(part => part.trim()).filter(Boolean)
+  if (parts.length < 2 || parts.length > 3) return [trimmed]
+  if (parts.some(part => part.length > 140)) return [trimmed]
+  return parts
+}
+
 export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleChatScreenProps) {
   const style = useInterfaceStyle()
   const isUsagi = style === 'usagi'
@@ -1338,12 +1350,28 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                         const extracted = extractCachedWidgets(msg.id, msg.text)
                         return (
                           <>
-                            {extracted.cleanMarkdown && (
-                              <div
-                                className="whale-msg-bubble whale-markdown"
-                                dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(msg.id, extracted.cleanMarkdown) }}
-                              />
-                            )}
+                            {extracted.cleanMarkdown && (() => {
+                              const segments = splitNaturalBubbles(extracted.cleanMarkdown)
+                              if (segments.length === 1) {
+                                return (
+                                  <div
+                                    className="whale-msg-bubble whale-markdown"
+                                    dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(msg.id, segments[0]) }}
+                                  />
+                                )
+                              }
+                              return (
+                                <div className="whale-msg-bubble-stack">
+                                  {segments.map((seg, sIdx) => (
+                                    <div
+                                      key={`${msg.id}-seg-${sIdx}`}
+                                      className={`whale-msg-bubble whale-markdown${sIdx > 0 ? ' is-follow-bubble' : ''}`}
+                                      dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(`${msg.id}-seg-${sIdx}`, seg) }}
+                                    />
+                                  ))}
+                                </div>
+                              )
+                            })()}
                             {extracted.widgets.map((wSpec, wIdx) => (
                               <ChatWidgetCard
                                 key={`${msg.id}-w-${wIdx}`}
