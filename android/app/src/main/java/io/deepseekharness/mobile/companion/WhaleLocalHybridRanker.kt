@@ -40,10 +40,15 @@ internal object WhaleLocalHybridRanker {
             if (len == 1) {
                 out.add(hanRun.toString())
             } else if (len >= 2) {
-                for (i in 0 until len - 1) {
-                    out.add(hanRun.substring(i, i + 2))
+                // 同时保留中文单字（覆盖非相邻关键词如「喝什么茶」命中「喝无糖乌龙茶」）与双字词元（双倍权重保短语精度）
+                for (i in 0 until len) {
+                    out.add(hanRun.substring(i, i + 1))
                 }
-                if (len <= 4) out.add(hanRun.toString())
+                for (i in 0 until len - 1) {
+                    val bi = hanRun.substring(i, i + 2)
+                    out.add(bi)
+                    out.add(bi)
+                }
             }
             hanRun.setLength(0)
         }
