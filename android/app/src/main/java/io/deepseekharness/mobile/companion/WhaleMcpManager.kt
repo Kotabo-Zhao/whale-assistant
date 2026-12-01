@@ -3,10 +3,12 @@ package io.deepseekharness.mobile.companion
 import android.content.Context
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
-import java.net.HttpURLConnection
+import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
+import okhttp3.Request
+import okhttp3.RequestBody.Companion.toRequestBody
 import java.net.URL
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
@@ -24,6 +26,14 @@ internal object WhaleMcpManager {
     private const val MAX_SERVERS = 16
     private const val MAX_DYNAMIC_TOOLS = 64
     private val rpcId = AtomicInteger(1)
+    private val httpClient: OkHttpClient by lazy {
+        OkHttpClient.Builder()
+            .connectTimeout(10, TimeUnit.SECONDS)
+            .readTimeout(25, TimeUnit.SECONDS)
+            .writeTimeout(15, TimeUnit.SECONDS)
+            .retryOnConnectionFailure(true)
+            .build()
+    }
 
     private fun prefs(context: Context) =
         context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
@@ -88,23 +98,19 @@ internal object WhaleMcpManager {
             .put("params", params)
         if (!isNotification) body.put("id", rpcId.getAndIncrement())
 
-        val conn = (URL(url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            doOutput = true
-            connectTimeout = 10_000
-            readTimeout = 25_000
-            setRequestProperty("Content-Type", "application/json")
-            setRequestProperty("Accept", "application/json, text/event-stream")
-            setRequestProperty("User-Agent", "WhaleAssistant/0.4 (Android Native MCP Client)")
-            if (authHeader.isNotBlank()) setRequestProperty("Authorization", authHeader)
-            if (!sessionId.isNullOrBlank()) setRequestProperty("Mcp-Session-Id", sessionId)
-        }
-        try {
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val newSession = conn.getHeaderField("Mcp-Session-Id")?.takeIf(String::isNotBlank) ?: sessionId
-            val stream = if (code in 200..299) conn.inputStream else (conn.errorStream ?: conn.inputStream)
-            val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+        val reqBuilder = Request.Builder()
+            .url(url)
+            .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
+            .header("Accept", "application/json, text/event-stream")
+            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("User-Agent", "WhaleAssistant/0.5 (Android Native MCP OkHttp Client)")
+        if (authHeader.isNotBlank()) reqBuilder.header("Authorization", authHeader)
+        if (!sessionId.isNullOrBlank()) reqBuilder.header("Mcp-Session-Id", sessionId)
+
+        httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+            val code = resp.code
+            val newSession = resp.header("Mcp-Session-Id")?.takeIf(String::isNotBlank) ?: sessionId
+            val text = resp.body?.string().orEmpty()
             if (isNotification) return RpcResponse(JSONObject(), newSession)
             if (code !in 200..299) {
                 throw IllegalStateException("MCP HTTP $code：${text.take(240)}")
@@ -114,8 +120,6 @@ internal object WhaleMcpManager {
                 throw IllegalStateException("MCP 错误 ${err.optInt("code")}: ${err.optString("message")}")
             }
             return RpcResponse(parsed, newSession)
-        } finally {
-            conn.disconnect()
         }
     }
 

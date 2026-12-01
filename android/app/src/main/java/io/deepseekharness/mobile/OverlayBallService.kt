@@ -287,7 +287,15 @@ class OverlayBallService : Service() {
         val now = SystemClock.uptimeMillis()
         when (state) {
             "thinking" -> petActing.chatThinking = true
-            "idle" -> petActing.chatThinking = false
+            "idle" -> {
+                petActing.chatThinking = false
+                if (petActing.runningTasks == 0 && petActing.waitingTasks == 0) {
+                    ballView?.findViewById<android.widget.TextView>(R.id.companion_worker_badge)?.apply {
+                        text = ""
+                        visibility = View.GONE
+                    }
+                }
+            }
             "reply" -> { petActing.chatThinking = false; petActing.react(PetAction.REPLY, now) }
             "taskDone" -> petActing.react(PetAction.CELEBRATE, now)
             "taskWaiting" -> petActing.react(PetAction.ASK, now)
@@ -303,18 +311,26 @@ class OverlayBallService : Service() {
         updateVisibleStaticPet()
         wakePetMotion()
         ballView?.findViewById<android.widget.TextView>(R.id.companion_worker_badge)?.apply {
-            val count = if (waiting > 0) waiting else running
+            // 仅在存在「实时等待回复 (questions)」或「正在运行 (running)」的任务时才显示头顶数字，
+            // 避免已结束/历史中断/挂起残留的 attention 计数一直挂在桌宠头上清不掉。
+            val count = if (questions > 0) questions else running
             val dp = resources.displayMetrics.density
             val badgeSize = (20 * dp).toInt().coerceAtLeast(1)
-            if (count > 0) layoutParams = layoutParams.apply { width = badgeSize; height = badgeSize }
-            visibility = if (count > 0) View.VISIBLE else View.GONE
-            text = if (count > 99) "99+" else count.toString()
-            background = android.graphics.drawable.GradientDrawable().apply {
-                shape = android.graphics.drawable.GradientDrawable.OVAL
-                setColor(if (waiting > 0) android.graphics.Color.rgb(218, 92, 96) else android.graphics.Color.rgb(54, 137, 190))
+            if (count > 0) {
+                layoutParams = layoutParams.apply { width = badgeSize; height = badgeSize }
+                visibility = View.VISIBLE
+                text = if (count > 99) "99+" else count.toString()
+                background = android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(if (questions > 0) android.graphics.Color.rgb(218, 92, 96) else android.graphics.Color.rgb(54, 137, 190))
+                }
+            } else {
+                text = ""
+                visibility = View.GONE
             }
-            if(DeviceControlState.current.phase=="idle")
-                ballView?.contentDescription = AppLanguage.localizedContext(context).getString(R.string.pet_menu_counts, running, waiting)
+            if (DeviceControlState.current.phase == "idle") {
+                ballView?.contentDescription = AppLanguage.localizedContext(context).getString(R.string.pet_menu_counts, running, questions)
+            }
         }
     }, onBackgroundReport = ::showTaskReceipt) { intArrayOf(layoutParams.x, layoutParams.y, layoutParams.width, layoutParams.height) } }
 

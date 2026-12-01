@@ -390,12 +390,8 @@ internal object WhaleWebFetcher {
     private fun extractReadableText(rawHtml: String, maxChars: Int): Pair<String, String> {
         if (rawHtml.isBlank()) return "" to ""
         return runCatching {
-            val doc = Jsoup.parse(rawHtml)
-            val title = doc.title().trim().take(160)
-            doc.select("script, style, noscript, svg, iframe, nav, footer").remove()
-            val main = doc.selectFirst("article, main, [role=main]") ?: doc.body()
-            val text = main?.text().orEmpty().replace(Regex("\\s+"), " ").trim().take(maxChars)
-            title to text
+            val article = WhaleReadabilityExtractor.extractToMarkdown(rawHtml, maxChars)
+            article.title to article.markdown
         }.getOrElse {
             "" to rawHtml.replace(Regex("<[^>]+>"), " ").replace(Regex("\\s+"), " ").trim().take(maxChars)
         }
