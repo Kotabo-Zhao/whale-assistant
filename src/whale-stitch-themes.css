@@ -1,0 +1,532 @@
+/* ============================================================================
+ * Whale Assistant — Google Stitch 4-Theme Complete UI Redesign
+ * Generated from Stitch Project: projects/10047438991289423173
+ *   1. cute   — VisionOS / iOS 26 Liquid Glass (Oceanic Mist + Specular Refraction)
+ *   2. simple — Apple iOS Native Minimalist (Pristine Flat Planes + 0.5px Hairlines)
+ *   3. usagi  — Manga Sketchbook Usagi (Warm Paper + 2px Espresso Ink + Hard Offset)
+ *   4. pixel  — 16-Bit HD-2D Retro RPG (Parchment Mint + Stepped Shadows + 0-4px Pixel)
+ *
+ * Loaded after whale-studio-v2.css in src/main.tsx for full cascade authority
+ * across Chat, Memory, Tools/Workshop, Settings, Dialogs & Bottom Navigation.
+ * ============================================================================ */
+
+/* ============================================================================
+ * THEME 1: CUTE — Liquid Glass (VisionOS × iOS 26)
+ * ============================================================================ */
+:root[data-style='cute']:not([data-theme='dark']) {
+  --bg: #f0f7ff;
+  --surface: rgba(255, 255, 255, 0.72);
+  --surface-raised: rgba(255, 255, 255, 0.84);
+  --surface-muted: rgba(241, 245, 255, 0.72);
+  --surface-hover: rgba(230, 239, 255, 0.86);
+  --surface-sunken: rgba(233, 241, 255, 0.65);
+  --header-bg: rgba(244, 249, 255, 0.74);
+  --ink: #1a2233;
+  --muted: #52607a;
+  --field-label: #334155;
+  --icon-muted: #5e6d88;
+  --line: rgba(255, 255, 255, 0.62);
+  --line-alt: rgba(26, 34, 51, 0.08);
+  --line-strong: rgba(43, 130, 255, 0.24);
+  --line-faint: rgba(26, 34, 51, 0.06);
+  --accent: #2b82ff;
+  --accent-strong: #0058bc;
+  --accent-secondary: #7c6bff;
+  --blue: #2b82ff;
+  --blue-hover: #0058bc;
+  --blue-soft: rgba(43, 130, 255, 0.13);
+  --blue-line: rgba(43, 130, 255, 0.25);
+  --on-accent: #ffffff;
+  --radius-control: 999px;
+  --radius-inner: 16px;
+  --radius-card: 20px;
+  --stitch-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 8px 30px rgba(26, 34, 51, 0.065);
+}
+
+:root[data-style='cute'][data-theme='dark'] {
+  --bg: #081022;
+  --surface: rgba(18, 28, 52, 0.68);
+  --surface-raised: rgba(24, 36, 66, 0.78);
+  --surface-muted: rgba(26, 38, 68, 0.62);
+  --surface-hover: rgba(36, 52, 88, 0.78);
+  --surface-sunken: rgba(12, 19, 38, 0.75);
+  --header-bg: rgba(10, 17, 36, 0.72);
+  --ink: #eef4ff;
+  --muted: #9eb0d0;
+  --field-label: #c8d5ee;
+  --icon-muted: #8fa3c7;
+  --line: rgba(255, 255, 255, 0.13);
+  --line-alt: rgba(148, 163, 184, 0.14);
+  --line-strong: rgba(96, 165, 250, 0.34);
+  --line-faint: rgba(255, 255, 255, 0.08);
+  --accent: #4f9cff;
+  --accent-strong: #2b82ff;
+  --accent-secondary: #9b8aff;
+  --blue: #4f9cff;
+  --blue-hover: #2b82ff;
+  --blue-soft: rgba(79, 156, 255, 0.18);
+  --blue-line: rgba(79, 156, 255, 0.34);
+  --on-accent: #ffffff;
+  --radius-control: 999px;
+  --radius-inner: 16px;
+  --radius-card: 20px;
+  --stitch-glass-edge: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 12px 34px rgba(0, 0, 0, 0.38);
+}
+
+:root[data-style='cute']:not([data-theme='dark']) body,
+:root[data-style='cute']:not([data-theme='dark']) .app-shell {
+  background: radial-gradient(circle at 12% 8%, rgba(43, 130, 255, 0.14), transparent 44%),
+    radial-gradient(circle at 88% 18%, rgba(124, 107, 255, 0.13), transparent 46%),
+    linear-gradient(165deg, #f0f7ff 0%, #f5f1ff 54%, #f8f5ff 100%);
+}
+
+:root[data-style='cute'][data-theme='dark'] body,
+:root[data-style='cute'][data-theme='dark'] .app-shell {
+  background: radial-gradient(circle at 15% 10%, rgba(56, 189, 248, 0.16), transparent 42%),
+    radial-gradient(circle at 85% 82%, rgba(124, 107, 255, 0.18), transparent 45%),
+    linear-gradient(165deg, #081022 0%, #0f122c 55%, #120e28 100%);
+}
+
+:root[data-style='cute'] .whale-chat-header.is-minimal,
+:root[data-style='cute'] .whale-chat-composer,
+:root[data-style='cute'] .bottom-navigation {
+  background: var(--header-bg);
+  backdrop-filter: blur(24px) saturate(180%);
+  -webkit-backdrop-filter: blur(24px) saturate(180%);
+  border: 1px solid var(--line);
+  box-shadow: var(--stitch-glass-edge);
+}
+
+:root[data-style='cute'] .whale-chat-composer {
+  border-radius: 26px;
+}
+
+:root[data-style='cute'] .whale-msg-assistant .whale-msg-bubble,
+:root[data-style='cute'] .whale-starter-card,
+:root[data-style='cute'] .settings-section,
+:root[data-style='cute'] .workspace-card,
+:root[data-style='cute'] .companion-card,
+:root[data-style='cute'] .workspace-dialog {
+  background: var(--surface);
+  backdrop-filter: blur(16px) saturate(150%);
+  -webkit-backdrop-filter: blur(16px) saturate(150%);
+  border: 1px solid var(--line);
+  box-shadow: var(--stitch-glass-edge);
+  border-radius: var(--radius-card);
+}
+
+:root[data-style='cute']:not([data-theme='dark']) .whale-msg-user .whale-msg-bubble {
+  background: rgba(43, 130, 255, 0.13);
+  color: #1a2233;
+  border: 1px solid rgba(43, 130, 255, 0.26);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.72), 0 4px 16px rgba(43, 130, 255, 0.08);
+  border-radius: 18px 18px 6px 18px;
+}
+
+:root[data-style='cute'][data-theme='dark'] .whale-msg-user .whale-msg-bubble {
+  background: linear-gradient(135deg, rgba(43, 130, 255, 0.32), rgba(124, 107, 255, 0.28));
+  color: #f4f8ff;
+  border: 1px solid rgba(96, 165, 250, 0.35);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 20px rgba(0, 0, 0, 0.28);
+  border-radius: 18px 18px 6px 18px;
+}
+
+:root[data-style='cute'] .whale-next-chip {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.65), 0 4px 12px rgba(26, 34, 51, 0.05);
+}
+
+:root[data-style='cute'] .whale-send-btn:not(.is-stop),
+:root[data-style='cute'] .button-primary {
+  background: linear-gradient(135deg, var(--accent), var(--accent-secondary));
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 4px 14px rgba(43, 130, 255, 0.28);
+}
+
+/* ============================================================================
+ * THEME 2: SIMPLE — Apple iOS Native Minimalist (HIG)
+ * ============================================================================ */
+:root[data-style='simple']:not([data-theme='dark']) {
+  --bg: #f5f5f7;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #e9e9eb;
+  --surface-hover: #dcdce0;
+  --surface-sunken: #efeff4;
+  --header-bg: rgba(245, 245, 247, 0.92);
+  --ink: #000000;
+  --muted: #6c6c70;
+  --field-label: #3a3a3c;
+  --icon-muted: #8e8e93;
+  --line: rgba(60, 60, 67, 0.12);
+  --line-alt: #e5e5ea;
+  --line-strong: rgba(60, 60, 67, 0.2);
+  --line-faint: rgba(60, 60, 67, 0.08);
+  --accent: #007aff;
+  --accent-strong: #0062cc;
+  --accent-secondary: #34c759;
+  --blue: #007aff;
+  --blue-hover: #0062cc;
+  --blue-soft: rgba(0, 122, 255, 0.1);
+  --blue-line: rgba(0, 122, 255, 0.22);
+  --on-accent: #ffffff;
+  --radius-control: 999px;
+  --radius-inner: 14px;
+  --radius-card: 16px;
+}
+
+:root[data-style='simple'][data-theme='dark'] {
+  --bg: #000000;
+  --surface: #1c1c1e;
+  --surface-raised: #2c2c2e;
+  --surface-muted: #2c2c2e;
+  --surface-hover: #3a3a3c;
+  --surface-sunken: #151517;
+  --header-bg: rgba(18, 18, 20, 0.9);
+  --ink: #ffffff;
+  --muted: #aeaeb2;
+  --field-label: #d1d1d6;
+  --icon-muted: #8e8e93;
+  --line: rgba(255, 255, 255, 0.13);
+  --line-alt: rgba(255, 255, 255, 0.1);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --line-faint: rgba(255, 255, 255, 0.08);
+  --accent: #0a84ff;
+  --accent-strong: #006be6;
+  --accent-secondary: #30d158;
+  --blue: #0a84ff;
+  --blue-hover: #006be6;
+  --blue-soft: rgba(10, 132, 255, 0.18);
+  --blue-line: rgba(10, 132, 255, 0.32);
+  --on-accent: #ffffff;
+  --radius-control: 999px;
+  --radius-inner: 14px;
+  --radius-card: 16px;
+}
+
+:root[data-style='simple'] body,
+:root[data-style='simple'] .app-shell {
+  background: var(--bg);
+}
+
+:root[data-style='simple'] .whale-msg-assistant .whale-msg-bubble,
+:root[data-style='simple'] .whale-starter-card,
+:root[data-style='simple'] .settings-section,
+:root[data-style='simple'] .workspace-card,
+:root[data-style='simple'] .companion-card,
+:root[data-style='simple'] .workspace-dialog {
+  background: var(--surface);
+  border: 0.75px solid var(--line);
+  box-shadow: none;
+  border-radius: 16px;
+}
+
+:root[data-style='simple'] .whale-msg-user .whale-msg-bubble {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  box-shadow: none;
+  border-radius: 18px 18px 5px 18px;
+}
+
+:root[data-style='simple'] .whale-chat-composer {
+  background: var(--surface);
+  border: 0.75px solid var(--line);
+  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.04);
+  border-radius: 24px;
+}
+
+:root[data-style='simple'] .whale-next-chip {
+  background: var(--surface);
+  color: var(--ink);
+  border: 0.75px solid var(--line);
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+:root[data-style='simple'] .whale-send-btn:not(.is-stop),
+:root[data-style='simple'] .button-primary {
+  background: var(--accent);
+  color: #ffffff;
+  border: none;
+  border-radius: 999px;
+  box-shadow: none;
+}
+
+:root[data-style='simple'] .bottom-navigation {
+  background: var(--header-bg);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-top: 0.5px solid var(--line);
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * THEME 3: USAGI — Manga Sketchbook Usagi (Chiikawa Hand-Drawn Comic)
+ * ============================================================================ */
+:root[data-style='usagi']:not([data-theme='dark']) {
+  --bg: #fffdf3;
+  --surface: #fff9e6;
+  --surface-raised: #ffffff;
+  --surface-muted: #fff1cf;
+  --surface-hover: #ffe8b0;
+  --surface-sunken: #fff7df;
+  --header-bg: #fffdf3;
+  --ink: #3b2818;
+  --muted: #7a6049;
+  --field-label: #4f3722;
+  --icon-muted: #7a6049;
+  --line: #3b2818;
+  --line-alt: rgba(59, 40, 24, 0.22);
+  --line-strong: #3b2818;
+  --line-faint: rgba(59, 40, 24, 0.16);
+  --accent: #ffd84d;
+  --accent-strong: #e9b91b;
+  --accent-secondary: #ff8fa3;
+  --blue: #e09f00;
+  --blue-hover: #c58900;
+  --blue-soft: #fff2b8;
+  --blue-line: #3b2818;
+  --on-accent: #3b2818;
+  --radius-control: 999px;
+  --radius-inner: 14px;
+  --radius-card: 16px;
+  --usagi-shadow-sm: 2px 2px 0 #3b2818;
+  --usagi-shadow-md: 3px 3px 0 #3b2818;
+}
+
+:root[data-style='usagi'][data-theme='dark'] {
+  --bg: #1c1612;
+  --surface: #28201a;
+  --surface-raised: #312720;
+  --surface-muted: #342920;
+  --surface-hover: #3f3227;
+  --surface-sunken: #16110e;
+  --header-bg: #1c1612;
+  --ink: #fff4e3;
+  --muted: #cbb49a;
+  --field-label: #e5d2bc;
+  --icon-muted: #bfa68b;
+  --line: #f0cfa9;
+  --line-alt: rgba(240, 207, 169, 0.26);
+  --line-strong: #f0cfa9;
+  --line-faint: rgba(240, 207, 169, 0.18);
+  --accent: #ffd84d;
+  --accent-strong: #f0c224;
+  --accent-secondary: #ff8fa3;
+  --blue: #ffd84d;
+  --blue-hover: #f0c224;
+  --blue-soft: rgba(255, 216, 77, 0.18);
+  --blue-line: #f0cfa9;
+  --on-accent: #291809;
+  --radius-control: 999px;
+  --radius-inner: 14px;
+  --radius-card: 16px;
+  --usagi-shadow-sm: 2px 2px 0 #090604;
+  --usagi-shadow-md: 3px 3px 0 #090604;
+}
+
+:root[data-style='usagi'] body,
+:root[data-style='usagi'] .app-shell {
+  background: var(--bg);
+}
+
+:root[data-style='usagi'] .whale-msg-assistant .whale-msg-bubble,
+:root[data-style='usagi'] .whale-starter-card,
+:root[data-style='usagi'] .settings-section,
+:root[data-style='usagi'] .workspace-card,
+:root[data-style='usagi'] .companion-card,
+:root[data-style='usagi'] .workspace-dialog {
+  background: var(--surface);
+  border: 2px solid var(--line);
+  box-shadow: var(--usagi-shadow-md);
+  border-radius: 16px;
+}
+
+:root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
+  background: var(--accent);
+  color: #3b2818;
+  border: 2px solid var(--line);
+  box-shadow: var(--usagi-shadow-md);
+  border-radius: 16px 16px 4px 16px;
+}
+
+:root[data-style='usagi'] .whale-chat-composer {
+  background: var(--surface-raised);
+  border: 2px solid var(--line);
+  box-shadow: var(--usagi-shadow-md);
+  border-radius: 22px;
+}
+
+:root[data-style='usagi'] .whale-next-chip {
+  background: var(--surface-raised);
+  color: var(--ink);
+  border: 2px solid var(--line);
+  box-shadow: var(--usagi-shadow-sm);
+  border-radius: 999px;
+}
+
+:root[data-style='usagi'] .whale-send-btn:not(.is-stop),
+:root[data-style='usagi'] .button-primary {
+  background: var(--accent);
+  color: #3b2818;
+  border: 2px solid var(--line);
+  box-shadow: var(--usagi-shadow-sm);
+  border-radius: 999px;
+  font-weight: 800;
+}
+
+:root[data-style='usagi'] .whale-send-btn:active,
+:root[data-style='usagi'] .whale-next-chip:active,
+:root[data-style='usagi'] .whale-starter-card:active,
+:root[data-style='usagi'] .button-primary:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+:root[data-style='usagi'] .bottom-navigation {
+  background: var(--surface);
+  border-top: 2px solid var(--line);
+  box-shadow: none;
+}
+
+/* ============================================================================
+ * THEME 4: PIXEL — 16-Bit HD-2D Retro RPG (SNES/GBA × Octopath/Stardew)
+ * ============================================================================ */
+:root[data-style='pixel']:not([data-theme='dark']) {
+  --bg: #f6f9f3;
+  --surface: #ebf3e8;
+  --surface-raised: #f4faf1;
+  --surface-muted: #e2edde;
+  --surface-hover: #d5e4d0;
+  --surface-sunken: #dce8d7;
+  --header-bg: #f6f9f3;
+  --ink: #0e1b15;
+  --muted: #3a5245;
+  --field-label: #1e352a;
+  --icon-muted: #3a5245;
+  --line: #182921;
+  --line-alt: rgba(24, 41, 33, 0.28);
+  --line-strong: #182921;
+  --line-faint: rgba(24, 41, 33, 0.18);
+  --accent: #2563eb;
+  --accent-strong: #1d4ed8;
+  --accent-secondary: #d97706;
+  --blue: #2563eb;
+  --blue-hover: #1d4ed8;
+  --blue-soft: #dbeafe;
+  --blue-line: #182921;
+  --on-accent: #ffffff;
+  --radius-control: 4px;
+  --radius-inner: 4px;
+  --radius-card: 4px;
+  --pixel-shadow-sm: 2px 2px 0 #182921;
+  --pixel-shadow-md: 3px 3px 0 #182921;
+}
+
+:root[data-style='pixel'][data-theme='dark'] {
+  --bg: #0b1512;
+  --surface: #13231d;
+  --surface-raised: #182d25;
+  --surface-muted: #1b3229;
+  --surface-hover: #234035;
+  --surface-sunken: #0a120f;
+  --header-bg: #0d1915;
+  --ink: #e8fff5;
+  --muted: #93cab3;
+  --field-label: #c4ebd9;
+  --icon-muted: #7eb89f;
+  --line: #4ade80;
+  --line-alt: rgba(74, 222, 128, 0.28);
+  --line-strong: #4ade80;
+  --line-faint: rgba(74, 222, 128, 0.2);
+  --accent: #38bdf8;
+  --accent-strong: #0ea5e9;
+  --accent-secondary: #fbbf24;
+  --blue: #38bdf8;
+  --blue-hover: #0ea5e9;
+  --blue-soft: rgba(56, 189, 248, 0.2);
+  --blue-line: #4ade80;
+  --on-accent: #071410;
+  --radius-control: 4px;
+  --radius-inner: 4px;
+  --radius-card: 4px;
+  --pixel-shadow-sm: 2px 2px 0 #020806;
+  --pixel-shadow-md: 3px 3px 0 #020806;
+}
+
+:root[data-style='pixel'] body,
+:root[data-style='pixel'] .app-shell {
+  background: var(--bg);
+}
+
+:root[data-style='pixel'] .whale-msg-assistant .whale-msg-bubble,
+:root[data-style='pixel'] .whale-starter-card,
+:root[data-style='pixel'] .settings-section,
+:root[data-style='pixel'] .workspace-card,
+:root[data-style='pixel'] .companion-card,
+:root[data-style='pixel'] .workspace-dialog {
+  background: var(--surface);
+  border: 2px solid var(--line);
+  box-shadow: var(--pixel-shadow-md);
+  border-radius: 4px;
+}
+
+:root[data-style='pixel'] .whale-msg-user .whale-msg-bubble {
+  background: var(--accent);
+  color: var(--on-accent);
+  border: 2px solid var(--line);
+  box-shadow: var(--pixel-shadow-md);
+  border-radius: 4px;
+}
+
+:root[data-style='pixel'] .whale-chat-composer {
+  background: var(--surface-sunken);
+  border: 2px solid var(--line);
+  box-shadow: inset 2px 2px 0 rgba(24, 41, 33, 0.2), var(--pixel-shadow-sm);
+  border-radius: 4px;
+}
+
+:root[data-style='pixel'] .whale-next-chip {
+  background: var(--surface-muted);
+  color: var(--ink);
+  border: 2px solid var(--line);
+  box-shadow: var(--pixel-shadow-sm);
+  border-radius: 4px;
+  font-weight: 700;
+}
+
+:root[data-style='pixel'] .whale-send-btn:not(.is-stop),
+:root[data-style='pixel'] .button-primary {
+  background: var(--accent-secondary);
+  color: #0e1b15;
+  border: 2px solid var(--line);
+  box-shadow: var(--pixel-shadow-sm);
+  border-radius: 4px;
+  font-weight: 800;
+}
+
+:root[data-style='pixel'] .whale-send-btn:active,
+:root[data-style='pixel'] .whale-next-chip:active,
+:root[data-style='pixel'] .whale-starter-card:active,
+:root[data-style='pixel'] .button-primary:active {
+  transform: translate(2px, 2px);
+  box-shadow: none;
+}
+
+:root[data-style='pixel'] .bottom-navigation {
+  background: var(--surface);
+  border-top: 2px solid var(--line);
+  box-shadow: none;
+  border-radius: 0;
+}
+
+:root[data-style='pixel'] .bottom-navigation-item.is-active {
+  background: var(--line);
+  color: var(--surface);
+  border-radius: 3px;
+}
