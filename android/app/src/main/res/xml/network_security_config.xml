@@ -3,8 +3,11 @@
     <!--
         HTTP is opt-in at the model-provider setting boundary (with a visible warning).
         Android's cleartext policy is process-wide, so an arbitrary user-entered provider
-        cannot be allow-listed here. All other remote download/catalog entry points remain
-        HTTPS-only through RuntimeValidation.requireHttpsUri and RuntimeHttp's fixed sources.
+        cannot be allow-listed here. DeviceBridge and the legacy Harness loopback page
+        are http://127.0.0.1 and need cleartext too. All other remote download/catalog
+        entry points remain HTTPS-only through RuntimeValidation.requireHttpsUri and
+        RuntimeHttp's fixed sources.
+        capacitor.config.ts server.cleartext=false only constrains the WebView shell.
     -->
     <!--
         只保留 base-config：127.0.0.1 / localhost 已被它覆盖，再写一条 domain-config 属于

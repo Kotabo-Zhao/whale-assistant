@@ -64,13 +64,17 @@ def legalAssetSources = [
     'legal/licenses/katex-LICENSE.txt'           : new File(appSourceRoot, 'node_modules/katex/LICENSE'),
     'legal/licenses/markdown-it-LICENSE.txt'     : new File(appSourceRoot, 'node_modules/markdown-it/LICENSE'),
     'legal/licenses/markdown-it-texmath-LICENSE.txt': new File(appSourceRoot, 'node_modules/markdown-it-texmath/license.txt'),
-    'legal/licenses/proot-GPL-2.0.txt'            : new File(appSourceRoot, 'legal/licenses/proot-GPL-2.0.txt'),
-    'legal/licenses/operit2-AGPL-3.0.txt'         : new File(appSourceRoot, 'legal/licenses/operit2-AGPL-3.0.txt'),
-    'legal/licenses/operit-terminal-core-LGPL-3.0.txt': new File(appSourceRoot, 'legal/licenses/operit-terminal-core-LGPL-3.0.txt'),
-    'legal/licenses/gnu-LGPL-3.0.txt'              : new File(appSourceRoot, 'legal/licenses/gnu-LGPL-3.0.txt'),
-    'legal/licenses/gnu-GPL-3.0.txt'               : new File(appSourceRoot, 'legal/licenses/gnu-GPL-3.0.txt'),
 ]
+// Lite（-PwhaleSeparateRuntime=true，每日发布的 APK）不打包 PRoot、Operit 原生运行器、
+// Ubuntu rootfs、rootfs 里的 Node.js / @deepseek-ai/dsh，也不打包官方 Harness 前端。
+// 这些 GPL/AGPL 文本只随非 Lite 容器构建进入 APK。全文仍留在仓库里，供那条路径和
+// scripts/legal-notices.py 使用，避免把「Lite 零 PRoot」和「容器路径仍要履行 GPL」写混。
 if (!separateRuntime) {
+    legalAssetSources['legal/licenses/proot-GPL-2.0.txt'] = new File(appSourceRoot, 'legal/licenses/proot-GPL-2.0.txt')
+    legalAssetSources['legal/licenses/operit2-AGPL-3.0.txt'] = new File(appSourceRoot, 'legal/licenses/operit2-AGPL-3.0.txt')
+    legalAssetSources['legal/licenses/operit-terminal-core-LGPL-3.0.txt'] = new File(appSourceRoot, 'legal/licenses/operit-terminal-core-LGPL-3.0.txt')
+    legalAssetSources['legal/licenses/gnu-LGPL-3.0.txt'] = new File(appSourceRoot, 'legal/licenses/gnu-LGPL-3.0.txt')
+    legalAssetSources['legal/licenses/gnu-GPL-3.0.txt'] = new File(appSourceRoot, 'legal/licenses/gnu-GPL-3.0.txt')
     legalAssetSources['legal/licenses/dsh-web-frontend-LICENSE.txt'] = new File(appSourceRoot, 'harness-web/node_modules/@deepseek-ai/dsh-web-frontend/LICENSE')
 }
 def unavailableLegalAssetSources = legalAssetSources.findAll { _, source ->
@@ -248,7 +252,10 @@ android {
     packaging {
         jniLibs {
             useLegacyPackaging true
-            keepDebugSymbols += ['**/libdsh_proot.so']
+            // libdsh_proot.so 只属于非 Lite 容器构建。Lite APK 不打包该库，不必保留它的调试符号。
+            if (!separateRuntime) {
+                keepDebugSymbols += ['**/libdsh_proot.so']
+            }
         }
         resources {
             // Curated license texts are APK assets; these exclusions only resolve dependency META-INF collisions.

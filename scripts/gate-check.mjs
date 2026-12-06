@@ -3,7 +3,7 @@ import { spawnSync } from 'node:child_process'
 import { readFileSync, existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-console.log('=== DeepSeek Harness Mobile: Quality Gate Check ===\n')
+console.log('=== Whale Assistant: Quality Gate Check ===\n')
 let hasError = false
 
 function runStep(index, name, cmd, args) {
@@ -27,6 +27,8 @@ const pyCmd = process.platform === 'win32' ? 'python' : 'python3'
 runStep(2, 'Android resources integrity', pyCmd, ['scripts/check-android-resources.py'])
 
 // 3. Submodule pin check
+// 每日 Lite Release 不初始化 harness-web。pin 必须和已提交的 gitlink 一致，
+// 这件事不需要把子模块拉下来。工作区如果已经初始化，HEAD 也必须等于 pin。
 process.stdout.write('[3/4] Checking harness-web pin consistency... ')
 try {
   const pinPath = resolve('harness-web.pin')
@@ -36,26 +38,35 @@ try {
       .map(line => line.trim())
       .filter(line => line && !line.startsWith('#'))[0]
 
-    const gitSubmodule = spawnSync('git', ['-C', 'harness-web', 'rev-parse', 'HEAD'], {
-      encoding: 'utf-8',
-    })
-    const actualSha = gitSubmodule.stdout ? gitSubmodule.stdout.trim() : ''
+    const lsTree = spawnSync('git', ['ls-tree', 'HEAD', 'harness-web'], { encoding: 'utf-8' })
+    const gitlink = ((lsTree.stdout || '').match(/^160000 commit ([0-9a-f]{40})\t/m) || [])[1] || ''
+    // 空目录不是 git 仓库时，`git -C harness-web` 会往上走到父仓库，rev-parse 得到的是本仓库 HEAD。
+    // 只有 toplevel 正好是 harness-web 才算子模块已经初始化。
+    const top = spawnSync('git', ['-C', 'harness-web', 'rev-parse', '--show-toplevel'], { encoding: 'utf-8' })
+    const initialized = top.status === 0 && resolve((top.stdout || '').trim()) === resolve('harness-web')
+    const worktree = initialized
+      ? spawnSync('git', ['-C', 'harness-web', 'rev-parse', 'HEAD'], { encoding: 'utf-8' })
+      : { stdout: '' }
+    const actualSha = worktree.stdout ? worktree.stdout.trim() : ''
 
-    // 这里以前是 `pinSha && actualSha && pinSha !== actualSha` 才算失败：pin 文件为空、
-    // 或子模块没拉取（rev-parse 无输出）时两边都取不到值，于是打印 PASS。子模块版本对不上
-    // 是真实的发布风险，两个值都读不到是「没检查」而不是「检查通过」，必须分开报。
-    if (!pinSha) {
+    if (!pinSha || !/^[0-9a-f]{40}$/.test(pinSha)) {
       console.log('FAIL')
-      console.error('harness-web.pin 存在，但里面没有可用的 pin 值')
+      console.error('harness-web.pin 存在，但里面没有可用的 40 位 pin')
+      hasError = true
+    } else if (!gitlink) {
+      console.log('FAIL')
+      console.error('HEAD 上没有 harness-web gitlink，pin 无法对上已提交的子模块版本')
+      hasError = true
+    } else if (pinSha !== gitlink) {
+      console.log('FAIL')
+      console.error(`Submodule mismatch: harness-web.pin=${pinSha}, gitlink=${gitlink}`)
+      hasError = true
+    } else if (actualSha && actualSha !== pinSha) {
+      console.log('FAIL')
+      console.error(`Submodule mismatch: harness-web.pin=${pinSha}, worktree HEAD=${actualSha}`)
       hasError = true
     } else if (!actualSha) {
-      console.log('FAIL')
-      console.error('取不到 harness-web 的 HEAD：子模块可能没初始化（git submodule update --init --recursive）')
-      hasError = true
-    } else if (pinSha !== actualSha) {
-      console.log('FAIL')
-      console.error(`Submodule mismatch: harness-web.pin=${pinSha}, submodule HEAD=${actualSha}`)
-      hasError = true
+      console.log('PASS (pin matches gitlink; worktree not initialized, Lite daily release does not init it)')
     } else {
       console.log('PASS')
     }

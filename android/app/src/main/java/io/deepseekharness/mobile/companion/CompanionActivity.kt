@@ -706,6 +706,70 @@ class CompanionActivity : AppCompatActivity() {
         }
     }
 
+    private fun promptCloudEmbeddings() {
+        val existing = SemanticEmbeddings.readCloudConfig(this)
+        val urlInput = android.widget.EditText(this).apply {
+            hint = "https://api.example.com/v1/embeddings"
+            setSingleLine(true)
+            setText(existing?.url ?: SemanticEmbeddings.DEFAULT_CLOUD_URL)
+        }
+        val keyInput = android.widget.EditText(this).apply {
+            hint = if (existing == null) "API 密钥（只保存在本机）" else "留空则保留已保存的密钥"
+            inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD
+            setSingleLine(true)
+        }
+        val modelInput = android.widget.EditText(this).apply {
+            hint = "模型名"
+            setSingleLine(true)
+            setText(existing?.model ?: SemanticEmbeddings.MODEL)
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(12), 0, dp(12), 0)
+            addView(urlInput)
+            addView(keyInput)
+            addView(modelInput)
+        }
+        val dialog = androidx.appcompat.app.AlertDialog.Builder(this)
+            .setTitle("云端向量接口")
+            .setMessage("可选。填写 OpenAI 兼容的 /embeddings 地址与密钥后，才能打开云端语义检索。文本会发往该接口；不填写则继续只用本机词法检索。没有本机 BGE 模型。")
+            .setView(container)
+            .setNegativeButton("取消", null)
+            .setNeutralButton(if (existing == null) "关闭" else "清除配置", null)
+            .setPositiveButton("保存", null)
+            .create()
+        dialog.setOnShowListener {
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_POSITIVE).setOnClickListener {
+                val url = urlInput.text.toString().trim()
+                val typedKey = keyInput.text.toString().trim()
+                val key = typedKey.ifEmpty { existing?.apiKey.orEmpty() }
+                val model = modelInput.text.toString().trim().ifEmpty { SemanticEmbeddings.MODEL }
+                if (!url.startsWith("https://") || url.length > 300 || url.any { it.isWhitespace() }) {
+                    urlInput.error = "只接受 https:// 开头的 /embeddings 地址。"
+                    return@setOnClickListener
+                }
+                if (key.isEmpty() || key.length > 512) {
+                    keyInput.error = "需要 API 密钥。"
+                    return@setOnClickListener
+                }
+                SemanticEmbeddings.saveCloudConfig(this, url, key, model)
+                dialog.dismiss()
+                android.widget.Toast.makeText(this, "已保存云端向量接口。密钥只留在本机。", android.widget.Toast.LENGTH_LONG).show()
+                render()
+            }
+            dialog.getButton(androidx.appcompat.app.AlertDialog.BUTTON_NEUTRAL).setOnClickListener {
+                if (existing != null) {
+                    SemanticControl(this).setEnabled(false)
+                    SemanticEmbeddings.saveCloudConfig(this, url = "", apiKey = "", model = SemanticEmbeddings.MODEL)
+                    android.widget.Toast.makeText(this, "已清除云端向量配置，并关闭语义索引。", android.widget.Toast.LENGTH_LONG).show()
+                }
+                dialog.dismiss()
+                render()
+            }
+        }
+        dialog.show()
+    }
+
     private fun renderLibrary() {
         heading("本地资料", "knowledge")
         val sharedQueueStatus = TextView(this).apply { text = "正在读取资料整理状态…"; textSize = 14f; setTextColor(muted) }
@@ -732,36 +796,47 @@ class CompanionActivity : AppCompatActivity() {
                 .setNegativeButton("取消") { _, _ -> render() }.setPositiveButton("允许") { _, _ -> store.knowledgeModelAccess = true; render() }.show()
         }
         val semantic = SemanticControl(this)
-        toggle("本地语义检索（BGE-base-zh）", semantic.enabled) { enabled ->
-            if (!enabled) runMemoryIo("正在关闭并清除语义索引…", {
-                semantic.setEnabled(false); SemanticIndexJobs.cancel(this)
-            }) { result ->
-                android.widget.Toast.makeText(this, if (result.isSuccess) "语义索引已关闭。" else "关闭索引时遇到问题，请重新检查设置。", android.widget.Toast.LENGTH_LONG).show()
-                render()
-            }
-            else runMemoryIo("正在启用本地语义索引…", {
-                semantic.setEnabled(true); SemanticIndexJobs.schedule(this)
-            }) { result ->
-                android.widget.Toast.makeText(this, if (result.isSuccess) "已启用，正在本机分批建立索引。" else "无法启用本地语义索引。", android.widget.Toast.LENGTH_LONG).show()
-                render()
-            }
-        }
-        if (semantic.enabled) {
-            paragraph("语义索引：${semantic.status()}。BGE-base-zh-v1.5 在本机运行，不需要 OpenAI 密钥，也不会上传记忆或查询；未索引内容仍可通过文字检索。")
-            button("刷新语义索引状态") { render() }
-            button("继续建立语义索引") { runCatching { SemanticIndexJobs.schedule(this) }; render() }
-            toggle("将长期记忆加入语义检索", semantic.memoryEnabled) { enabled ->
-                if (!enabled) runMemoryIo("正在移除记忆语义索引…", {
-                    semantic.setMemoryEnabled(false); SemanticIndexJobs.schedule(this, 5_000L)
+        val cloudEmbeddings = SemanticEmbeddings.isCloudConfigured(this)
+        paragraph("资料查找默认走本机 SQLite 词法，不上传记忆或查询。云端语义检索是可选项：配置 OpenAI 兼容的 /embeddings 后，索引存在本机，但被索引的文本和查询会发往该接口。没有本机 BGE 模型。")
+        button(if (cloudEmbeddings) "更新云端向量接口" else "配置云端向量接口") { promptCloudEmbeddings() }
+        if (!cloudEmbeddings) {
+            paragraph("尚未配置云端向量接口，语义检索保持关闭。")
+        } else {
+            toggle("云端语义检索", semantic.enabled) { enabled ->
+                if (!enabled) runMemoryIo("正在关闭并清除语义索引…", {
+                    semantic.setEnabled(false); SemanticIndexJobs.cancel(this)
                 }) { result ->
-                    android.widget.Toast.makeText(this, if (result.isSuccess) "已关闭记忆语义索引。" else "无法完成操作，请检查设置。", android.widget.Toast.LENGTH_LONG).show(); render()
+                    android.widget.Toast.makeText(this, if (result.isSuccess) "云端语义索引已关闭。" else "关闭索引时遇到问题，请重新检查设置。", android.widget.Toast.LENGTH_LONG).show()
+                    render()
                 }
-                else if (!CompanionMemoryStore(this).enabled) {
-                    android.widget.Toast.makeText(this, "请先允许助手使用长期记忆。", android.widget.Toast.LENGTH_LONG).show(); render()
-                } else runMemoryIo("正在启用记忆语义索引…", {
-                    semantic.setMemoryEnabled(true); SemanticIndexJobs.schedule(this)
+                else if (!SemanticEmbeddings.isCloudConfigured(this)) {
+                    android.widget.Toast.makeText(this, "请先配置云端向量接口。", android.widget.Toast.LENGTH_LONG).show()
+                    render()
+                }
+                else runMemoryIo("正在启用云端语义索引…", {
+                    semantic.setEnabled(true); SemanticIndexJobs.schedule(this)
                 }) { result ->
-                    android.widget.Toast.makeText(this, if (result.isSuccess) "已启用，正在本机处理。" else "无法启用记忆语义索引。", android.widget.Toast.LENGTH_LONG).show(); render()
+                    android.widget.Toast.makeText(this, if (result.isSuccess) "已启用。文本会发往已配置的 /embeddings 接口，索引保存在本机。" else "无法启用云端语义索引。", android.widget.Toast.LENGTH_LONG).show()
+                    render()
+                }
+            }
+            if (semantic.enabled) {
+                paragraph("语义索引：${semantic.status()}。向量由云端 /embeddings 计算（默认兼容硅基流动 BAAI/bge-base-zh-v1.5），不是本机模型。未索引内容仍可通过文字检索。")
+                button("刷新语义索引状态") { render() }
+                button("继续建立语义索引") { runCatching { SemanticIndexJobs.schedule(this) }; render() }
+                toggle("将长期记忆加入语义检索", semantic.memoryEnabled) { enabled ->
+                    if (!enabled) runMemoryIo("正在移除记忆语义索引…", {
+                        semantic.setMemoryEnabled(false); SemanticIndexJobs.schedule(this, 5_000L)
+                    }) { result ->
+                        android.widget.Toast.makeText(this, if (result.isSuccess) "已关闭记忆语义索引。" else "无法完成操作，请检查设置。", android.widget.Toast.LENGTH_LONG).show(); render()
+                    }
+                    else if (!CompanionMemoryStore(this).enabled) {
+                        android.widget.Toast.makeText(this, "请先允许助手使用长期记忆。", android.widget.Toast.LENGTH_LONG).show(); render()
+                    } else runMemoryIo("正在启用记忆语义索引…", {
+                        semantic.setMemoryEnabled(true); SemanticIndexJobs.schedule(this)
+                    }) { result ->
+                        android.widget.Toast.makeText(this, if (result.isSuccess) "已启用。记忆文本会发往已配置的 /embeddings 接口。" else "无法启用记忆语义索引。", android.widget.Toast.LENGTH_LONG).show(); render()
+                    }
                 }
             }
         }

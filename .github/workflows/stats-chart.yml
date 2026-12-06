@@ -42,7 +42,9 @@ jobs:
         # 脚本优先读 GITHUB_TOKEN，读不到才回落到本机的 gh CLI；workflow 里没有 gh 登录态。
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: node scripts/star-download-chart.mjs
+        # 显式传当前仓库。脚本默认值也是 Kotabo-Zhao/whale-assistant；
+        # 旧默认 Kotabo-Zhao/deepseek-phone-agent 的 stargazers 会 404，工作流因此整段失败。
+        run: node scripts/star-download-chart.mjs --repo "${{ github.repository }}"
 
       - name: Commit when the data moved
         run: |

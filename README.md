@@ -4,11 +4,11 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25%20Native-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-0.4.0--whale.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-0.5.0--whale.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **运行在 Android 设备上的 100% 原生个人 Super Agent 与随身桌面萌宠。**  
-Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离线 ONNX 向量模型依赖，单 APK 约 63 MB），内嵌原生 **CPython 3.11（Chaquopy）** 与 **DeepSeek Harness** 核心工程防线，集成了 **94 项进程内原生工具**、编程式工具调用（PTC）、**3+1 线程隔离并发后台 Worker**、自动收藏记忆与本机 SQLite 词法检索（支持可选接入云端 `/embeddings` 混合 RRF 检索）、无障碍极速控屏 v2、远程 MCP / Skill 扩展生态，以及支持双指无级缩放与右边缘拖拽收藏的原版「鲸鱼娘」悬浮桌宠——打开即聊，覆盖升级数据无损。
+Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离线 ONNX 向量模型依赖，单 APK 约 63 MB），内嵌原生 **CPython 3.11（Chaquopy）** 与 **DeepSeek Harness** 核心工程防线，集成了 **127 项进程内原生工具**（18 项常驻下发，其余经目录按需调用）、编程式工具调用（PTC）、**3+1 线程隔离并发后台 Worker**、自动收藏记忆与本机 SQLite 词法检索（支持可选接入云端 `/embeddings` 混合 RRF 检索）、无障碍极速控屏 v2、远程 MCP / Skill 扩展生态，以及支持双指无级缩放与右边缘拖拽收藏的原版「鲸鱼娘」悬浮桌宠——打开即聊，覆盖升级数据无损。
 
 | 项目 | 说明 |
 | :--- | :--- |
@@ -16,7 +16,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` + 内嵌 CPython 3.11（PTC）+ 3+1 并发 Worker 池 |
-| 原生工具 | 94 项进程内原生工具（核心常驻 + 按需热展开）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端 |
+| 原生工具 | 127 项进程内原生工具（18 项常驻 + 按需目录）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端 |
 | 记忆检索 | 默认零成本本机 SQLite 词法 + 大模型自主检索；可选配置 OpenAI 兼容 `/embeddings` 接口开启云端向量 + RRF 混合检索（已移除离线 103 MB BGE ONNX 模型） |
 | 语音引擎 | 界面精简为纯语音识别（STT）输入，默认离线调用 Android 原生 `SpeechRecognizer`；底层语音引擎保留本地 TTS 与可选硅基流动云端升级能力 |
 | 覆盖升级 | 每日构建固定 `whale-nightly-debug.keystore` + 递增 `versionCode`，支持无缝覆盖安装 |
@@ -29,10 +29,10 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 - **右边缘拖拽直接收藏**：在其他应用中拖动文字或图片至屏幕右侧发光停靠区，松手自动分析并沉淀进长期记忆库；同时支持无障碍「收藏成功」信号自动入库与系统截屏自动入库（[`WhaleAutoMemoryObserver`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleAutoMemoryObserver.kt)）。
 - **桌宠 ↔ App 秒级双向同步**：App 主对话与桌宠悬浮小窗采用统一深蓝微边框卡片视觉，通过 [`WhaleSharedChatStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSharedChatStore.kt) 实时同步对话记录与后台任务回传，切窗不断片。
 
-### 2. 多模态对话、双视觉体系与精简设置
+### 2. 多模态对话、四套界面风格与精简设置
 - **多模态输入**：支持文字、系统原生语音识别输入、相册发图（前端 Canvas 压缩）与**视频自动抽取关键帧**发送。
 - **全双工中途插话与行动胶囊**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`）；每轮自动附带 2–3 条下一步快捷回复胶囊，聊到日程/待办自动生成可一键验收的行动回执卡。
-- **双视觉主题与 4 大设置分组**：支持 `simple`（极简高对比）与 `cute`（原版鲸鱼娘 + 18 枚贴纸图标）双风格及主题强调色切换；设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
+- **四套界面风格与 4 大设置分组**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（像素·复古游戏，16-Bit 像素鲸鱼娘），并支持主题强调色切换。设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
 
 ### 3. 内嵌 CPython 3.11 + DeepSeek Harness 核心防线
 - **内嵌原生 Python 3.11 + 编程式工具调用（PTC）**：通过 Chaquopy（[`WhaleCodeRunner`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCodeRunner.kt) + [`whale_runner.py`](android/app/src/main/python/whale_runner.py)）无需外部 Linux 环境即可毫秒级运行 Python；支持在脚本中通过 `tools.<工具名>(**kwargs)` 串联最多 16 次原生工具并用 `inspect(...)` 返回精炼结论（内置防递归保护与最高 180 秒超时）。
@@ -55,14 +55,14 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ```text
 ┌──────────────────────────────────────────────────────────────────┐
 │  WebView UI 层（React 18 + TypeScript + Vite + Capacitor 7）      │
-│  · 极简 / 可爱双视觉体系 · 4 大清爽设置分组 · 发图/视频抽帧/语音    │
+│  · simple / cute / usagi / pixel 四套界面风格 · 4 大设置分组      │
 │  · 统一深蓝气泡卡片 · App ↔ 桌宠秒级双向同步 · 实时执行计划条      │
 └──────────────────────────▲───────────────────────────────────────┘
-                           │ MobileRuntimePlugin（144 个 Bridge 方法）
+                           │ MobileRuntimePlugin（138 个 Bridge 方法）
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│
-│  · WhaleNativeToolRegistry（94 项原生工具 + 自造工具 + MCP/Skill） │
+│  · WhaleNativeToolRegistry（127 项原生工具 + 自造工具 + MCP/Skill） │
 │  · WhaleCodeRunner + whale_runner.py（线程隔离 Python 3.11 + PTC）│
 │  · WhaleNativeWorkerPool + WhaleSuperagentCore（3+1 并发与 7 态）  │
 │  · WhaleAutoMemoryObserver + SQLite 词法/可选云端向量 RRF 检索     │

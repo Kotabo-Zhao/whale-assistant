@@ -1,13 +1,13 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构，在 Lite 构建模式（`-PwhaleSeparateRuntime=true`）下无需任何 PRoot / Ubuntu 容器或离线 ONNX 向量模型即可运行全部核心能力。
+Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构，在 Lite 构建模式（`-PwhaleSeparateRuntime=true`）下无需任何 PRoot / Ubuntu 容器或离线 ONNX 向量模型即可运行全部核心能力。PRoot 启动代码仍留在 `runtime/`，只给未打开该开关的容器构建使用，不打进 Lite APK。许可怎么分层见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）、原生 SSE 逐字流式渲染、中途插话修正（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`）、实时步骤/计划反馈、行动回执卡（待办/记忆/资料/工坊）、同轮下一步建议胶囊（`<!--whale_next:[...]-->`）、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
-- **三主题 Quiet Luxury V3 视觉体系（`src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/theme.ts`、`src/components/CuteIcon.tsx`）**：支持 `simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）与 `usagi`（乌萨奇·温润手账），同步控制 Android 状态栏与导航栏配色，支持强调色切换与减少动效开关。
+- **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `usagi` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（像素·复古游戏，16-Bit 像素鲸鱼娘）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 对 `pixel` 目前沿用 `cute` 的曲线。
 - **设置与工作台中心（`src/App.tsx`、`src/ui/appNavigation.ts`、`src/components/WhaleAutonomyCard.tsx`）**：聚焦「常用 · AI 模型 · 人格与陪伴 · 外观与语言」四大设置分组，集成自治预设（`fluent / balanced / strict`）、44dp–160dp 桌宠无级缩放、供应商密钥管理、记忆与资料库、任务面板及离线功能工坊。
-- **前端桥接层（`src/platform/native.ts`、`src/platform/types.ts`）**：统一对接 Android 侧 `MobileRuntimePlugin` 暴露的 144 个 `@PluginMethod`。
+- **前端桥接层（`src/platform/native.ts`、`src/platform/types.ts`）**：统一对接 Android 侧 `MobileRuntimePlugin` 暴露的 138 个 `@PluginMethod`。
 
 ## 2. Android 原生核心层（`android/app/src/main/java/io/deepseekharness/mobile/`）
 
@@ -36,7 +36,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
   - 内置 SQLite 事务型持久副作用队列 `WhaleEffectsQueue`（`generation + seq` CAS + `LaterException` 无惩罚延迟）与主动智能 `off / observe / auto` 三档模式（`ProactiveObserveStore`）。
 
 ### 2.3 原生工具注册与开放扩展生态
-- **94 项进程内原生工具（`companion/WhaleNativeToolRegistry.kt`）**：
+- **127 项进程内原生工具（`companion/WhaleNativeToolRegistry.kt`，`schema()` 去重；其中 18 项由 `staticKvLockedSchemas()` 常驻下发，其余经 `whale_tool_catalog` / `whale_call` 按需调用）**：
   - 核心记忆、资料库、秘书待办、联网检索、日历闹钟、Worker、语音与自造工具常驻；设置、人设、桌宠、功能工坊、代码工程、手机控屏、设备状态与 MCP/Skill 扩展按用户输入意图自动按需加载，并支持 `whale_tools_expand` 运行时热展开，大幅节省 Schema Token。
 - **自造工具引擎（`companion/WhaleCustomToolEngine.kt`）**：允许 Agent 创建 `custom_*` 工具（上限 40 个），覆盖 `composite`（内置工具流水线，禁递归）、`http_json`（仅允许 `https://` 且拦截本机/内网 SSRF 地址）和 `js`（无网无文件隔离 WebView 沙盒，5s 超时）。
 - **标准 Skill 与远程 MCP（`companion/WhaleSkillStore.kt`、`companion/WhaleMcpManager.kt`）**：

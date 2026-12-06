@@ -12,6 +12,10 @@ import org.json.JSONObject
 /**
  * 移动端沙箱运行器的宿主侧接线。
  *
+ * 这是非 Lite 容器路径。Lite 构建（`-PwhaleSeparateRuntime=true`，
+ * `BuildConfig.SEPARATE_RUNTIME`）不打包 PRoot，也不应把本文件描述成 Lite 随包组件。
+ * 代码保留给未打开该开关的容器构建。
+ *
  * **为什么需要它**：访客里的沙箱由上游 `dsh-sandbox-local` 提供，它的 landlock 档只授权
  * “访客根 `/`”，而被 PRoot 真正 `execve` 的是 **APK `nativeLibraryDir` 里的
  * `libdsh_proot_loader.so`**（`PROOT_LOADER`）——真实路径在访客根之外，于是内核拒绝这次执行，

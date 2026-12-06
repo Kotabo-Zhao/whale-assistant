@@ -70,10 +70,13 @@ jobs:
       - name: Install dependencies
         run: pnpm install --frozen-lockfile
 
-      - name: Build web assets & lint
+      - name: Build web assets, lint, and vitest
         run: |
           pnpm run build
           pnpm run lint
+          # 前端单测门禁（vitest）。不跑 scripts 目录那组 node:test 契约：
+          # 它依赖未初始化的 harness-web，以及仓库里已经没有的 android-build 工作流。
+          pnpm test
 
       - name: Sync Capacitor Android assets
         run: pnpm run android:sync

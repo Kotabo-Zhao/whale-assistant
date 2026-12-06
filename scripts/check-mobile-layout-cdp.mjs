@@ -369,10 +369,20 @@ async function checkTheme(page, url, width, height, theme) {
   return page.evaluate('getComputedStyle(document.body).backgroundColor')
 }
 
+async function readHarnessAndroidCss() {
+  try {
+    return await readFile(join(ROOT, 'harness-web', 'android.css'), 'utf8')
+  } catch (error) {
+    if (error && error.code === 'ENOENT') return null
+    throw error
+  }
+}
+
 async function checkSettingsDialog(page, width, height) {
   const fixture = await officialFixture()
   if (!fixture) return '跳过（未安装运行时 profile 依赖，或找不到官方设置客户端包）'
-  const androidCss = await readFile(join(ROOT, 'harness-web', 'android.css'), 'utf8')
+  const androidCss = await readHarnessAndroidCss()
+  if (androidCss == null) return '跳过（harness-web 未初始化；Lite 每日构建不拉取该子模块）'
   await page.evaluate(`(() => {
     document.open()
     document.write(${JSON.stringify(fixture)})
@@ -416,7 +426,8 @@ const STRESS_LABEL = `配置项目 ${'很长很长的标题'.repeat(6)}`
 async function checkSettingsStress(page, width, height) {
   const fixture = await officialFixture()
   if (!fixture) return '跳过（未安装运行时 profile 依赖，或找不到官方设置客户端包）'
-  const androidCss = await readFile(join(ROOT, 'harness-web', 'android.css'), 'utf8')
+  const androidCss = await readHarnessAndroidCss()
+  if (androidCss == null) return '跳过（harness-web 未初始化；Lite 每日构建不拉取该子模块）'
   const stressed = fixture.replace('高级设置', STRESS_LONG_TEXT).replace('配置项目 0', STRESS_LABEL)
   await page.evaluate(`(() => {
     document.open()
