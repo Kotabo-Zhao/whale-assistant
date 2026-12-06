@@ -24,6 +24,8 @@ const CAPACITOR_BUILTINS = new Set(['addListener'])
 const NATIVE_ONLY = new Map([
   ['virtualScreenShell', '设备桥命令由 DeviceBridgeServer 自行分派，不经插件方法'],
   ['manageRuntimeLibrary', 'src/ 里没有调用点，controller 侧只被这个插件方法调用'],
+  ['listHarnessReleases', '访客版本目录仍留在插件上，当前 WebView 接口没有声明这个方法'],
+  ['manageHarnessVersions', '访客版本切换仍留在插件上，当前 WebView 接口没有声明这个方法'],
 ])
 
 async function source(relative) {

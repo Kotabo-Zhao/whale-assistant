@@ -25,8 +25,7 @@ data class DeviceBridgeAccess(val port: Int, val token: String)
 /**
  * 组装一次 PRoot argv 所需的**全部**输入。
  *
- * 非 Lite 容器路径专用。Lite APK（`-PwhaleSeparateRuntime=true`）不打包 `libdsh_proot.so`，
- * 也不走这里启动 Ubuntu。函数保留给那条构建，单测仍直接调用它。
+ * 发布的 APK 不打包 `libdsh_proot.so`。这里只在设备上已经有访客 rootfs 和运行器时组装启动参数。
  *
  * 这个数据类是「argv 里不出现密钥取值」的**结构性保证**：
  * 除 [secrets] 之外没有第二个字段能携带秘密，而 [secrets] 自身只把取值留在

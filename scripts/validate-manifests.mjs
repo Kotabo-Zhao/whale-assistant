@@ -22,12 +22,11 @@
 //   node scripts/validate-manifests.mjs
 //     校验仓库内全部受管清单（清单表见 defaultTargets）。
 //   node scripts/validate-manifests.mjs --file <清单路径> --schema <schema 路径>
-//     用指定 schema 校验单个文件，CI 用它校验构建产物，
-//     例如 runtime-artifacts/runtime-manifest.json。
+//     用指定 schema 校验单个文件。
 //
 // 退出码：0 全部通过；1 有清单不合法；2 用法错误、文件读不到或 schema 本身有问题。
 
-import { existsSync, readFileSync, readdirSync } from 'node:fs'
+import { existsSync, readFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -233,48 +232,9 @@ export function readJson(path) {
   }
 }
 
-/**
- * 仓库内受管清单表。插件清单按目录动态发现，新增插件不需要改这里；
- * 同时要求至少发现一个，否则「插件目录被改名」会让校验悄悄空转。
- */
-export function defaultTargets(root = REPO_ROOT) {
-  const targets = [
-    {
-      file: 'docs/runtime-manifest.example.json',
-      schema: 'scripts/schemas/runtime-manifest.schema.json',
-    },
-    {
-      file: 'scripts/fixtures/runtime-manifest.v0.2.3-mobile-323.json',
-      schema: 'scripts/schemas/runtime-manifest.schema.json',
-    },
-    {
-      file: 'scripts/mobile-profile.example.json',
-      schema: 'scripts/schemas/mobile-profile.schema.json',
-    },
-  ]
-
-  const pluginsRoot = resolve(root, 'scripts/runtime-profile/plugins')
-  const plugins = existsSync(pluginsRoot)
-    ? readdirSync(pluginsRoot, { withFileTypes: true })
-        .filter(entry => entry.isDirectory())
-        .map(entry => entry.name)
-        .sort()
-    : []
-  const withManifest = plugins.filter(id =>
-    existsSync(resolve(pluginsRoot, id, 'package.json')),
-  )
-  if (withManifest.length === 0) {
-    throw new Error(
-      `没在 scripts/runtime-profile/plugins 下找到任何插件清单（package.json）：目录可能被改名或插件被移走，受管清单表需要同步`,
-    )
-  }
-  for (const id of withManifest) {
-    targets.push({
-      file: `scripts/runtime-profile/plugins/${id}/package.json`,
-      schema: 'scripts/schemas/plugin-package.schema.json',
-    })
-  }
-  return targets
+/** 仓库内受管清单。容器运行时清单已删除，当前没有默认目标。 */
+export function defaultTargets() {
+  return []
 }
 
 function parseArgs(argv) {
@@ -305,9 +265,9 @@ function parseArgs(argv) {
 const USAGE = [
   '用法：',
   '  node scripts/validate-manifests.mjs',
-  '    校验仓库内全部受管清单（更新清单、移动端 profile 清单、各插件清单）。',
+  '    校验仓库内全部受管清单。当前没有默认清单。',
   '  node scripts/validate-manifests.mjs --file <清单> --schema <schema>',
-  '    用指定 schema 校验单个文件（CI 用它校验构建产物 runtime-manifest.json）。',
+  '    用指定 schema 校验单个文件。',
 ].join('\n')
 
 function runCli(argv) {
@@ -333,6 +293,11 @@ function runCli(argv) {
   } catch (error) {
     console.error(`[清单校验] ${error.message}`)
     return 2
+  }
+
+  if (targets.length === 0 && options.file === undefined) {
+    console.log('清单 schema 校验：仓库里没有受管清单（容器运行时清单已删除）')
+    return 0
   }
 
   let failures = 0

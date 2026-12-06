@@ -1,6 +1,6 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构，在 Lite 构建模式（`-PwhaleSeparateRuntime=true`）下无需任何 PRoot / Ubuntu 容器或离线 ONNX 向量模型即可运行全部核心能力。PRoot 启动代码仍留在 `runtime/`，只给未打开该开关的容器构建使用，不打进 Lite APK。许可怎么分层见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 

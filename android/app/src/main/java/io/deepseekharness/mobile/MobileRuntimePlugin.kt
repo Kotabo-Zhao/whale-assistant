@@ -1100,7 +1100,7 @@ class MobileRuntimePlugin : Plugin() {
 
     @PluginMethod
     fun install(call: PluginCall) {
-        if (BuildConfig.SEPARATE_RUNTIME && call.getString("libraryId").isNullOrBlank()) {
+        if (call.getString("libraryId").isNullOrBlank()) {
             val settings = controller.store.settings()
             if ((call.getString("manifestUrl") ?: settings.manifestUrl).isBlank() &&
                 (call.getString("manifestSha256") ?: settings.manifestSha256).isBlank()) {

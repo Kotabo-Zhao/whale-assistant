@@ -53,7 +53,7 @@ internal object HarnessWebAuth {
 
     const val SESSION_COOKIE = "dsh_mobile_last_session"
     const val SESSION_FRAGMENT = "dshMobileSession"
-    // 与 harness-web/dsh-mobile-session.js 的 SESSION_ID 保持同一口径。
+    // 会话 id：session- 前缀加 1–190 位安全字符。
     private val SESSION_ID = Regex("session-[A-Za-z0-9._-]{1,190}")
     private val TOKEN_PATTERN = Regex("[A-Za-z0-9_-]{43}")
 }
