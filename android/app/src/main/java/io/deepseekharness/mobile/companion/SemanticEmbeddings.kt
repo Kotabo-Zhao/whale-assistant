@@ -32,7 +32,7 @@ internal class SemanticEmbeddings(context: Context) {
         private const val KEY_CLOUD_URL = "cloud_embedding_url"
         private const val KEY_CLOUD_KEY = "cloud_embedding_key"
         private const val KEY_CLOUD_MODEL = "cloud_embedding_model"
-        private const val DEFAULT_CLOUD_URL = "https://api.siliconflow.cn/v1/embeddings"
+        const val DEFAULT_CLOUD_URL = "https://api.siliconflow.cn/v1/embeddings"
 
         fun readCloudConfig(context: Context): CloudConfig? {
             val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)

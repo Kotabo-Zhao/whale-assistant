@@ -1,4 +1,4 @@
 # All source and example files use the default credential-scanning rules.
-title = "DeepSeek Harness Android"
+title = "Whale Assistant"
 [extend]
 useDefault = true

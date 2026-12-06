@@ -7,11 +7,12 @@ import android.view.animation.PathInterpolator
 import android.webkit.WebView
 
 /**
- * 原生三主题自适应与低功耗动效引擎（Studio V2）。
+ * 原生界面风格动效（界面共四套：simple / cute / usagi / pixel）。
  *
  * - 极简·精密仪器（simple）：140ms 指数减速曲线 + 4dp 轻位移，零过冲；
  * - 鲸鱼娘·瓷釉（cute）：250ms 柔和微弹曲线 + 10dp 轻浮入场 + 弹性按压回弹；
  * - 乌萨奇·手账（usagi）：210ms 脆弹漫画曲线 + 2dp 贴纸按压下沉反馈；
+ * - 像素·复古游戏（pixel）：界面已是独立风格；动效目前沿用 cute 曲线，没有单独的第四套插值。
  * - 全程使用 `withLayer()` 硬件合成层，并在系统省电模式/低电量/减少动效时自动降级为零开销直切。
  */
 internal object WhaleMotion {

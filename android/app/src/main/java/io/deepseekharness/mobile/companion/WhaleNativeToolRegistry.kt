@@ -28,7 +28,7 @@ import java.util.UUID
 /**
  * Whale 100% 原生全软件控制工具注册与直调层（零 PRoot、零 Node、零 DeepSeek Harness 依赖）。
  *
- * 共注册 94 项进程内原生工具，赋予 Agent 对整个软件与受控手机能力的完全控制权：
+ * 共注册 127 项进程内原生工具（schema() 去重；其中 18 项常驻下发），赋予 Agent 对整个软件与受控手机能力的完全控制权：
  * 1. 全软件导航、双套设计风格（极简·类Grok / 鲸鱼娘·可爱）、明暗主题、语言与全部伴侣/自治设置
  * 2. 长期记忆、主人档案、角色人设卡片与多模态本地资料库
  * 3. 秘书待办全生命周期（查询 / 新增 / 完成 / 删除）
@@ -66,7 +66,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
 
     /**
      * 按本轮用户输入与按需展开状态动态装配精简工具集：
-     * - 核心常驻仅保留 6~7 个最高频入口，重型管理/专域工具按语义关键词或 whale_tools_expand 懒加载；
+     * - 实际下发的是 [staticKvLockedSchemas]（固定 18 项）；其余专域工具经目录检索后由 whale_call 调用；
      * - 自造 `custom_*` 与外部 `mcp__*` 工具按词法相关度仅自动注入 Top-3，其余生成极短单行索引，彻底防止工具增多导致每轮 Token 爆炸；
      * - 最终统一经 [WhaleContextBudgeter.minifyToolSchemas] 瘦身并按工具名确定性排序，最大化 KV Prefix Cache 命中率。
      */
@@ -74,9 +74,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
     private var cachedStaticSchemas: JSONArray? = null
 
     /**
-     * 100% 静态锁死的极简核心工具集（10 项固定工具，永不随用户输入或轮次变化）：
+     * 100% 静态锁死的核心工具集（18 项固定工具，永不随用户输入或轮次变化）：
      * - 位于 KV Prefix Cache 最前端，确保跨轮与多轮工具调用保持字节级完全一致，最大化 DeepSeek/OpenAI 50× 缓存命中；
-     * - 其余全部 94+ 专域工具、自造 `custom_*` 与外部 `mcp__*` 工具均通过 `whale_tool_catalog` 查参数并用 `whale_call` 直接执行，零功能损失。
+     * - 其余专域工具（注册表共 127 项）、自造 `custom_*` 与外部 `mcp__*` 工具均通过 `whale_tool_catalog` 查参数并用 `whale_call` 直接执行，零功能损失。
      */
     fun staticKvLockedSchemas(): JSONArray {
         cachedStaticSchemas?.let { return it }
@@ -95,7 +95,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         ))
         arr.put(schema(
             "whale_tool_catalog",
-            "按分类或关键词检索全部 94+ 内置专域工具、自造 custom_* 及 MCP 工具的名称与参数定义，随后用 whale_call 直接调用。",
+            "按分类或关键词检索全部 127 项内置专域工具、自造 custom_* 及 MCP 工具的名称与参数定义，随后用 whale_call 直接调用。",
             mapOf("domain" to "分类：phone/code/workshop/settings/device/memory/knowledge/secretary/extensions/custom/mcp/all", "query" to "可选关键词筛选"),
             emptyList(),
         ))
@@ -969,6 +969,19 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         "whale_phone_batch",
         "whale_phone_back",
         "whale_phone_global",
+        // ToolOutcome 标了 mutating=true，或按 action 条件写盘。调度器必须把它们当写屏障。
+        "whale_routine_manage",
+        "whale_worker_handback",
+        "whale_macro_manage",
+        "whale_automation_heal",
+        "whale_task_checkpoint",
+        "whale_phone_app_tips",
+        "whale_emotion_state",
+        "whale_topic_wiki",
+        "whale_proactive_watchlist",
+        "whale_memory_consolidate",
+        "whale_cloud_sync",
+        "whale_share_pack",
     )
 
     fun execute(name: String, argsJson: String, callerSessionId: String = "whale-main"): ToolOutcome {

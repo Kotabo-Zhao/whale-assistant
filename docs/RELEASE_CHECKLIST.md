@@ -22,13 +22,14 @@
 
 ## 2. Lite APK 构建与测试
 
-- **同步前端资源并跑 Android 单元测试 + Lite 打包**（与 `.github/workflows/daily-release.yml` 一致）：
+- **每日发布门禁**（`.github/workflows/daily-release.yml`）：在 Gradle 之前跑 `pnpm run build`、`pnpm run lint` 和 `pnpm test`（vitest）。不跑 `pnpm run test:scripts`，因为那组契约依赖未初始化的 `harness-web` 以及仓库里已经没有的 `android-build.yml`。
+- **同步前端资源并跑 Android 单元测试 + Lite 打包**（与每日发布的 Gradle 步骤一致）：
   ```bash
   pnpm run android:sync
   cd android && ./gradlew testDebugUnitTest -PwhaleSeparateRuntime=true assembleDebug --no-daemon
   ```
 - **验证 APK 体积与资产纯净度**：
-  - 确认 Lite APK 中**不包含** `assets/runtime/rootfs.bundle` 与 `assets/legal/ubuntu-packages/`。
+  - 确认 Lite APK 中**不包含** `assets/runtime/rootfs.bundle`、`assets/legal/ubuntu-packages/`，以及只属于容器路径的 `proot-GPL-2.0.txt` / Operit AGPL / LGPL 文本。
   - 确认 `assets/public/index.html`、`assets/rich-chat/`（KaTeX / markdown-it）与 `assets/legal/`（`LICENSE`、`THIRD_PARTY_NOTICES.md` 及直连前端依赖许可文本）完整打包。
 - **16KB 页大小对齐检查**：若更新了原生 `.so` 依赖（含 Chaquopy / CMake 产物），核验打包 ELF 的 `LOAD` 段满足 16KB 对齐（`p_align == 0x4000`）。
 

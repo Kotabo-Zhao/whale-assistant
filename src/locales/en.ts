@@ -79,6 +79,7 @@ export const english: Readonly<Record<string, string>> = {
   "选择应用显示语言": "Choose the app language",
   "记忆、通知与提醒": "Memory, notifications and reminders",
   "后台任务": "Background tasks",
+  "去回复": "Reply",
   "助手偏好": "Assistant preferences",
   "设备与诊断": "Device and diagnostics",
   "运行与存储": "Runtime and storage",

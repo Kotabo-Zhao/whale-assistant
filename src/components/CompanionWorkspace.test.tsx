@@ -5,6 +5,11 @@ vi.mock('../platform/native', () => ({ runtimeBridge: bridge }))
 import { CompanionWorkspace } from './CompanionWorkspace'
 
 beforeEach(() => { vi.clearAllMocks(); bridge.companionDashboard.mockResolvedValue({ items: [], recurring: [] }); bridge.exportCompanionBackup.mockResolvedValue(undefined); bridge.insertTaskDraft.mockResolvedValue(undefined); bridge.openCompanionKnowledge.mockResolvedValue(undefined) })
+/** 记忆列表现在默认是星图。这些用例断言的是列表卡片，所以先切到「列表」。 */
+function openMemoryList() {
+  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  fireEvent.click(screen.getByRole('tab', { name: '列表' }))
+}
 describe('助手工作台', () => {
   it('首次从欢迎页进入时保存用户自己的文字，再用真实查询入口找回', async () => {
     const note = '明天要带蓝色笔记本'
@@ -96,7 +101,7 @@ it('记忆缩略卡片同时显示来源、保存日期和确认状态', async (
     ? { items: [{ id: 'm1', text: '每周六去游泳', source: 'assistant_tool', status: 'confirmed', createdAt: new Date('2030-01-02').getTime() }] }
     : { items: [], recurring: [] }))
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   await screen.findAllByText('每周六去游泳')
   expect(screen.getByText(/助手记忆 · 保存于/)).toBeInTheDocument()
   expect(screen.getByText('已保存')).toBeInTheDocument()
@@ -264,7 +269,7 @@ it('资料提问只放入带版本的对话草稿，不直接发送正文', asyn
 it('资料生成的记忆只显示受控关联，不回传资料正文', async () => {
   bridge.companionDashboard.mockResolvedValue({ items: [{ id: 'm-source', text: '合同需要核对期限', source: 'shared_understanding', sourceRecordId: '123e4567-e89b-12d3-a456-426614174000', sourceRevision: 'a'.repeat(64) }] })
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   const group = await screen.findByText('分享内容')
   fireEvent.click(group)
   fireEvent.click(screen.getAllByText('合同需要核对期限')[0])
@@ -277,7 +282,7 @@ it('资料生成的记忆只显示受控关联，不回传资料正文', async (
 it('记忆详情显示可读证据来源而不显示通知正文', async () => {
   bridge.companionDashboard.mockResolvedValue({ items: [{ id: 'm-evidence', text: '周五有会议', source: 'user_understanding', evidenceSource: 'notification:com.example.calendar' }] })
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   fireEvent.click(await screen.findByText('后台理解'))
   fireEvent.click(screen.getAllByText('周五有会议')[0])
   expect(screen.getByText(/来源：用户核对的后台理解 · 证据来源：com.example.calendar/)).toBeInTheDocument()
@@ -307,7 +312,7 @@ it('左滑记忆卡片后确认删除，使用当前记录快照', async () => {
     ? { items: [{ id: 'm1', text: '喜欢咖啡', _review: 'snapshot' }] } : { items: [], ok: true }))
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   fireEvent.click(await screen.findByText('手动与对话记忆'))
   const card = (await screen.findAllByText('喜欢咖啡'))[0].closest('article')!
   expect(within(card).queryByRole('button', { name: '删除' })).not.toBeInTheDocument()
@@ -324,7 +329,7 @@ it('批量管理先选择当前记忆，再将全部快照交给原子删除操�
     ? { items: [{ id: 'm1', text: '喜欢咖啡', _review: 'snapshot-1' }, { id: 'm2', text: '喜欢茶', _review: 'snapshot-2' }] } : { ok: true }))
   const confirm = vi.spyOn(window, 'confirm').mockReturnValue(true)
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   fireEvent.click(await screen.findByText('手动与对话记忆'))
   fireEvent.click(screen.getByRole('button', { name: '批量管理' }))
   fireEvent.click(screen.getByRole('checkbox', { name: '选择记忆：喜欢咖啡' }))
@@ -338,7 +343,7 @@ it('按来源折叠记忆，展开卡片后才显示全文', async () => {
   const longText = '分享资料：' + '鲸鱼喜欢游泳。'.repeat(15)
   bridge.companionDashboard.mockImplementation((req: { operation: string }) => Promise.resolve(req.operation === 'memoryList' ? { items: [{ id: 'm2', text: longText, source: 'shared_understanding' }] } : { items: [] }))
   render(<CompanionWorkspace />)
-  fireEvent.click(screen.getByRole('tab', { name: '长期记忆' }))
+  openMemoryList()
   const group = (await screen.findByText('分享内容')).closest('details')!
   expect(group).not.toHaveAttribute('open')
   fireEvent.click(within(group).getByText('分享内容'))

@@ -1,6 +1,8 @@
 # 网络工具组件组的法律材料（`assets/legal/ubuntu-packages/`）
 
-本目录是 APK 内 `assets/legal/ubuntu-packages/` 的来源，存放**网络工具组件组**
+Lite 构建（`-PwhaleSeparateRuntime=true`）通过 `collectLightAssets` **排除整个目录**，每日发布的 APK 不含这些 Ubuntu 版权文件，也不含它们所对应的 `git` / `curl` 二进制。下面描述的是非 Lite 容器构建才会打进 APK 的材料。
+
+本目录是那条容器构建里 APK 内 `assets/legal/ubuntu-packages/` 的来源，存放**网络工具组件组**
 （`git` / `curl` / `libcurl` / `libexpat1` / `ca-certificates`，以及可选的
 `openssh-client`）及其传递依赖库的发行版版权与许可证原文。
 

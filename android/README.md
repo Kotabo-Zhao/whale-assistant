@@ -32,6 +32,8 @@ pnpm run android:build:lite
 ```
 
 - Lite 模式通过 `collectLightAssets` 自动排除 `runtime/rootfs.bundle` 与 `legal/ubuntu-packages/**`，构建产物输出至 `android/build/whale-light-app/outputs/apk/debug/app-debug.apk`。
+- Lite 的 `generateLegalAssets` 不打入 PRoot / Operit 的 GPL-2.0、AGPL-3.0、LGPL-3.0 文本，也不打入 `harness-web` 里的官方前端许可证。这些材料只在**未**设置 `-PwhaleSeparateRuntime=true` 的容器构建中进入 APK。`runtime/RuntimeSandboxRunner.kt` 与 `RuntimeCommand.prootArgv` 仍留给那条路径，不要当成 Lite 随包组件。
+- `harness-web` 子模块只服务非 Lite 的官方前端 / rootfs。远程是 `https://github.com/dphmoblie/deepseek-harness-mobile-support.git`：账号名就是 `dphmoblie`（`dphmobile` 不存在）。`harness-web.pin` 与 gitlink 都是 `abefc709ebdd4aada322cde573f2684327bd661b`。每日 Lite Release 不执行 `submodule init`；未初始化时 `pnpm doctor` 只告警。
 - `preBuild` 会自动执行 `generateLegalAssets`（打包应用与前端依赖许可证）和 `generateRichChatAssets`（打包 KaTeX / markdown-it 离线资源）；`packageDebug` / `packageRelease` 前会自动执行 `verifyShellAssets` 校验前端入口完整。
 - 严禁在 Gradle 文件或 `local.properties` 中写入签名密码、API Key 或其他凭据。
 
@@ -58,7 +60,7 @@ pnpm run android:build:lite
 
 ## 原生运行时与安全边界
 
-- **唯一 JS 桥接**：`MobileRuntimePlugin` 是前端访问原生能力的唯一入口（144 个 `@PluginMethod`），所有入参均在原生层二次校验。
+- **唯一 JS 桥接**：`MobileRuntimePlugin` 是前端访问原生能力的唯一入口（138 个 `@PluginMethod`），所有入参均在原生层二次校验。
 - **密钥加密存储**：`RuntimeCredentialCipher` 使用不可导出的 Android Keystore `AES/GCM/NoPadding`（256-bit + AAD）加密全部模型供应商密钥。
 - **内嵌 Python 隔离**：`WhaleCodeRunner` + `whale_runner.py` 以线程局部 `stdout`/`stderr` 与项目目录作用域 `open()` 隔离并发 Worker，PTC 子工具调用上限 16 次且禁止递归调用 `whale_code_run`。
 - **无障碍与控屏红线**：`AccessibilityAutomationPolicy` 永久排除系统设置、SystemUI、安装器与权限控制器包名；文本先去除零宽字符与全角空格再拦截密码、验证码、支付及生物识别界面；`WhaleAutoMemoryObserver` 同样跳过敏感包名与密码输入框。

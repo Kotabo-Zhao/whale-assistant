@@ -1,19 +1,48 @@
 # Third-party notices
 
 This file records direct dependencies and the provenance of generated runtime
-artifacts. Release builds must also generate and review a complete transitive
-dependency inventory for the exact lockfile, rootfs, native binaries, and
-Android artifact being distributed.
+artifacts. Two build shapes share this tree. A row below is not a claim that
+the published Lite APK ships that component.
 
-The Android build copies this notice, the application `LICENSE`, the configured
-JavaScript dependency license texts, the full GPL-2.0 and AGPL-3.0 texts
-applicable to the imported PRoot/Operit artifacts, and archived GPL-3.0 and
-LGPL-3.0 reference texts into `assets/legal/` in the APK. The network tool
-component group (see below) adds the Ubuntu package copyright files collected by
-CI into `assets/legal/ubuntu-packages/`. This generated bundle does not, by
-itself, satisfy the release-time review and corresponding-source requirements
-for transitive Android dependencies or the Ubuntu, Node.js, DeepSeek Harness,
-PRoot, and Operit runtime materials.
+## Lite APK (what Daily Release ships)
+
+The published Lite artifact is built with `-PwhaleSeparateRuntime=true`.
+That APK does **not** package:
+
+- PRoot (`libdsh_proot.so`, `libdsh_proot_loader.so`) or the Operit2 runner and patch
+- the Ubuntu `rootfs.bundle`, its Node.js runtime, or `@deepseek-ai/dsh`
+- `@deepseek-ai/dsh-web-frontend`
+- Ubuntu package copyrights under `assets/legal/ubuntu-packages/` (`collectLightAssets` excludes that directory)
+- the GPL-2.0, AGPL-3.0, and LGPL-3.0 texts that accompany those container binaries (`generateLegalAssets` copies them only when `whaleSeparateRuntime` is not set)
+
+Lite still ships the Capacitor/React shell, Kotlin, Chaquopy CPython 3.11, and
+the offline Markdown/math components listed under "Offline companion Markdown
+and math". `assets/legal/` in a Lite APK contains this notice, the application
+`LICENSE`, and the JavaScript dependency license texts that the Lite build
+actually copies.
+
+The Kotlin PRoot launch path remains in the tree for the other build shape
+(`runtime/RuntimeSandboxRunner.kt`, `RuntimeCommand.prootArgv`,
+`RuntimeStore`'s `libdsh_proot*.so` install). Do not delete it merely because
+Lite does not call it, and do not describe it as part of the Lite APK.
+
+## Residual non-Lite container path
+
+A build **without** `-PwhaleSeparateRuntime=true` can package the native
+runners, rootfs, Ubuntu network-tool binaries, and the GPL/AGPL/LGPL texts
+named in the inventory below. Those notices and the corresponding-source
+duties apply to that build only. Rows for Capacitor, React, Kotlin, and the
+other shell libraries are shared with the Lite APK; the Lite section above is
+what decides whether a row ships in Daily Release.
+
+Release builds of either shape must also generate and review a complete
+transitive dependency inventory for the exact lockfile and Android artifact
+being distributed. The generated `assets/legal/` bundle does not, by itself,
+satisfy that review. For a non-Lite container build it also does not, by
+itself, satisfy the corresponding-source requirements for the Ubuntu, Node.js,
+DeepSeek Harness, PRoot, and Operit runtime materials.
+
+## Component inventory
 
 | Component | Purpose | License |
 | --- | --- | --- |
@@ -44,7 +73,7 @@ PRoot, and Operit runtime materials.
 
 ## Native runtime provenance
 
-Release APKs package these renamed ARM64 files:
+Non-Lite container builds package these renamed ARM64 files. The Lite APK does not:
 
 | APK file | Upstream output | SHA-256 of the current release input |
 | --- | --- | --- |

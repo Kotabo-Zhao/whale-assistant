@@ -27,11 +27,14 @@
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
 
     <!-- 存储访问。
-         容器内的 PRoot 以应用 UID 运行，"按路径读 /sdcard" 受同一套权限约束：
+         Lite 与非 Lite 都需要这组权限，不是只给 PRoot 客人用的：
            - 相册 / 截图 / 视频：Android 13+ 用 READ_MEDIA_*，12 及以下用 READ_EXTERNAL_STORAGE；
-           - 其余目录（Download、自建壁纸目录等非媒体路径）：需要「所有文件访问」。
-         MANAGE_EXTERNAL_STORAGE 是特殊权限，不会弹运行时对话框，必须引导用户到系统设置页
-         手动开启，因此界面上要显示状态并提供入口，不能静默申请。
+           - 其余目录（Download、用户目录白名单等非媒体路径）：需要「所有文件访问」。
+         MANAGE_EXTERNAL_STORAGE 仍被使用：MobileRuntimePlugin.openAllFilesAccessSettings
+         跳到系统设置页，并用 Environment.isExternalStorageManager() 读状态；
+         RuntimeStorageDirs / RuntimeMailbox 在持有该权限时才把共享目录绑进运行时。
+         它是特殊权限，不会弹运行时对话框，必须引导用户到系统设置页手动开启，
+         因此界面上要显示状态并提供入口，不能静默申请。
          本应用走 GitHub Release 分发，不经 Play 审核；若将来上架需按 Play 政策重新评估。 -->
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <uses-permission android:name="android.permission.READ_MEDIA_VIDEO" />
@@ -47,8 +50,9 @@
          用途仅限：在其他应用上层显示一个可拖动的球，点按回到 Harness 对话。 -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- 应用自身更新。Android 不允许应用静默安装，这个权限只是让系统安装器能被调起来；
-         用户仍会在安装界面上看到一次确认，确认与否由用户决定。 -->
+    <!-- 应用自身更新与随包 Shizuku。Android 不允许静默安装，这个权限只是让系统安装器能被调起来。
+         AppReleaseCatalog.installAllowed 与 BundledShizuku 都会先问 canRequestPackageInstalls()；
+         用户仍会在安装界面上看到一次确认，确认与否由用户决定。Lite 构建同样走这条安装路径。 -->
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
@@ -86,6 +90,14 @@
         android:supportsRtl="true"
         android:theme="@style/AppTheme"
         android:usesCleartextTraffic="true">
+        <!--
+            usesCleartextTraffic 保持 true，与 res/xml/network_security_config.xml 一致。
+            DeviceBridge 与旧 Harness 环回页是 http://127.0.0.1；用户填写的模型地址也可能是明文 HTTP，
+            而明文策略是进程级的，不能按任意主机拆白名单。
+            曾经加过只放行 localhost 的 domain-config，Shizuku UserService 会在启动时因
+            conflicting per-domain rules 崩溃。capacitor.config.ts 的 server.cleartext=false
+            只约束 WebView 壳（壳走 https），不管这条进程级开关。
+        -->
 
         <provider
             android:name="rikka.shizuku.ShizukuProvider"
