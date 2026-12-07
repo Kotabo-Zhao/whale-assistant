@@ -15,7 +15,6 @@ import {
   BookOpen,
   Brain,
   Check,
-  CheckCircle2,
   Copy,
   Hammer,
   ImagePlus,
@@ -28,7 +27,6 @@ import {
   Slash,
   Square,
   Trash2,
-  Wrench,
   X,
 } from 'lucide-react'
 import grokMark from '../assets/whale-grok-mark.png'
@@ -410,6 +408,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [liveParts, setLiveParts] = useState<WhaleMsgPart[]>([])
   const livePartsRef = useRef<WhaleMsgPart[]>([])
   const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
+  const [activeSteerIds, setActiveSteerIds] = useState<string[]>([])
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string; step?: string }>>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
@@ -1062,6 +1061,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         local: true,
       }
       updateSessionMessages(targetSessionId, prev => [...prev, steerMsg], text)
+      setActiveSteerIds(prev => [...prev, steerMsg.id])
       setInput('')
       setSlashOpen(false)
       setStreamingPhase('steering')
@@ -1178,6 +1178,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       setStreamingSteps([])
       setStreamingPhase('')
       setSending(false)
+      setActiveSteerIds([])
       void refreshLiveMood()
       if (pendingFollowUpRef.current.length > 0) {
         const queued = pendingFollowUpRef.current.join('\n')
@@ -1524,27 +1525,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             </div>
           </div>
         ) : (
-          messages.map((msg, msgIdx) => {
+          messages.filter(m => !(sending && activeSteerIds.includes(m.id))).map((msg, msgIdx) => {
             const receipts = msg.role === 'assistant' && !msg.error ? extractActionReceipts(msg.steps) : []
             return (
               <article key={msg.id} className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}`}>
-                {msg.steps && msg.steps.length > 0 && (
-                  <details className="whale-msg-steps">
-                    <summary>
-                      {style !== 'simple' ? <CuteIcon name="workshop" size={16} /> : <Wrench size={13} aria-hidden="true" />}
-                      {style !== 'simple' ? `×${msg.steps.length}` : t('已调用 {0} 项原生能力', msg.steps.length)}
-                    </summary>
-                    <ul>
-                      {msg.steps.map((step, i) => (
-                        <li key={`${step.tool}-${i}`}>
-                          <CheckCircle2 size={13} aria-hidden="true" />
-                          <span>{visibleStepLabel(step.label, step.tool)}</span>
-                          <small>{step.durationMs}ms</small>
-                        </li>
-                      ))}
-                    </ul>
-                  </details>
-                )}
+
                 {msg.role === 'assistant' && !msg.error ? (
                   <div className="whale-msg-row">
                     <img src={activeAvatar} alt="" width={30} height={30} className="whale-msg-inline-avatar" />
@@ -1775,46 +1760,43 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           })
         )}
         {sending && (
-          <div className="whale-msg whale-msg-assistant">
-            <WorkingIndicator
-              label={workStatus.label}
-              detail={workStatus.detail}
-              category={workStatus.category}
-              active={!streamingText.trim()}
-              elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
-            />
-            {liveParts.length > 0 && (
-              <div className="whale-msg-bubble-stack">
-                {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
-              </div>
-            )}
-            {streamingSteps.length > 0 && (
-              <details className="whale-msg-steps">
-                <summary>{t('步骤')}</summary>
-                <ul>
-                  {streamingSteps.map((step, i) => (
-                    <li key={`${step.tool}-${i}`}>
-                      <CheckCircle2 size={13} aria-hidden="true" />
-                      <span>{visibleStepLabel(step.label, step.tool)}</span>
-                      <small>{step.durationMs}ms</small>
-                    </li>
-                  ))}
-                </ul>
-              </details>
-            )}
-            {debugReasoningEnabled() && debugReasoning && (
-              <details className="whale-reasoning-box is-live">
-                <summary>调试</summary>
-                <div className="whale-reasoning-body">{debugReasoning}</div>
-              </details>
-            )}
-            {streamingText && (
-              <div
-                className="whale-msg-bubble whale-markdown whale-streaming"
-                dangerouslySetInnerHTML={{ __html: md.render(stripStreamingMarker(streamingText)) }}
+          <>
+            <div className="whale-msg whale-msg-assistant">
+              <WorkingIndicator
+                label={workStatus.label}
+                detail={workStatus.detail}
+                category={workStatus.category}
+                active={!streamingText.trim()}
+                elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
               />
-            )}
-          </div>
+              {liveParts.length > 0 && (
+                <div className="whale-msg-bubble-stack">
+                  {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
+                </div>
+              )}
+              {debugReasoningEnabled() && debugReasoning && (
+                <details className="whale-reasoning-box is-live">
+                  <summary>调试</summary>
+                  <div className="whale-reasoning-body">{debugReasoning}</div>
+                </details>
+              )}
+              {streamingText && (
+                <div
+                  className="whale-msg-bubble whale-markdown whale-streaming"
+                  dangerouslySetInnerHTML={{ __html: md.render(stripStreamingMarker(streamingText)) }}
+                />
+              )}
+            </div>
+            {messages
+              .filter(m => activeSteerIds.includes(m.id))
+              .map(steerMsg => (
+                <article key={steerMsg.id} className="whale-msg whale-msg-user is-steered-live">
+                  <div className="whale-msg-bubble">
+                    <span>{steerMsg.text}</span>
+                  </div>
+                </article>
+              ))}
+          </>
         )}
       </div>
 
@@ -2015,7 +1997,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               <strong>{openPage.title}</strong>
               <button type="button" aria-label={t('关闭')} onClick={() => setOpenPage(null)}><X size={14} /></button>
             </header>
-            <pre>{openPage.body}</pre>
+            <div className="whale-page-modal-body whale-markdown" dangerouslySetInnerHTML={{ __html: md.render(openPage.body) }} />
           </div>
         </div>
       )}
