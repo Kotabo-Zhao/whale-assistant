@@ -45,10 +45,12 @@ internal object WhaleModelRouter {
         val m = configuredModel.trim()
         val lower = m.lowercase(Locale.US)
         val peak = WhaleTokenMeter.isDeepSeekPeakUtc(nowMillis)
-        // 在 DeepSeek 官方高价推理模型上：简短闲聊、预算超 85% 或工作日 2× 高峰期非深度任务自动切回 deepseek-chat 省钱
-        if ((tier == Tier.FAST || (peak && tier == Tier.BALANCED)) && lower in setOf("deepseek-reasoner", "deepseek-v4-pro", "deepseek-r1")) {
+        // 在 DeepSeek 官方高价推理/Pro 模型上：简短闲聊、预算超 85% 或工作日 2× 高峰期非深度任务自动切回对应轻量模型省钱
+        val isProFamily = lower in setOf("deepseek-pro", "deepseek-v4-pro")
+        val isLegacyReasoner = lower in setOf("deepseek-reasoner", "deepseek-r1")
+        if ((tier == Tier.FAST || (peak && tier == Tier.BALANCED)) && (isProFamily || isLegacyReasoner)) {
             return Decision(
-                model = "deepseek-chat",
+                model = if (isProFamily) "deepseek-flash" else "deepseek-chat",
                 tier = Tier.FAST,
                 reason = when {
                     dailyBudgetProgress >= 0.85f -> "budget_guard_fast"
@@ -101,7 +103,8 @@ internal object WhaleModelRouter {
         val m = configuredModel.trim()
         val lower = m.lowercase(Locale.US)
         return when {
-            lower in setOf("deepseek-reasoner", "deepseek-v4-pro", "deepseek-r1") -> "deepseek-chat"
+            lower in setOf("deepseek-pro", "deepseek-v4-pro") -> "deepseek-flash"
+            lower in setOf("deepseek-reasoner", "deepseek-r1") -> "deepseek-chat"
             lower.startsWith("gpt-4o") && !lower.contains("mini") -> "gpt-4o-mini"
             lower.contains("claude") && (lower.contains("opus") || lower.contains("sonnet")) -> "claude-haiku-4-5"
             else -> m

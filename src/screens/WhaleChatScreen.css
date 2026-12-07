@@ -928,8 +928,8 @@
 
 .whale-next-chip {
   border: 1px solid color-mix(in srgb, var(--accent, #2e8fd6) 28%, transparent);
-  background: color-mix(in srgb, var(--surface-card, #ffffff) 90%, var(--accent, #2e8fd6) 10%);
-  color: var(--text-primary, #1e3a5f);
+  background: color-mix(in srgb, var(--surface, #ffffff) 90%, var(--accent, #2e8fd6) 10%);
+  color: var(--ink, #1e3a5f);
   border-radius: 999px;
   padding: 5px 11px;
   font-size: 12px;
@@ -956,13 +956,13 @@
   padding: 6px 10px;
   margin-bottom: 6px;
   border-radius: 12px;
-  background: color-mix(in srgb, var(--surface-card, #ffffff) 88%, var(--accent, #2e8fd6) 12%);
+  background: color-mix(in srgb, var(--surface, #ffffff) 88%, var(--accent, #2e8fd6) 12%);
   border: 1px solid color-mix(in srgb, var(--accent, #2e8fd6) 24%, transparent);
   font-size: 12px;
 }
 
 .whale-live-plan-status {
-  color: var(--text-primary, #1e3a5f);
+  color: var(--ink, #1e3a5f);
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -977,8 +977,8 @@
 
 .whale-plan-mini-btn {
   border: 1px solid color-mix(in srgb, var(--accent, #2e8fd6) 30%, transparent);
-  background: var(--surface-card, #ffffff);
-  color: var(--text-primary, #1e3a5f);
+  background: var(--surface, #ffffff);
+  color: var(--ink, #1e3a5f);
   border-radius: 999px;
   padding: 2px 9px;
   font-size: 11px;
@@ -1052,7 +1052,7 @@
   border-radius: 999px;
   border: none;
   background: transparent;
-  color: var(--text-muted, #64748b);
+  color: var(--muted, #64748b);
   display: grid;
   place-items: center;
   cursor: pointer;
@@ -3299,7 +3299,7 @@
   padding: 10px 12px;
   border-radius: 12px;
   border: 1px solid var(--line, rgba(15, 23, 42, 0.12));
-  background: var(--panel, rgba(255, 255, 255, 0.72));
+  background: var(--surface-raised, rgba(255, 255, 255, 0.72));
   text-align: left;
 }
 
@@ -3336,7 +3336,7 @@
   overflow: auto;
   padding: 16px;
   border-radius: 16px 16px 0 0;
-  background: var(--panel, #fff);
+  background: var(--surface-raised, #fff);
 }
 
 .whale-page-modal-card header {

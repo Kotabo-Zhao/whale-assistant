@@ -25,7 +25,7 @@ class WhaleAgentBrainEnhancerTest {
 
     @Test
     fun modelRouterDownshiftsExpensiveModelsOnInternalTasks() {
-        assertEquals("deepseek-chat", WhaleModelRouter.route("deepseek-v4-pro", "你好", false, 0.1f).model)
+        assertEquals("deepseek-flash", WhaleModelRouter.route("deepseek-v4-pro", "你好", false, 0.1f).model)
         assertEquals("deepseek-chat", WhaleModelRouter.route("deepseek-reasoner", "查一下今天天气", false, 0.9f).model)
     }
 

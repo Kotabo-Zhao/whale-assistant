@@ -88,13 +88,13 @@ class PrefixStabilityTest {
         assertTrue(WhaleTokenMeter.isDeepSeekPeakUtc(peak))
         val short = WhaleModelRouter.route("deepseek-v4-pro", "好", false, 0f, peak)
         val deep = WhaleModelRouter.route("deepseek-v4-pro", "请分析一下这个方案的风险并给出规划", false, 0f, peak)
-        assertEquals("deepseek-chat", short.model)
+        assertEquals("deepseek-flash", short.model)
         assertEquals("deepseek-v4-pro", deep.model)
 
         val sim = sim(now = peak)
         sim.turn("好", "在", clientTurnIndex = 1)
         sim.turn("请分析一下这个方案的风险并给出规划", "分析如下", clientTurnIndex = 2)
-        assertEquals(listOf("deepseek-chat", "deepseek-chat"), sim.models)
+        assertEquals(listOf("deepseek-flash", "deepseek-flash"), sim.models)
 
         val fresh = sim(now = peak)
         fresh.sessionId = "whale-other"
@@ -127,7 +127,7 @@ class PrefixStabilityTest {
         assertTrue(WhalePromptLayout.toolCallPairsBalanced(folded))
         assertTrue(folded.toString().contains("kept-tool-result"))
         assertTrue(folded.toString().contains("call-3"))
-        assertEquals("deepseek-chat", sim.compactionModelUsed)
+        assertEquals("deepseek-flash", sim.compactionModelUsed)
         val compactReq = JSONArray(before).put(JSONObject().put("role", "user").put("content", WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_INSTRUCTION))
         assertTrue(WhalePromptLayout.isJsonArrayBytePrefix(before, compactReq.toString()))
         sim.turn("压缩后的下一句", "接上", clientTurnIndex = 4, replacePrior = folded)

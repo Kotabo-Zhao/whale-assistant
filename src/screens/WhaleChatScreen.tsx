@@ -362,7 +362,43 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [liveMood, setLiveMood] = useState<{ mood: string; moodLabel: string; bondLevel: number; interactions: number } | null>(null)
+  const [headerUsage, setHeaderUsage] = useState<{
+    cachePct: number
+    bgCachePct: number
+    estimatedYuan: number
+    totalTokens: number
+    compressPct: number
+  } | null>(null)
+  const [usagePopoverOpen, setUsagePopoverOpen] = useState(false)
   const [bondUpNotice, setBondUpNotice] = useState(false)
+  const refreshHeaderUsage = useCallback(async () => {
+    if (!bridge.companionDashboard) return
+    try {
+      const res = await bridge.companionDashboard({ operation: 'usageSummary' }) as Record<string, unknown> | null
+      if (!res || typeof res !== 'object') return
+      const ratio = typeof res.chatCacheHitRatio === 'number' && res.chatCacheHitRatio > 0
+        ? res.chatCacheHitRatio
+        : (typeof res.cacheHitRatio === 'number' ? res.cacheHitRatio : 0)
+      const bgRatio = typeof res.backgroundCacheHitRatio === 'number' ? res.backgroundCacheHitRatio : 0
+      const yuan = typeof res.estimatedYuan === 'number' ? res.estimatedYuan : 0
+      const total =
+        (typeof res.chatTokens === 'number' ? res.chatTokens : 0) +
+        (typeof res.workerTokens === 'number' ? res.workerTokens : 0) +
+        (typeof res.bgTokens === 'number' ? res.bgTokens : 0) +
+        (typeof res.phoneTokens === 'number' ? res.phoneTokens : 0) +
+        (typeof res.petTokens === 'number' ? res.petTokens : 0)
+      const totalFallback = typeof res.totalTokens === 'number' ? res.totalTokens : 0
+      const compRatio = typeof res.compressionRatio === 'number' ? res.compressionRatio : 0
+      setHeaderUsage({
+        cachePct: Math.round(Math.max(0, Math.min(1, ratio)) * 100),
+        bgCachePct: Math.round(Math.max(0, Math.min(1, bgRatio)) * 100),
+        estimatedYuan: Math.max(0, yuan),
+        totalTokens: total > 0 ? total : totalFallback,
+        compressPct: Math.round(Math.max(0, Math.min(1, compRatio)) * 100),
+      })
+    } catch { /* ignore */ }
+  }, [bridge])
+
   const refreshLiveMood = useCallback(async () => {
     if (!bridge.companionDashboard) return
     try {
@@ -389,6 +425,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }, [bridge])
   useEffect(() => {
     void refreshLiveMood()
+    void refreshHeaderUsage()
   }, [refreshLiveMood])
   useEffect(() => {
     void bridge.companionDashboard?.({ operation: 'chatPresence', visible: isVisible && document.visibilityState === 'visible' })
@@ -1192,6 +1229,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       setSending(false)
       setActiveSteerIds([])
       void refreshLiveMood()
+      void refreshHeaderUsage()
       if (pendingFollowUpRef.current.length > 0) {
         const queued = pendingFollowUpRef.current.join('\n')
         pendingFollowUpRef.current = []
@@ -1310,6 +1348,57 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             </span>
           )}
         </div>
+        {headerUsage && (
+          <div className="whale-header-hud-wrap">
+            <button
+              type="button"
+              className={`whale-header-hud${usagePopoverOpen ? ' is-open' : ''}`}
+              aria-expanded={usagePopoverOpen}
+              aria-label={t('缓存命中与计费')}
+              title={`${t('缓存命中')} ${headerUsage.cachePct}% · ¥${headerUsage.estimatedYuan.toFixed(3)}`}
+              onClick={() => setUsagePopoverOpen(v => !v)}
+            >
+              <svg className="whale-hud-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
+                <circle className="whale-hud-track" cx="10" cy="10" r="7.5" fill="none" strokeWidth="2.4" />
+                <circle
+                  className="whale-hud-arc"
+                  cx="10"
+                  cy="10"
+                  r="7.5"
+                  fill="none"
+                  strokeWidth="2.4"
+                  strokeLinecap="round"
+                  strokeDasharray="47.12"
+                  strokeDashoffset={(47.12 * (1 - headerUsage.cachePct / 100)).toFixed(2)}
+                />
+              </svg>
+              <span className="whale-hud-pct">{headerUsage.cachePct}%</span>
+              <span className="whale-hud-sep" aria-hidden="true" />
+              <span className="whale-hud-cost">¥{headerUsage.estimatedYuan < 0.01 && headerUsage.estimatedYuan > 0 ? headerUsage.estimatedYuan.toFixed(3) : headerUsage.estimatedYuan.toFixed(2)}</span>
+            </button>
+            {usagePopoverOpen && (
+              <div className="whale-hud-popover" role="dialog" aria-label={t('实时缓存与计费')}>
+                <div className="whale-hud-pop-row">
+                  <span>{t('对话缓存命中')}</span>
+                  <strong>{headerUsage.cachePct}%</strong>
+                </div>
+                <div className="whale-hud-pop-bar"><i style={{ width: `${headerUsage.cachePct}%` }} /></div>
+                <div className="whale-hud-pop-row">
+                  <span>{t('后台缓存命中')}</span>
+                  <strong>{headerUsage.bgCachePct}%</strong>
+                </div>
+                <div className="whale-hud-pop-row">
+                  <span>{t('今日预估费用')}</span>
+                  <strong>¥{headerUsage.estimatedYuan.toFixed(4)}</strong>
+                </div>
+                <div className="whale-hud-pop-row">
+                  <span>{t('今日累计用量')}</span>
+                  <strong>{headerUsage.totalTokens >= 1000 ? `${(headerUsage.totalTokens / 1000).toFixed(1)}k` : headerUsage.totalTokens} tokens</strong>
+                </div>
+              </div>
+            )}
+          </div>
+        )}
         <div className="whale-chat-shortcuts" aria-label={t('常用功能入口')}>
           <button
             type="button"
@@ -1718,14 +1807,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                   </div>
                 )}
                 {msg.role === 'assistant' && !msg.error && (
-                  <footer className="whale-msg-meta">
-                    <span>
-                      {msg.model ?? 'whale'}
-                      {msg.elapsedMs ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ''}
-                      {typeof msg.compressionRatio === 'number' && msg.compressionRatio > 0 ? ` · ${t('压缩')} ${Math.round(msg.compressionRatio * 100)}%` : ''}
-                      {msg.prefixFresh ? ` · ${t('新前缀')}` : ''}
-                      {typeof msg.cacheHitRatio === 'number' && msg.cacheHitRatio >= 0 ? ` · ${t('缓存')} ${Math.round(msg.cacheHitRatio * 100)}%` : ''}
-                    </span>
+                  <footer className="whale-msg-meta is-actions-only">
                     <button
                       type="button"
                       className="whale-copy-btn"
