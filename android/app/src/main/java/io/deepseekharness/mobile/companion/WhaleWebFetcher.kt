@@ -1,6 +1,8 @@
 package io.deepseekharness.mobile.companion
 
 import android.content.Context
+import io.deepseekharness.mobile.runtime.ModelProvider
+import io.deepseekharness.mobile.runtime.RuntimeStore
 import org.json.JSONArray
 import org.json.JSONObject
 import org.jsoup.Jsoup
@@ -19,10 +21,12 @@ import java.util.UUID
  * - SSRF 防护：复用 [WhaleCustomToolEngine.isHostBlocked] 并校验 DNS 解析结果，
  *   手动追踪最多 4 跳重定向且每跳均重新校验；
  * - 体积上限：单次最多读取 256 KiB 原始响应体；
- * - 中文社区优先多源搜索：
- *   1. B 站原生直搜通道（自动带临时 buvid3 + 复用 [WhaleSiteVault] 登录态，直出 UP 主/播放量/时长/BV 号）；
- *   2. 小红书/知乎/GitHub 站内定向检索（cn.bing.com + 搜狗双引擎聚合，并提示可配合 `whale_web_render` 读取动态正文）；
- *   3. 中文查询默认优先 Bing 中文 + 搜狗，英文/海外查询再回退 DuckDuckGo HTML。
+ * - `whale_web_search` 的网页检索优先走 DeepSeek 官方 Search API（见 [DeepSeekWebSearch]）：
+ *   1. B 站仍走 api.bilibili.com 原生直搜；原生调用失败时，再用 `site:bilibili.com/video` 做网页检索；
+ *   2. 小红书 / 知乎 / GitHub 用 Search API 的 `site:` 定向，并提示可配合 `whale_web_render` 读取动态正文；
+ *   3. 没有可用的 DeepSeek 密钥、当前对话走非 DeepSeek 自定义供应商，或 Search API 失败时，
+ *      回退到 Bing 中文 / 搜狗 / DuckDuckGo HTML，并在结果的 `provider` 里标明实际来源。
+ * - 搜图仍走 Bing / 百度图片，不走 Search API（该接口暂不支持图片搜索）。
  */
 internal object WhaleWebFetcher {
     private const val MAX_REDIRECTS = 4
@@ -133,87 +137,214 @@ internal object WhaleWebFetcher {
         )
     }
 
-    /** 多源联网搜索：支持按 platform 定向直搜 B 站、小红书、知乎、GitHub，中文优先 Bing CN + 搜狗。 */
-    fun search(query: String, limit: Int = 5, platform: String = "auto", context: Context? = null): JSONObject {
+    /**
+     * 多源联网搜索。
+     *
+     * 通用网页与小红书 / 知乎 / GitHub 定向检索优先调用 DeepSeek Search API。
+     * B 站先走原生接口；原生没有结果时，再用 `site:bilibili.com/video` 走同一套网页检索。
+     * [auth]、[transport]、[htmlSearch]、[bilibiliNative] 仅供测试注入；生产调用沿用原来的四个参数。
+     */
+    fun search(
+        query: String,
+        limit: Int = 5,
+        platform: String = "auto",
+        context: Context? = null,
+        auth: SearchAuth? = null,
+        transport: DeepSeekSearchTransport? = null,
+        htmlSearch: ((query: String, limit: Int, platform: String) -> Pair<String, JSONArray>)? = null,
+        bilibiliNative: ((keyword: String, limit: Int, context: Context?) -> JSONArray)? = null,
+    ): JSONObject {
         val q = query.trim()
         require(q.isNotEmpty()) { "缺少搜索关键词 query" }
         val safeLimit = limit.coerceIn(1, 8)
         val normPlatform = detectPlatform(q, platform)
+        val resolvedAuth = auth ?: loadSearchAuth(context)
+        val client = transport ?: DeepSeekSearchClient()
+        val html = htmlSearch ?: ::defaultHtmlSearch
+        val nativeBili = bilibiliNative ?: ::searchBilibiliNative
 
-        // 1. B 站原生直搜通道（返回 UP 主 / 播放量 / 时长 / BV 链接）
         if (normPlatform == "bilibili") {
-            val cleanBiliQuery = q.replace(Regex("(?i)(b站|bilibili|哔哩哔哩|site:bilibili\\.com\\S*)"), "").trim().ifBlank { q }
-            val biliItems = runCatching { searchBilibiliNative(cleanBiliQuery, safeLimit, context) }.getOrDefault(JSONArray())
+            val keyword = platformKeyword(q, "bilibili")
+            val biliItems = runCatching { nativeBili(keyword, safeLimit, context) }.getOrDefault(JSONArray())
             if (biliItems.length() > 0) {
-                return JSONObject()
-                    .put("query", q)
-                    .put("platform", "bilibili")
-                    .put("provider", "bilibili_api")
-                    .put("count", biliItems.length())
-                    .put("items", biliItems)
+                return baseResult(q, "bilibili", "bilibili_api", biliItems)
             }
-            val scoped = searchChineseWeb("site:bilibili.com/video $cleanBiliQuery", safeLimit)
-            return JSONObject()
-                .put("query", q)
-                .put("platform", "bilibili")
-                .put("provider", scoped.first)
-                .put("count", scoped.second.length())
-                .put("items", scoped.second)
+            return searchOpenWeb(
+                originalQuery = q,
+                keyword = keyword,
+                site = "bilibili.com/video",
+                limit = safeLimit,
+                platform = "bilibili",
+                auth = resolvedAuth,
+                transport = client,
+                html = html,
+            )
         }
 
-        // 2. 小红书站内定向检索（双中文引擎 + 给出小红书站内搜索页供 whale_web_render 深入读取）
         if (normPlatform == "xiaohongshu") {
-            val cleanXhs = q.replace(Regex("(?i)(小红书|xhs|site:xiaohongshu\\.com\\S*)"), "").trim().ifBlank { q }
-            val scoped = searchChineseWeb("site:xiaohongshu.com $cleanXhs", safeLimit)
-            val xhsSearchUrl = "https://www.xiaohongshu.com/search_result?keyword=${URLEncoder.encode(cleanXhs, "UTF-8")}"
-            return JSONObject()
-                .put("query", q)
-                .put("platform", "xiaohongshu")
-                .put("provider", scoped.first)
-                .put("count", scoped.second.length())
-                .put("items", scoped.second)
+            val keyword = platformKeyword(q, "xiaohongshu")
+            val web = searchOpenWeb(
+                originalQuery = q,
+                keyword = keyword,
+                site = "xiaohongshu.com",
+                limit = safeLimit,
+                platform = "xiaohongshu",
+                auth = resolvedAuth,
+                transport = client,
+                html = html,
+            )
+            val xhsSearchUrl = "https://www.xiaohongshu.com/search_result?keyword=${URLEncoder.encode(keyword, "UTF-8")}"
+            return web
                 .put("xhsSearchUrl", xhsSearchUrl)
                 .put("hint", "如需查看小红书笔记正文或站内实时结果，请调用 whale_web_render 渲染上述链接或 xhsSearchUrl。")
         }
 
-        // 3. 知乎 / GitHub 定向检索
-        val effectiveQuery = when (normPlatform) {
-            "zhihu" -> "site:zhihu.com ${q.replace(Regex("(?i)(知乎|site:zhihu\\.com\\S*)"), "").trim().ifBlank { q }}"
-            "github" -> "site:github.com ${q.replace(Regex("(?i)(github|site:github\\.com\\S*)"), "").trim().ifBlank { q }}"
-            else -> q
+        val site = when (normPlatform) {
+            "zhihu" -> "zhihu.com"
+            "github" -> "github.com"
+            else -> null
         }
+        val keyword = if (site != null) platformKeyword(q, normPlatform) else q
+        return searchOpenWeb(
+            originalQuery = q,
+            keyword = keyword,
+            site = site,
+            limit = safeLimit,
+            platform = normPlatform,
+            auth = resolvedAuth,
+            transport = client,
+            html = html,
+        )
+    }
 
-        val hasCjk = Regex("[\\u4e00-\\u9fa5]").containsMatchIn(effectiveQuery)
-        if (hasCjk || normPlatform == "zhihu") {
-            val (provider, items) = searchChineseWeb(effectiveQuery, safeLimit)
-            if (items.length() > 0) {
-                return JSONObject()
-                    .put("query", q)
-                    .put("platform", normPlatform)
-                    .put("provider", provider)
-                    .put("count", items.length())
-                    .put("items", items)
+    private fun searchOpenWeb(
+        originalQuery: String,
+        keyword: String,
+        site: String?,
+        limit: Int,
+        platform: String,
+        auth: SearchAuth,
+        transport: DeepSeekSearchTransport,
+        html: (query: String, limit: Int, platform: String) -> Pair<String, JSONArray>,
+    ): JSONObject {
+        val effectiveQuery = if (site != null) "site:$site $keyword" else keyword
+        val deepSeekItems = if (auth.mode == SearchAuth.Mode.DEEPSEEK) {
+            queryDeepSeek(auth.apiKey, originalQuery, keyword, site, limit, transport)
+        } else {
+            null
+        }
+        if (deepSeekItems != null) {
+            return baseResult(originalQuery, platform, DeepSeekWebSearch.PROVIDER, deepSeekItems)
+        }
+        val (provider, items) = runCatching { html(effectiveQuery, limit, platform) }.getOrDefault("none" to JSONArray())
+        val reason = if (auth.mode == SearchAuth.Mode.DEEPSEEK) "api_error" else auth.fallbackReason
+        val shown = provider.ifBlank { "none" }
+        return baseResult(originalQuery, platform, shown, items)
+            .put("fallbackFrom", DeepSeekWebSearch.PROVIDER)
+            .put("fallbackReason", reason)
+            .put("note", fallbackNote(reason, shown))
+    }
+
+    /**
+     * 成功（含空结果）返回条目数组；全部请求失败或没有合法 query 时返回 null，调用方改走 HTML。
+     * 空的 `results` 是合法成功，不再刮网页。
+     */
+    private fun queryDeepSeek(
+        apiKey: String,
+        originalQuery: String,
+        keyword: String,
+        site: String?,
+        limit: Int,
+        transport: DeepSeekSearchTransport,
+    ): JSONArray? {
+        if (!DeepSeekWebSearch.isHeaderSafeKey(apiKey)) return null
+        val queries = DeepSeekWebSearch.queriesFor(keyword, site)
+        if (queries.isEmpty()) return null
+        val merged = JSONArray()
+        val seen = HashSet<String>()
+        var anySuccess = false
+        for (sent in queries) {
+            val remaining = limit - merged.length()
+            if (remaining <= 0) break
+            val body = runCatching {
+                DeepSeekWebSearch.requestBody(sent, remaining, DeepSeekWebSearch.oriQuestion(originalQuery, sent))
+            }.getOrNull() ?: continue
+            val response = runCatching { transport.exchange(apiKey, body) }.getOrNull() ?: continue
+            if (response.status != 200) continue
+            val page = runCatching { DeepSeekWebSearch.parseResults(response.body, remaining) }.getOrNull() ?: continue
+            anySuccess = true
+            for (i in 0 until page.length()) {
+                if (merged.length() >= limit) break
+                val item = page.optJSONObject(i) ?: continue
+                val url = item.optString("url")
+                if (seen.add(url)) merged.put(item)
             }
         }
+        return if (anySuccess) merged else null
+    }
 
-        // 英文/海外或中文双源均为空时回退 DuckDuckGo -> Bing 国际
-        val ddgItems = runCatching { searchDuckDuckGo(effectiveQuery, safeLimit) }.getOrDefault(JSONArray())
-        if (ddgItems.length() > 0) {
-            return JSONObject()
-                .put("query", q)
-                .put("platform", normPlatform)
-                .put("provider", "duckduckgo")
-                .put("count", ddgItems.length())
-                .put("items", ddgItems)
+    private fun loadSearchAuth(context: Context?): SearchAuth {
+        if (context == null) return SearchAuth.noKey()
+        return runCatching {
+            val store = RuntimeStore(context)
+            val settings = store.settings()
+            val deepseekKey = store.readModelCredential(ModelProvider.DEEPSEEK.wireValue).orEmpty()
+            val endpoints = ArrayList<ChatEndpointFact>()
+            for ((provider, host) in DeepSeekWebSearch.builtinChatHosts) {
+                endpoints.add(ChatEndpointFact(host, isCustom = false, apiKey = store.readModelCredential(provider.wireValue).orEmpty()))
+            }
+            for (custom in settings.customModelProviders) {
+                val host = runCatching { URI(custom.baseUrl).host }.getOrNull().orEmpty()
+                endpoints.add(ChatEndpointFact(host, isCustom = true, apiKey = store.readModelCredential(custom.id).orEmpty()))
+            }
+            DeepSeekWebSearch.chooseAuth(deepseekKey, endpoints)
+        }.getOrDefault(SearchAuth.noKey())
+    }
+
+    private fun platformKeyword(query: String, platform: String): String {
+        val stripped = when (platform) {
+            "bilibili" -> query.replace(Regex("(?i)(b站|bilibili|哔哩哔哩|site:bilibili\\.com\\S*)"), "")
+            "xiaohongshu" -> query.replace(Regex("(?i)(小红书|xhs|site:xiaohongshu\\.com\\S*)"), "")
+            "zhihu" -> query.replace(Regex("(?i)(知乎|site:zhihu\\.com\\S*)"), "")
+            "github" -> query.replace(Regex("(?i)(github|site:github\\.com\\S*)"), "")
+            else -> query
         }
+        return stripped.trim().ifBlank { query.trim() }
+    }
 
-        val bingItems = runCatching { searchBing(effectiveQuery, safeLimit, cn = false) }.getOrDefault(JSONArray())
-        return JSONObject()
-            .put("query", q)
-            .put("platform", normPlatform)
-            .put("provider", if (bingItems.length() > 0) "bing" else "none")
-            .put("count", bingItems.length())
-            .put("items", bingItems)
+    private fun baseResult(query: String, platform: String, provider: String, items: JSONArray): JSONObject =
+        JSONObject()
+            .put("query", query)
+            .put("platform", platform)
+            .put("provider", provider)
+            .put("count", items.length())
+            .put("items", items)
+
+    private fun fallbackNote(reason: String, provider: String): String {
+        val via = if (provider == "none") "备用网页检索没有结果" else "已改用 $provider"
+        return when (reason) {
+            "custom_provider" -> "当前模型供应商不是 DeepSeek，未调用 DeepSeek 搜索，$via。"
+            "no_api_key" -> "没有可用的 DeepSeek 密钥，未调用 DeepSeek 搜索，$via。"
+            else -> "DeepSeek 搜索没有成功，$via。"
+        }
+    }
+
+    /** HTML 备用检索。B 站 / 小红书只走中文引擎；其余查询保持原来的中文优先、再 DuckDuckGo、再 Bing 国际。 */
+    private fun defaultHtmlSearch(query: String, limit: Int, platform: String): Pair<String, JSONArray> {
+        if (platform == "bilibili" || platform == "xiaohongshu") return searchChineseWeb(query, limit)
+        return searchHtmlCascade(query, limit, platform)
+    }
+
+    private fun searchHtmlCascade(query: String, limit: Int, platform: String): Pair<String, JSONArray> {
+        val hasCjk = Regex("[\\u4e00-\\u9fa5]").containsMatchIn(query)
+        if (hasCjk || platform == "zhihu") {
+            val chinese = searchChineseWeb(query, limit)
+            if (chinese.second.length() > 0) return chinese
+        }
+        val ddgItems = runCatching { searchDuckDuckGo(query, limit) }.getOrDefault(JSONArray())
+        if (ddgItems.length() > 0) return "duckduckgo" to ddgItems
+        val bingItems = runCatching { searchBing(query, limit, cn = false) }.getOrDefault(JSONArray())
+        return (if (bingItems.length() > 0) "bing" else "none") to bingItems
     }
 
     private fun detectPlatform(query: String, requested: String): String {
@@ -228,6 +359,7 @@ internal object WhaleWebFetcher {
         }
     }
 
+    /** DeepSeek Search 不可用时的中文 HTML 备用：Bing 中国优先，不够再补搜狗。 */
     private fun searchChineseWeb(query: String, limit: Int): Pair<String, JSONArray> {
         val cnBing = runCatching { searchBing(query, limit, cn = true) }.getOrDefault(JSONArray())
         if (cnBing.length() >= minOf(2, limit)) return "bing_cn" to cnBing

@@ -1156,6 +1156,7 @@ internal class WhaleNativeAgentEngine(
         settings: io.deepseekharness.mobile.runtime.RuntimeSettings,
     ): List<Endpoint> {
         val out = ArrayList<Endpoint>()
+        // 顺序与 DeepSeekWebSearch.builtinChatHosts 一致：搜索是否走 DeepSeek 看的是同一份优先级。
         val builtin = listOf(
             Triple(ModelProvider.DEEPSEEK, "https://api.deepseek.com/v1/chat/completions", "deepseek-flash"),
             Triple(ModelProvider.OPENAI, "https://api.openai.com/v1/chat/completions", "gpt-4o-mini"),

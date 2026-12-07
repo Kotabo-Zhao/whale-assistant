@@ -694,7 +694,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             array.put(schema("whale_ui_refresh", "强制刷新鲸鱼助手主界面与悬浮桌宠状态徽标，同步最新数据视图。", emptyMap(), emptyList()))
             array.put(schema("whale_voice_speak", "用硅基流动 CosyVoice2 拟人语音让桌宠大声说出一句话。", mapOf("text" to "要朗读的自然中文或英文内容", "voice" to "可选音色：diana / claire / bella / anna / alex / benjamin"), listOf("text")))
             array.put(schema("whale_voice_config", "修改桌宠语音配置（切换音色、语速或开关自动朗读）。", mapOf("autoSpeakPet" to "可选：true 或 false", "voice" to "可选：diana（欢快女声）/ claire（温柔女声）/ bella（活力女声）/ anna（沉稳女声）/ alex（沉稳男声）", "speed" to "可选语速 0.7-1.5"), emptyList()))
-            array.put(schema("whale_web_search", "联网实时搜索网页与中文社区内容（支持 B站原生直搜、小红书/知乎/GitHub 定向检索及中文多引擎聚合），返回标题、摘要与链接。", mapOf("query" to "搜索关键词", "platform" to "可选平台定向：auto（自动识别）/ bilibili（B站原生直搜）/ xiaohongshu（小红书）/ zhihu（知乎）/ github", "limit" to "可选返回条数（1-8，默认 5）"), listOf("query")))
+            array.put(schema("whale_web_search", "联网实时搜索网页与中文社区内容（默认使用 DeepSeek Search API；支持 B站原生直搜、小红书/知乎/GitHub 的 site: 定向；DeepSeek 不可用时回退备用网页检索），返回标题、摘要与链接。", mapOf("query" to "搜索关键词", "platform" to "可选平台定向：auto（自动识别）/ bilibili（B站原生直搜）/ xiaohongshu（小红书）/ zhihu（知乎）/ github", "limit" to "可选返回条数（1-8，默认 5）"), listOf("query")))
             array.put(schema(
             "whale_image_search",
             "联网搜图与以图搜图（支持关键词搜高清图片/找同款/配图，或传本地 imagePath 走百度识图以图搜图）。",
