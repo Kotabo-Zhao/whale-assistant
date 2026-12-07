@@ -465,7 +465,11 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     "action" to "list / create / toggle / delete",
                     "name" to "规则名称（create 时必填）",
                     "keywordRegex" to "本地触发关键词或正则（create 时必填，如 取件码|菜鸟驿站）",
-                    "actionKind" to "动作类型：add_todo(默认) / save_knowledge / pet_notify",
+                    "actionKind" to "动作类型：add_todo(默认) / save_knowledge / pet_notify / monitor",
+                    "watchUrl" to "monitor 时要定时抓取的网址",
+                    "conditionOp" to "monitor 条件：contains / lt / gt / eq",
+                    "conditionValue" to "monitor 比较值，例如价格 100",
+                    "everyMinutes" to "monitor 间隔分钟数",
                     "packageFilter" to "可选：限定应用包名片段",
                     "idOrName" to "toggle 或 delete 时的规则 ID 或名称",
                     "enabled" to "toggle 时 true/false",
@@ -741,7 +745,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 listOf("seconds"),
             ))
             array.put(schema("whale_notifications_read", "检索本机已捕获的应用通知摘要（自动过滤密码与验证码敏感内容）。", mapOf("query" to "可选搜索关键词", "limit" to "可选条数 1-10，默认 8"), emptyList()))
-            array.put(schema("whale_schedule_create", "创建一个到点自动唤醒执行的后台定时/周期任务，执行完自动回传给桌宠和主对话。", mapOf("title" to "任务简短标题", "task" to "到点后要自主执行的完整任务说明", "delayMinutes" to "多少分钟后触发（1-10080）", "repeatDaily" to "可选：true 表示每天循环"), listOf("task", "delayMinutes")))
+            array.put(schema("whale_schedule_create", "创建一个到点自动唤醒执行的后台定时/周期任务，执行完自动回传给桌宠和主对话。支持每天、每周和自定义间隔，也可附带监控条件，只有满足时才打扰。", mapOf("title" to "任务简短标题", "task" to "到点后要自主执行的完整任务说明", "delayMinutes" to "多少分钟后首次触发（1-10080）", "repeatDaily" to "可选：true 表示每天循环", "cadence" to "可选：once / daily / weekly / custom", "intervalMinutes" to "cadence=custom 时的间隔分钟数", "monitorUrl" to "可选：要定时抓取的网址", "monitorOp" to "可选：contains / lt / gt / eq", "monitorValue" to "可选：比较值"), listOf("task", "delayMinutes")))
             array.put(schema("whale_schedule_list", "列出全部尚未触发或每日循环的定时任务。", emptyMap(), emptyList()))
             array.put(schema("whale_schedule_cancel", "按 ID 取消一个定时任务。", mapOf("id" to "定时任务 ID"), listOf("id")))
             array.put(schema("whale_device_status", "一键查询手机综合状态：电量、充电、音量、网络、无障碍、桌宠、活跃 Worker 及今日 Token 与估算费用。", emptyMap(), emptyList()))
@@ -1585,6 +1589,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                 packageFilter = args.str("packageFilter", ""),
                                 titleTemplate = args.str("titleTemplate", ""),
                                 cooldownMinutes = args.optInt("cooldownMinutes", 10),
+                                watchUrl = args.str("watchUrl", ""),
+                                conditionOp = args.str("conditionOp", ""),
+                                conditionValue = args.str("conditionValue", ""),
+                                everyMinutes = args.optInt("everyMinutes", 60),
                             )
                             ToolOutcome(name, "已创建守护规则：${created.name}", true, JSONObject().put("ok", true).put("rule", created.json()).toString(), mutating = true)
                         }
@@ -2466,8 +2474,23 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val delayMin = args.optLong("delayMinutes", 15L)
                     val title = args.str("title").trim().ifBlank { task.take(32) }
                     val repeatDaily = args.optBoolean("repeatDaily", false)
-                    val created = WhaleScheduledTaskManager.create(app, title, task, delayMin, repeatDaily)
-                    ToolOutcome(name, "已设定定时任务：$title（${delayMin}分钟后）", true, created.toString(), mutating = true)
+                    val cadence = args.str("cadence", "")
+                    val intervalMinutes = args.optLong("intervalMinutes", 0L)
+                    val monitorUrl = args.str("monitorUrl", "")
+                    val created = WhaleScheduledTaskManager.create(
+                        app,
+                        title,
+                        task,
+                        delayMin,
+                        repeatDaily,
+                        cadence = cadence,
+                        intervalMinutes = intervalMinutes,
+                        monitorUrl = monitorUrl,
+                        monitorOp = args.str("monitorOp", ""),
+                        monitorValue = args.str("monitorValue", ""),
+                    )
+                    val cadenceLabel = created.optString("cadence", "once")
+                    ToolOutcome(name, "已设定定时任务：$title（${delayMin}分钟后，$cadenceLabel）", true, created.toString(), mutating = true)
                 }
                 "whale_schedule_list" -> {
                     val items = WhaleScheduledTaskManager.list(app)

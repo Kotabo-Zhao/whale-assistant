@@ -34,6 +34,11 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         fun onReasoning(chunk: String) {}
         fun onStep(step: StepRecord) {}
         fun onPhase(phase: String) {}
+        fun onAck(text: String) {}
+        fun onInterim(text: String) {}
+        fun onProgress(text: String, level: String) {}
+        fun onApprovalNeeded(id: String, tool: String, summary: String) {}
+        fun onTaskUpdate(taskId: String, state: String, line: String) {}
     }
 
     data class StepRecord(
@@ -41,12 +46,17 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val label: String,
         val ok: Boolean,
         val durationMs: Long,
+        val detail: String = "",
     ) {
-        fun json(): JSONObject = JSONObject()
-            .put("tool", tool)
-            .put("label", label)
-            .put("ok", ok)
-            .put("durationMs", durationMs)
+        fun json(): JSONObject {
+            val obj = JSONObject()
+                .put("tool", tool)
+                .put("label", label)
+                .put("ok", ok)
+                .put("durationMs", durationMs)
+            if (detail.isNotBlank()) obj.put("detail", detail)
+            return obj
+        }
     }
 
     /** 运行中实时控制句柄：支持随时中途插话/修正（steer）与立即打断停止（cancel）。 */
@@ -56,6 +66,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         private val inToolPhase = AtomicBoolean(false)
         private val steerQueue = ConcurrentLinkedQueue<String>()
         private val activeConn = AtomicReference<HttpURLConnection?>(null)
+        private val toolFutures = ConcurrentLinkedQueue<java.util.concurrent.Future<*>>()
+
+        fun trackTool(future: java.util.concurrent.Future<*>) { toolFutures.add(future) }
+        fun untrackTool(future: java.util.concurrent.Future<*>) { toolFutures.remove(future) }
 
         fun setToolPhase(active: Boolean) { inToolPhase.set(active) }
         fun attachConnection(conn: HttpURLConnection?) { activeConn.set(conn) }
@@ -64,6 +78,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         fun cancel() {
             cancelled.set(true)
             runCatching { activeConn.getAndSet(null)?.disconnect() }
+            while (true) {
+                val future = toolFutures.poll() ?: break
+                runCatching { future.cancel(true) }
+            }
         }
 
         fun steer(note: String) {
@@ -277,6 +295,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     val workerCtrl = RunControl()
                     WhaleNativeLiveNotification.update(app, title = title, subtitle = "正在后台为你处理…", ongoing = true, indeterminate = true)
                     WhaleSuperagentRelay.recordWorkerStarted(app, jobId, title, taskPrompt)
+                    WhaleBackgroundRecovery.onWorkerArmed(app)
+                    listener?.onTaskUpdate(jobId, "running", title)
                     WhaleNativeWorkerPool.submit(title = title, id = jobId, priorityBy = "launch") {
                         WhaleNativeWorkerPool.attachControl(jobId, workerCtrl)
                         try {
@@ -307,7 +327,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     listener?.onDelta(replyText)
                     return ChatResult(
                         reply = replyText,
-                        steps = listOf(StepRecord("whale_execution_router", "已交由后台静默推进：$title", true, System.currentTimeMillis() - startedAt)),
+                        steps = listOf(StepRecord("whale_execution_router", "已交由后台静默推进：$title", true, System.currentTimeMillis() - startedAt, detail = jobId)),
                         model = "execution-router",
                         elapsedMs = System.currentTimeMillis() - startedAt,
                         mode = "execution_router_spawn_worker",
@@ -478,6 +498,15 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             WhaleKvPrefixCacheGuard.recordSentUserPayload(sessionId, historyUserIdx, trimmed, userPayload)
         }
 
+        var emittedAck = false
+        if (!isWorkerSession) {
+            val ack = WhaleConversationExperience.composeAck(trimmed)
+            if (ack.isNotBlank()) {
+                listener?.onAck(ack)
+                emittedAck = true
+            }
+        }
+
         val steps = ArrayList<StepRecord>()
         val repeatGuard = WhaleHarnessCore.RepeatToolGuard()
         val toolMsgIndicesByRound = ArrayList<List<Int>>()
@@ -577,6 +606,11 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     override fun onReasoning(chunk: String) { listener?.onReasoning(chunk) }
                     override fun onStep(step: StepRecord) { listener?.onStep(step) }
                     override fun onPhase(phase: String) { listener?.onPhase(phase) }
+                    override fun onAck(text: String) { listener?.onAck(text) }
+                    override fun onInterim(text: String) { listener?.onInterim(text) }
+                    override fun onProgress(text: String, level: String) { listener?.onProgress(text, level) }
+                    override fun onApprovalNeeded(id: String, tool: String, summary: String) { listener?.onApprovalNeeded(id, tool, summary) }
+                    override fun onTaskUpdate(taskId: String, state: String, line: String) { listener?.onTaskUpdate(taskId, state, line) }
                 }
             } else {
                 null
@@ -596,6 +630,11 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                         override fun onReasoning(chunk: String) { streamBridge.onReasoning(chunk) }
                         override fun onStep(step: StepRecord) { streamBridge.onStep(step) }
                         override fun onPhase(phase: String) { streamBridge.onPhase(phase) }
+                        override fun onAck(text: String) { streamBridge.onAck(text) }
+                        override fun onInterim(text: String) { streamBridge.onInterim(text) }
+                        override fun onProgress(text: String, level: String) { streamBridge.onProgress(text, level) }
+                        override fun onApprovalNeeded(id: String, tool: String, summary: String) { streamBridge.onApprovalNeeded(id, tool, summary) }
+                        override fun onTaskUpdate(taskId: String, state: String, line: String) { streamBridge.onTaskUpdate(taskId, state, line) }
                     } else null,
                     control = control,
                     fallbacks = fallbackEndpoints,
@@ -634,6 +673,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 finalReply = content.ifBlank { "已完成处理。" }
                 break
             }
+            if (content.isNotBlank()) listener?.onInterim(content)
 
             val assistantMsg = JSONObject()
                 .put("role", "assistant")
@@ -655,6 +695,14 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 val fnArgs = fn.optNonNullString("arguments", "{}")
                 planned.add(PlannedCall(callId, fnName, fnArgs, tools.isMutating(fnName)))
             }
+            if (content.isBlank() && !emittedAck && planned.isNotEmpty() && !isWorkerSession) {
+                val hint = describeRealAction(planned[0].fnName, planned[0].fnArgs).second
+                val ack = WhaleConversationExperience.composeAck(trimmed, hint)
+                if (ack.isNotBlank()) {
+                    listener?.onAck(ack)
+                    emittedAck = true
+                }
+            }
 
             val roundToolIndices = ArrayList<Int>(planned.size)
             val roundReminders = java.util.Collections.synchronizedList(ArrayList<String>())
@@ -674,6 +722,25 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                             .toString(),
                     ) to 1L
                 }
+                val tier = WhaleConversationExperience.riskTier(p.fnName, p.fnArgs)
+                if (WhaleConversationExperience.requiresApproval(tier) &&
+                    !WhaleApprovalGate.isApproved(app, sessionId, p.fnName, p.fnArgs)
+                ) {
+                    val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)
+                    val approvalId = WhaleApprovalGate.park(app, sessionId, p.fnName, p.fnArgs, summary)
+                    listener?.onApprovalNeeded(approvalId, p.fnName, summary)
+                    return WhaleNativeToolRegistry.ToolOutcome(
+                        p.fnName,
+                        "等待你确认后才会执行",
+                        true,
+                        JSONObject()
+                            .put("status", "awaiting_approval")
+                            .put("approvalId", approvalId)
+                            .put("summary", summary)
+                            .put("hint", "系统已拦截该高危操作。请等主人在批准卡上确认，不要重复调用。")
+                            .toString(),
+                    ) to 1L
+                }
                 val opId = "native-${sessionId.take(16)}-$round-${p.callId}"
                 if (p.mutating) {
                     ledger.recordIntent(opId, sessionId, "native-router", round.toLong(), p.fnName)
@@ -681,15 +748,25 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 }
                 val t0 = System.currentTimeMillis()
                 if (p.fnName.startsWith("whale_phone_")) activeScene = "phone"
-                val isForegroundSlowTool = !sessionId.startsWith("whale-worker-") &&
-                    p.fnName in setOf("whale_web_fetch", "whale_mcp_call")
+                val isForegroundSlowTool = WhaleConversationExperience.shouldHandoffSlowTool(
+                    p.fnName,
+                    sessionId.startsWith("whale-worker-"),
+                )
                 val outcome = if (isForegroundSlowTool) {
                     val future = parallelToolPool.submit(Callable { tools.execute(p.fnName, p.fnArgs, sessionId) })
+                    control?.trackTool(future)
                     try {
-                        future.get(25_000L, java.util.concurrent.TimeUnit.MILLISECONDS)
+                        future.get(WhaleConversationExperience.SLOW_TOOL_HANDOFF_MS, java.util.concurrent.TimeUnit.MILLISECONDS).also {
+                            control?.untrackTool(future)
+                        }
                     } catch (_: java.util.concurrent.TimeoutException) {
+                        control?.untrackTool(future)
                         val jobId = "bg-${UUID.randomUUID().toString().take(8)}"
-                        WhaleNativeWorkerPool.submit(title = "后台执行 ${p.fnName}", id = jobId, priorityBy = "launch") {
+                        val jobTitle = "后台执行 ${p.fnName}"
+                        WhaleSuperagentRelay.recordWorkerStarted(app, jobId, jobTitle, "继续完成已超时的 ${p.fnName}，参数：${p.fnArgs.take(500)}")
+                        WhaleBackgroundRecovery.onWorkerArmed(app)
+                        listener?.onTaskUpdate(jobId, "running", jobTitle)
+                        WhaleNativeWorkerPool.submit(title = jobTitle, id = jobId, priorityBy = "launch") {
                             runCatching { future.get(180L, java.util.concurrent.TimeUnit.SECONDS).payload }
                                 .getOrElse { err -> "后台工具超时或失败：${err.message ?: err.javaClass.simpleName}" }
                         }
@@ -775,7 +852,13 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                         needSchemaRefresh = true
                     }
                 }
-                val step = StepRecord(p.fnName, outcome.label, outcome.ok, dt)
+                val memoryId = if (p.fnName == "whale_memory_save" && outcome.ok) {
+                    WhaleConversationExperience.memoryIdFromPayload(outcome.payload).orEmpty()
+                } else {
+                    ""
+                }
+                val jobId = runCatching { JSONObject(outcome.payload).optString("jobId") }.getOrDefault("")
+                val step = StepRecord(p.fnName, outcome.label, outcome.ok, dt, detail = memoryId.ifBlank { jobId })
                 steps += step
                 if (!outcome.ok && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
                     val knownLesson = runCatching { WhaleAgentBrainEnhancer.ReflexionLessonStore.matchForTool(app, p.fnName) }.getOrNull()
@@ -800,6 +883,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     }
                 }
                 listener?.onStep(step)
+                val milestone = WhaleConversationExperience.classifyMilestone(p.fnName, outcome.ok, outcome.label)
+                if (milestone != null) listener?.onProgress(milestone.text, milestone.level)
                 if (!isWorkerSession) {
                     if (!isWorkerSession) WhaleLiveIslandBus.reportForeground("鲸鱼助手", outcome.label.take(22), "已完成 ${steps.size} 步 · ${p.fnName}（${dt}ms）")
                 }
@@ -905,10 +990,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             }
         }
         val (cleanReply, parsedSuggestions) = extractSuggestions(finalReply)
-        val suggestions = if (parsedSuggestions.isNotEmpty() || wasCancelled) parsedSuggestions else inferFallbackSuggestions(cleanReply)
+        val suggestions = WhaleConversationExperience.chipsOnDemand(parsedSuggestions, cleanReply, wasCancelled)
         // 若软件在后台、仅桌宠在前台，且本轮回复需要用户做选择或回答问题，自动经桌宠推送交互式提问卡
         if (!isWorkerSession && !wasCancelled && !io.deepseekharness.mobile.AppForeground.isForeground() &&
-            suggestions.isNotEmpty() && (inferFallbackSuggestions(cleanReply).isNotEmpty() || cleanReply.trimEnd().endsWith("？") || cleanReply.trimEnd().endsWith("?"))
+            suggestions.isNotEmpty() && (cleanReply.trimEnd().endsWith("？") || cleanReply.trimEnd().endsWith("?"))
         ) {
             runCatching {
                 io.deepseekharness.mobile.OverlayBallService.pushQuestionToPet(
@@ -1000,7 +1085,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         append("3. 先做后报、遇阻自主换路：所有只读调研、查证与代码验证直接一步做完再交付，严禁停在半路反问\"要不要我帮你查\"；工具报错或抓空时立刻自主换通道（web_fetch→web_render/web_search/image_search；代码报错自修重跑至通过；宏遇弹窗单步视觉自愈），绝不把原始报错甩给用户；仅支付、删除、对外发消息等不可逆操作才先确认；察觉长期目标或高频习惯时主动用 whale_goal_create / whale_playbook_save / whale_routine_manage 帮主人沉淀。\n")
         append("回应节奏与轻重边界：日常闲聊或简单追问直给高密度答案、说完即止（不写客套开场和冗余总结），可用空行自然分成 2–3 句短段；纯文案或口播稿直接回复，绝不无故升级为网页或重后台任务；涉及文件路径、配置项或具体操作步骤前必须先查证再给结论，绝不凭猜测让用户反复试错。\n")
         append("交互卡片（按需）：当回复涉及向用户提问选择、可勾选清单、多方案对比、倒计时或参数试算时，可直接输出 ```whale-widget JSON 块（type=question|checklist|compare|timer|calc，其中 question 含 title/question/multiSelect/options:[{label,description}]），前端与桌宠会原生渲染为可一键提交的交互卡片。\n")
-        append("快捷回复（强制）：每次最终回复末尾另起一行输出 <!--whale_next:[\"选项1\",\"选项2\",\"选项3\"]-->（≤18字，最多4项）；若向用户提问或给选项，必须给出可直接点选的简短回答。")
+        append("快捷回复（按需）：只有当回复确实需要用户做明确下一步选择时，才在末尾另起一行输出 <!--whale_next:[\"选项1\",\"选项2\"]-->（≤18字，最多4项）。没有明确下一步就不要输出这个标记。\n")
+        append(WhaleConversationExperience.communicationGuidelines())
     }
 
     /** 为独立后台 Worker 注入精简事实上下文（时间/主人核心偏好/已启用 Skill 与 MCP/共享黑板键），不掺闲聊人设与世界书。 */
@@ -1241,6 +1327,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                         throw error
                     }
                     val delayMs = WhaleSuperagentCore.backoffMs(attempt, baseMs = 1500L, maxMs = 12_000L)
+                    listener?.onProgress("网络有点慢，我再试一次", "blocker")
                     runCatching { Thread.sleep(delayMs) }
                 }
             }

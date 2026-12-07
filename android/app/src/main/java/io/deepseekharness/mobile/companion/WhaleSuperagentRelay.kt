@@ -176,6 +176,9 @@ internal object WhaleSuperagentRelay {
         runCatching { db(context).deleteWorker(workerId) }
     }
 
+    fun hasPersistedWorkers(context: Context): Boolean =
+        runCatching { db(context).listWorkersOldestFirst().isNotEmpty() }.getOrDefault(false)
+
     fun buildRecoveryPrompt(worker: PersistedWorker, unreadFollowups: String = ""): String = buildString {
         append("[中断恢复提示] 上次后台任务「").append(worker.title).append("」因应用切后台或重启被系统中断，请检查已有文件产物并继续完成剩余工作，不要重复做已完成步骤。\n\n")
         append("[原任务目标]\n").append(worker.prompt)

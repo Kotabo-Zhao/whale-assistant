@@ -4,7 +4,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 
 ## 1. 前端交互层（`src/`）
 
-- **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）、原生 SSE 逐字流式渲染、中途插话修正（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`）、实时步骤/计划反馈、行动回执卡（待办/记忆/资料/工坊）、同轮下一步建议胶囊（`<!--whale_next:[...]-->`）、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
+- **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
 - **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `usagi` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（像素·复古游戏，16-Bit 像素鲸鱼娘）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 对 `pixel` 目前沿用 `cute` 的曲线。
 - **设置与工作台中心（`src/App.tsx`、`src/ui/appNavigation.ts`、`src/components/WhaleAutonomyCard.tsx`）**：聚焦「常用 · AI 模型 · 人格与陪伴 · 外观与语言」四大设置分组，集成自治预设（`fluent / balanced / strict`）、44dp–160dp 桌宠无级缩放、供应商密钥管理、记忆与资料库、任务面板及离线功能工坊。
 - **前端桥接层（`src/platform/native.ts`、`src/platform/types.ts`）**：统一对接 Android 侧 `MobileRuntimePlugin` 暴露的 138 个 `@PluginMethod`。
@@ -15,7 +15,8 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 - **主推理循环（`companion/WhaleNativeAgentEngine.kt`）**：
   - **Prefix Cache 友好结构**：静态角色人设与核心工具规则固定在 `system` 提示词中；主人档案、当前时间、未完成待办、Worker 摘要、目标图、Playbook、Skill/MCP 目录、RAG 片段与动态世界书统一注入在最新 `user` 消息前，避免破坏服务端前缀缓存。
   - **全双工控制（`RunControl`）**：支持推理中即时打断重跑与工具间隙无缝插话注入。
-  - **瞬时故障重试与慢工具自动转后台**：基于 `WhaleSuperagentCore.isTransientFailure` 对 408/429/5xx 与网络抖动执行指数退避重试；前台 `whale_web_fetch` / `whale_mcp_call` 超过 5 秒自动提升为后台 Worker 任务（`promoted_to_background`）。
+  - **瞬时故障重试与慢工具自动转后台**：基于 `WhaleSuperagentCore.isTransientFailure` 对 408/429/5xx 与网络抖动执行指数退避重试，用户可见层说「网络有点慢，我再试一次」。前台慢工具（联网、代码、MCP、远程执行等，见 `WhaleConversationExperience.SLOW_HANDOFF_TOOLS`）超过 **25 秒**自动提升为后台 Worker（`promoted_to_background`），并拉起前台服务。进程被杀后由开机恢复和 `setAndAllowWhileIdle` 闹钟续跑，不需要等下一条用户消息；Doze 下闹钟可能延迟数分钟。
+  - **开工确认与分段消息**：进入回合后立刻用本地模板发 `ack`（不等主模型）；带工具调用的那一轮文字作为 `interim` 留下，终稿不会盖掉。快捷回复只在明确下一步时出现。对外发送、删除、安装、支付在执行前走 `WhaleApprovalGate`。
   - **Playbook 自动沉淀**：连续成功 ≥3 步的屏控路径自动提炼写入 `WhalePlaybookStore`。
 - **DeepSeek Harness 原语集合（`companion/WhaleHarnessCore.kt`）**：
   - `RepeatToolGuard`：递归键排序规范化 JSON 参数，连续 `3/5/8` 次分级提醒、`10` 次硬熔断（用户新输入或 `steer` 重置）。

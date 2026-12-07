@@ -31,7 +31,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 
 ### 2. 多模态对话、四套界面风格与精简设置
 - **多模态输入**：支持文字、系统原生语音识别输入、相册发图（前端 Canvas 压缩）与**视频自动抽取关键帧**发送。
-- **全双工中途插话与行动胶囊**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`）；每轮自动附带 2–3 条下一步快捷回复胶囊，聊到日程/待办自动生成可一键验收的行动回执卡。
+- **全双工中途插话与分段回复**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`，同时停掉后台任务）。长任务会先回一句开工确认，中途只在出结果、遇阻或改计划时报一句；快捷回复胶囊只在确有下一步时出现。对外发送、删除、安装和支付会先弹出确认卡。
 - **四套界面风格与 4 大设置分组**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（像素·复古游戏，16-Bit 像素鲸鱼娘），并支持主题强调色切换。设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
 
 ### 3. 内嵌 CPython 3.11 + DeepSeek Harness 核心防线
@@ -44,7 +44,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
   - **KV 缓存友好压缩与读后写守卫**：长任务超 56k 字符时保持静态前缀不变追加结构化 `<compacted-summary>`；代码编辑前校验文件 `mtime + size` 防盲改；内置 `whale_todo_write` 整表任务追踪。
 
 ### 4. 3+1 并发后台 Worker、极速控屏与开放扩展
-- **3+1 线程隔离并发 Worker（[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) + [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt)）**：3 个常规并发槽 + 1 个用户追问专属抢占槽，7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 5 秒自动转后台，以及 Python 线程级 `stdout`/`stderr` 与工作目录隔离。
+- **3+1 线程隔离并发 Worker（[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) + [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt)）**：3 个常规并发槽 + 1 个用户追问专属抢占槽，7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 **25 秒**自动转后台，完成时用高重要性通知提醒。后台运行期间拉起前台服务；进程被杀后由开机广播和恢复闹钟续跑（Doze 下可能延迟）。定时任务支持每天、每周和自定义间隔，也可以做「抓取网页、条件满足才打扰」的监控。Python 线程级 `stdout`/`stderr` 与工作目录隔离。
 - **无障碍极速控屏 v2 与多模态识屏**：[`WhaleFastPhoneController`](android/app/src/main/java/io/deepseekharness/mobile/accessibility/WhaleFastPhoneController.kt) 自动剪枝控件树并分配 `#ref` 短编号，支持最多 8 步原子批量操作、`dispatchGesture` 手势回退与剪贴板粘贴兜底；[`WhaleVisionScreenAnalyzer`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionScreenAnalyzer.kt) 补齐图标/Canvas 视觉定位；严格坚守密码、验证码、支付与系统受保护应用零妥协拦截。
 - **开放扩展生态**：内置自造工具引擎（[`WhaleCustomToolEngine`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCustomToolEngine.kt)，支持 `composite` / HTTPS+SSRF 校验 `http_json` / 隔离 WebView `js` 沙盒）、GitHub/URL 一键安装标准 `SKILL.md`（[`WhaleSkillStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSkillStore.kt)）、Streamable HTTP / JSON-RPC 2.0 远程 MCP 客户端（[`WhaleMcpManager`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleMcpManager.kt)）及离线 HTML 功能工坊。
 

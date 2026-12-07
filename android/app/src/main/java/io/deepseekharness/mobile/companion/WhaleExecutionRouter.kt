@@ -330,8 +330,9 @@ internal object WhaleExecutionRouter {
                 append(orphanedFollowups.replace("\n", "\n> "))
             }
         }
+        val silentMonitor = WhaleConversationExperience.shouldSilenceMonitorRelay(title, rawReply)
         // 1. 经持久化 Outbox 单出口投递（WebView 休眠不丢、前端渲染后 settle 防重）
-        WhaleSuperagentRelay.enqueueRelay(
+        if (!silentMonitor) WhaleSuperagentRelay.enqueueRelay(
             context = app,
             key = "worker:$workerId",
             source = "coordinator_synthesis",
@@ -344,19 +345,22 @@ internal object WhaleExecutionRouter {
             if (orphanedFollowups.isNotBlank()) "后台任务「$title」已汇总并自动回收；另有未读追问待续接：$orphanedFollowups"
             else "后台任务「$title」已汇总并自动回收。",
         )
-        // 3. 推送主助手口吻轻提醒并结束常驻实况进度
-        WhaleNativeLiveNotification.update(
-            app,
-            title = if (ok) "已整理好：$title" else "需要确认：$title",
-            subtitle = digest.replace("\n", " ").take(72),
-            ongoing = false,
-            indeterminate = false,
-        )
-        // 4. 用完即焚自动 GC（内存池 + 磁盘任务台 + 长任务表 + 中断恢复表）
+        // 3. 用完即焚自动 GC（内存池 + 磁盘任务台 + 长任务表 + 中断恢复表）
         WhaleNativeWorkerPool.remove(workerId)
         WhaleSuperagentRelay.recordWorkerEnded(app, workerId)
         runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
         WhaleLongTaskStore.markTerminal(app, workerId, if (ok) "completed" else "failed")
+        if (WhaleNativeWorkerPool.activeCount() == 0) {
+            WhaleNativeLiveNotification.cancel(app)
+            WhaleBackgroundRecovery.disarm(app)
+        }
+        if (!silentMonitor) {
+            WhaleNativeLiveNotification.notifySettled(
+                app,
+                title = if (ok) "已整理好：$title" else "需要确认：$title",
+                subtitle = digest.replace("\n", " ").take(72),
+            )
+        }
         WhaleAppControlBus.emit(org.json.JSONObject().put("action", "refresh"))
     }
 }

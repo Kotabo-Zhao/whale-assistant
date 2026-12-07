@@ -20,7 +20,9 @@ import io.deepseekharness.mobile.R
  */
 internal object WhaleNativeLiveNotification {
     private const val CHANNEL_ID = "whale_live_progress_v1"
+    private const val DONE_CHANNEL_ID = "whale_task_done_v1"
     private const val NOTIFICATION_ID = 42088
+    private const val DONE_NOTIFICATION_ID = 42089
     private const val PREFS = "whale_live_island_prefs_v1"
     private const val KEY_FLOATING_ENABLED = "floating_island_enabled"
     private const val KEY_NATIVE_NOTIF_ENABLED = "native_live_notif_enabled"
@@ -122,6 +124,48 @@ internal object WhaleNativeLiveNotification {
                 }
             }
             nm.notify(NOTIFICATION_ID, notif)
+        }
+    }
+
+    /** 任务完成或需要确认：高重要性渠道，带提示音，点开回到主对话。进行中进度仍走低重要性渠道。 */
+    fun notifySettled(context: Context, title: String, subtitle: String) {
+        if (!isNativeNotifEnabled(context)) return
+        runCatching {
+            val app = context.applicationContext
+            val nm = app.getSystemService(NotificationManager::class.java) ?: return
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                if (nm.getNotificationChannel(DONE_CHANNEL_ID) == null) {
+                    val ch = NotificationChannel(
+                        DONE_CHANNEL_ID,
+                        "任务完成提醒",
+                        NotificationManager.IMPORTANCE_HIGH,
+                    ).apply {
+                        description = "后台任务完成或需要你确认时提醒，点开回到对话"
+                        enableVibration(true)
+                    }
+                    nm.createNotificationChannel(ch)
+                }
+            }
+            val openIntent = Intent(app, MainActivity::class.java)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            } else {
+                PendingIntent.FLAG_UPDATE_CURRENT
+            }
+            val openPi = PendingIntent.getActivity(app, DONE_NOTIFICATION_ID, openIntent, piFlags)
+            val notif = NotificationCompat.Builder(app, DONE_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_overlay_ball)
+                .setContentTitle(title.take(36))
+                .setContentText(subtitle.take(80))
+                .setContentIntent(openPi)
+                .setAutoCancel(true)
+                .setOnlyAlertOnce(false)
+                .setCategory(NotificationCompat.CATEGORY_STATUS)
+                .setPriority(NotificationCompat.PRIORITY_HIGH)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+                .build()
+            nm.notify(DONE_NOTIFICATION_ID, notif)
         }
     }
 

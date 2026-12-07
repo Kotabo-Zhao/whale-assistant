@@ -26,6 +26,11 @@ internal object WhaleScheduledTaskManager {
         task: String,
         delayMinutes: Long,
         repeatDaily: Boolean = false,
+        cadence: String = "",
+        intervalMinutes: Long = 0L,
+        monitorUrl: String = "",
+        monitorOp: String = "",
+        monitorValue: String = "",
     ): JSONObject {
         val app = context.applicationContext
         val cleanTask = task.trim()
@@ -36,13 +41,21 @@ internal object WhaleScheduledTaskManager {
         val triggerAtMs = now + clampedDelay * 60_000L
         val id = UUID.randomUUID().toString()
 
+        val normalized = WhaleConversationExperience.normalizeCadence(cadence, repeatDaily)
         val row = JSONObject()
             .put("id", id)
             .put("title", cleanTitle)
             .put("task", cleanTask)
             .put("triggerAtMs", triggerAtMs)
-            .put("repeatDaily", repeatDaily)
+            .put("repeatDaily", normalized == "daily")
+            .put("cadence", normalized)
+            .put("intervalMinutes", intervalMinutes.coerceAtLeast(0L))
             .put("createdAtMs", now)
+        if (monitorUrl.isNotBlank()) {
+            row.put("monitorUrl", monitorUrl.trim())
+                .put("monitorOp", monitorOp.trim().ifBlank { "contains" })
+                .put("monitorValue", monitorValue.trim())
+        }
 
         val arr = loadRaw(app)
         val next = JSONArray()
@@ -90,9 +103,15 @@ internal object WhaleScheduledTaskManager {
             val item = arr.optJSONObject(i) ?: continue
             if (item.optString("id") == id) {
                 matched = item
-                if (item.optBoolean("repeatDaily", false)) {
-                    val nextTrigger = System.currentTimeMillis() + 24L * 60L * 60L * 1000L
+                val cadence = item.optString("cadence", if (item.optBoolean("repeatDaily", false)) "daily" else "once")
+                if (cadence != "once") {
+                    val nextTrigger = WhaleConversationExperience.nextTriggerMs(
+                        System.currentTimeMillis(),
+                        cadence,
+                        item.optLong("intervalMinutes", 0L),
+                    )
                     item.put("triggerAtMs", nextTrigger)
+                    item.put("repeatDaily", cadence == "daily")
                     next.put(item)
                     scheduleAlarm(app, id, nextTrigger)
                 }
@@ -102,12 +121,26 @@ internal object WhaleScheduledTaskManager {
         }
         saveRaw(app, next)
         val target = matched ?: return
+        val baseTask = target.optString("task")
+        val monitorUrl = target.optString("monitorUrl")
+        val task = if (monitorUrl.isNotBlank()) {
+            WhaleConversationExperience.monitorTaskPrompt(
+                baseTask,
+                monitorUrl,
+                target.optString("monitorOp", "contains"),
+                target.optString("monitorValue"),
+            )
+        } else {
+            baseTask
+        }
+        val titlePrefix = if (monitorUrl.isNotBlank()) "监控：" else "定时任务："
         runCatching {
+            WhaleBackgroundRecovery.onWorkerArmed(app)
             WorkerRuntimeWake.submit(
                 context = app,
-                task = target.optString("task"),
+                task = task,
                 mode = "create",
-                title = "定时任务：" + target.optString("title"),
+                title = titlePrefix + target.optString("title"),
                 needs = "none",
                 sourceSession = null,
             )

@@ -602,6 +602,39 @@ internal class CompanionDashboard(private val context: Context) {
             "workerGroups" -> JSONObject().put("groups",WorkerDashboardStore(context).groups())
             "workerGroupAnalysisDraft" -> JSONObject().put("draft",WorkerDashboardStore(context).analysisDraft(text("group")))
             "workerDetail" -> WorkerDashboardStore(context).detail(text("id"),request.optInt("offset",0))
+            "resolveToolApproval" -> {
+                val id = text("id")
+                val accept = request.optBoolean("accept", true)
+                val pending = WhaleApprovalGate.take(context, id)
+                    ?: return JSONObject().put("ok", false).put("error", "找不到这条待确认操作")
+                if (!accept) {
+                    return JSONObject().put("ok", true).put("accepted", false).put("summary", pending.summary)
+                }
+                WhaleApprovalGate.markApproved(context, pending)
+                val outcome = WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
+                val reply = if (outcome.ok) {
+                    "已按你的确认完成：${outcome.label}"
+                } else {
+                    WhaleConversationExperience.friendlyFailure(outcome.label)
+                }
+                WhaleSuperagentRelay.enqueueRelay(
+                    context = context,
+                    key = "approval:$id",
+                    source = "tool_approval",
+                    title = pending.summary,
+                    reply = reply,
+                )
+                JSONObject().put("ok", outcome.ok).put("accepted", true).put("label", outcome.label).put("reply", reply)
+            }
+            "pendingApprovals" -> JSONObject().put("ok", true).put("items", WhaleApprovalGate.list(context, request.optString("sessionId").ifBlank { "whale-main" }))
+            "memoryUndo" -> {
+                val id = text("id")
+                val result = CompanionMemoryStore(context).execute(
+                    JSONObject().put("op", "delete").put("id", id).toString(),
+                    fromPetTurn = true,
+                )
+                JSONObject(result).put("ok", true)
+            }
             "workerList" -> {
                 val base = WorkerDashboardStore(context).list()
                 val items = base.optJSONArray("items") ?: JSONArray()

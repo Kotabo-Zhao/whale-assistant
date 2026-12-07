@@ -1,0 +1,241 @@
+package io.deepseekharness.mobile.companion
+
+import org.json.JSONObject
+
+/**
+ * 对话体验的纯规则：开工确认、里程碑、风险分级、慢工具转后台、胶囊按需、恢复判断。
+ * 不碰网络和界面，方便单测。引擎只负责在对应挂接点调用。
+ */
+internal object WhaleConversationExperience {
+    enum class RiskTier(val rank: Int) {
+        READ(0),
+        WRITE_LOCAL(1),
+        EXTERNAL_SEND(2),
+        DESTRUCTIVE(3),
+        PAYMENT(4),
+    }
+
+    const val SLOW_TOOL_HANDOFF_MS = 25_000L
+    const val RECOVERY_MAX_AGE_MS = 2L * 60L * 60L * 1000L
+
+    val SLOW_HANDOFF_TOOLS = setOf(
+        "whale_web_fetch",
+        "whale_mcp_call",
+        "whale_web_search",
+        "whale_web_render",
+        "whale_code_run",
+        "whale_image_search",
+        "whale_html_to_pdf",
+        "whale_knowledge_read",
+        "whale_remote_exec",
+        "whale_remote_mcp",
+    )
+
+    private val DELETE_TOOLS = setOf(
+        "whale_memory_delete",
+        "whale_memory_purge_noise",
+        "whale_knowledge_delete",
+        "whale_secretary_delete",
+        "whale_tool_delete",
+        "whale_workshop_delete",
+        "whale_code_delete",
+        "whale_skill_manage",
+    )
+
+    private val SEND_TOOLS = setOf(
+        "whale_share_text",
+        "whale_share_pack",
+    )
+
+    private val INSTALL_TOOLS = setOf(
+        "whale_py_install",
+        "whale_skill_install",
+        "whale_mcp_add",
+    )
+
+    fun communicationGuidelines(): String = """
+        【沟通准则】
+        1. 收到需要调用工具的请求时，先用一句话（≤20 字）说出你要做的第一步，再调用工具。
+        2. 长任务中只在出结果、遇阻塞、改变计划时用一句话汇报，不逐条复述工具调用。
+        3. 先给结论再给细节；日常回复 1–3 句；不同的事分成短段。
+        4. 区分「已验证」和「未验证」：没实际跑过、没读到的内容，明确说没验证。
+        5. 快捷回复胶囊只在确有明确下一步时输出，不是每条都带。
+        6. 预计超过约 30 秒或多步骤时，先说一句再调用 whale_worker_submit 转到后台；用户说「在后台」时系统也会直接派发。
+        7. 对外发消息、删除、安装和支付会由系统在执行前拦住并请主人确认，不要假装已经做完。
+    """.trimIndent()
+
+    fun composeAck(userMessage: String, plannedFirstStep: String = ""): String {
+        val step = plannedFirstStep.trim()
+        if (step.isNotEmpty()) {
+            val line = if (step.startsWith("我")) step else "我先$step"
+            return line.take(20)
+        }
+        val q = userMessage.trim()
+        if (q.length <= 6 && listOf("你好", "嗨", "在吗", "早安", "晚安", "hello", "hi").any { q.contains(it, ignoreCase = true) }) {
+            return ""
+        }
+        val template = when {
+            q.contains("电量") || q.contains("状态") -> "我先看下设备状态"
+            q.contains("记忆") || q.contains("记住") -> "我先查一下记忆"
+            q.contains("待办") || q.contains("日程") || q.contains("提醒") || q.contains("闹钟") -> "我先看下日程待办"
+            q.contains("后台") -> "我先放到后台做"
+            q.contains("搜索") || q.contains("查") -> "我先去查证一下"
+            q.contains("删除") || q.contains("支付") || q.contains("付款") || q.contains("发送") || q.contains("安装") -> "我先等你确认"
+            q.length <= 4 -> ""
+            else -> "我先处理这一步"
+        }
+        return template.take(20)
+    }
+
+    /** 带工具调用的那一轮文字要留下，不能被最后一轮终稿替换。 */
+    fun retainSpokenBeforeTools(toolRoundContent: String, finalRoundContent: String): List<String> {
+        val out = ArrayList<String>(2)
+        val interim = toolRoundContent.trim()
+        val finalText = finalRoundContent.trim()
+        if (interim.isNotEmpty()) out.add(interim)
+        if (finalText.isNotEmpty() && finalText != interim) out.add(finalText)
+        return out
+    }
+
+    data class Milestone(val text: String, val level: String)
+
+    fun classifyMilestone(tool: String, ok: Boolean, label: String): Milestone? {
+        val clean = label.trim().ifBlank { tool }.take(40)
+        if (!ok) return Milestone(clean, "blocker")
+        if (tool == "whale_todo_write" || tool == "whale_worker_submit" || tool == "whale_execution_router") {
+            return Milestone(clean, "plan")
+        }
+        if (tool in SLOW_HANDOFF_TOOLS || tool == "whale_device_status" || tool == "whale_schedule_create" || tool == "whale_memory_save") {
+            return Milestone(clean, "result")
+        }
+        return null
+    }
+
+    fun shouldHandoffSlowTool(tool: String, isWorkerSession: Boolean): Boolean =
+        !isWorkerSession && tool in SLOW_HANDOFF_TOOLS
+
+    fun riskTier(tool: String, argsJson: String): RiskTier {
+        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
+        val blob = "$inner $argsJson"
+        if (Regex("支付|付款|转账|payment|purchase|checkout", RegexOption.IGNORE_CASE).containsMatchIn(blob)) {
+            return RiskTier.PAYMENT
+        }
+        if (inner in INSTALL_TOOLS) return RiskTier.EXTERNAL_SEND
+        if (inner in DELETE_TOOLS || Regex(""""action"\s*:\s*"(delete|remove)"""", RegexOption.IGNORE_CASE).containsMatchIn(argsJson)) {
+            if (inner == "whale_skill_manage" && !Regex("delete|remove", RegexOption.IGNORE_CASE).containsMatchIn(argsJson)) {
+                return RiskTier.WRITE_LOCAL
+            }
+            return RiskTier.DESTRUCTIVE
+        }
+        if (inner in SEND_TOOLS || Regex("发送消息|发消息|send_message|sms", RegexOption.IGNORE_CASE).containsMatchIn(blob)) {
+            return RiskTier.EXTERNAL_SEND
+        }
+        if (inner.startsWith("whale_") && Regex("save|write|create|edit|set|add|patch", RegexOption.IGNORE_CASE).containsMatchIn(inner)) {
+            return RiskTier.WRITE_LOCAL
+        }
+        return RiskTier.READ
+    }
+
+    fun requiresApproval(tier: RiskTier): Boolean = tier.rank >= RiskTier.EXTERNAL_SEND.rank
+
+    fun approvalSummary(tool: String, argsJson: String): String {
+        val args = runCatching { JSONObject(argsJson) }.getOrNull()
+        val draft = listOf("text", "task", "title", "id", "name", "url")
+            .firstNotNullOfOrNull { key -> args?.optString(key)?.trim()?.takeIf { it.isNotEmpty() } }
+            .orEmpty()
+        val base = "请确认是否执行 $tool"
+        return if (draft.isEmpty()) base else "$base：$draft".take(120)
+    }
+
+    fun chipsOnDemand(parsed: List<String>, reply: String, cancelled: Boolean): List<String> {
+        if (cancelled) return emptyList()
+        val explicit = parsed.map { it.trim() }.filter { it.isNotEmpty() }.take(4)
+        if (explicit.isNotEmpty()) return explicit
+        val inferred = WhaleNativeAgentEngine.inferFallbackSuggestions(reply)
+        val generic = listOf("好的，按你建议做", "再详细说说", "先这样")
+        if (inferred == generic) return emptyList()
+        return inferred
+    }
+
+    fun friendlyFailure(raw: String): String {
+        val source = raw.trim()
+        if (source.isEmpty()) return "刚才没连上，再试一次就好。"
+        if (source.contains("API Key") || source.contains("模型与密钥")) {
+            return "还没配好模型密钥。去「我的 → 模型与密钥」填一下，我就能继续。"
+        }
+        if (source.contains("超时") || source.contains("timeout", ignoreCase = true) || source.contains("429") || source.contains("网络")) {
+            return "网络有点慢，我这边没收到完整回复。可以再发一次。"
+        }
+        if (source.contains("取消") || source.contains("cancelled", ignoreCase = true)) return "已停下来了。"
+        if (source.length <= 80 && !source.contains("Exception") && !source.contains("\n")) return source
+        return "这一步没做成。你可以再试一次，或者换种说法告诉我。"
+    }
+
+    fun cancelTargets(taskId: String?, runningIds: List<String>): List<String> {
+        val one = taskId?.trim().orEmpty()
+        return if (one.isNotEmpty()) listOf(one) else runningIds
+    }
+
+    fun shouldResumeWithoutUserMessage(ageMs: Long, live: Boolean, maxAgeMs: Long = RECOVERY_MAX_AGE_MS): Boolean =
+        !live && ageMs >= 0L && ageMs <= maxAgeMs
+
+    fun normalizeCadence(raw: String, repeatDaily: Boolean): String {
+        val value = raw.trim().lowercase()
+        return when (value) {
+            "daily", "weekly", "custom", "once" -> value
+            else -> if (repeatDaily) "daily" else "once"
+        }
+    }
+
+    fun nextTriggerMs(now: Long, cadence: String, intervalMinutes: Long): Long {
+        val delta = when (normalizeCadence(cadence, repeatDaily = false)) {
+            "daily" -> 24L * 60L * 60L * 1000L
+            "weekly" -> 7L * 24L * 60L * 60L * 1000L
+            "custom" -> intervalMinutes.coerceIn(1L, 10_080L) * 60_000L
+            else -> 0L
+        }
+        return if (delta <= 0L) now else now + delta
+    }
+
+    fun monitorTaskPrompt(task: String, url: String, op: String, value: String): String {
+        if (url.isBlank()) return task
+        return buildString {
+            append("监控任务：抓取 ").append(url.trim()).append(" 的正文。")
+            append("仅当条件满足（").append(op.ifBlank { "contains" }).append(' ').append(value.trim()).append("）时，用一两句话告诉主人，并在开头写「已触发」。")
+            append("条件不满足就只回复「未触发」，不要展开。\n")
+            append(task.trim())
+        }
+    }
+
+    fun monitorConditionMet(observed: String, op: String, threshold: String): Boolean {
+        val body = observed.trim()
+        val expect = threshold.trim()
+        if (body.isEmpty() || expect.isEmpty()) return false
+        val opKey = op.trim().lowercase()
+        val left = firstNumber(body)
+        val right = firstNumber(expect)
+        return when (opKey) {
+            "lt", "<" -> left != null && right != null && left < right
+            "gt", ">" -> left != null && right != null && left > right
+            "eq", "=" -> (left != null && right != null && left == right) || body.equals(expect, ignoreCase = true)
+            else -> body.contains(expect, ignoreCase = true)
+        }
+    }
+
+    fun memoryIdFromPayload(payload: String): String? {
+        val id = runCatching { JSONObject(payload).optString("id") }.getOrNull()?.trim().orEmpty()
+        return id.takeIf { it.matches(Regex("[a-f0-9-]{36}")) }
+    }
+
+    fun shouldSilenceMonitorRelay(title: String, reply: String): Boolean {
+        if (!title.startsWith("监控")) return false
+        val text = reply.trim()
+        return text.startsWith("未触发") && !text.contains("已触发")
+    }
+
+    private fun innerToolName(argsJson: String): String? =
+        Regex(""""tool"\s*:\s*"([^"]+)"""").find(argsJson)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
+
+    private fun firstNumber(text: String): Double? =
+        Regex("""-?\d+(?:\.\d+)?""").find(text)?.value?.toDoubleOrNull()
+}

@@ -1,0 +1,127 @@
+import { describe, expect, it } from 'vitest'
+import {
+  applyChatEvent,
+  chipsOnDemand,
+  finalizeTurn,
+  friendlyError,
+  localConfirmation,
+  messagePlainText,
+  migrateStoredMessage,
+  peelStreamedInterim,
+  REPORT_PAGE_CHARS,
+  shouldHandoffSlowTool,
+  shouldResumeWithoutUserMessage,
+  slowToolHandoffMs,
+} from './whaleMessageParts'
+
+describe('message parts migration', () => {
+  it('turns a legacy single-content message into a final part and keeps the text', () => {
+    const message = migrateStoredMessage({
+      id: 'a-1',
+      role: 'assistant',
+      text: '你好，我在。',
+    })
+    expect(message?.text).toBe('你好，我在。')
+    expect(message?.parts).toEqual([{ kind: 'final', text: '你好，我在。' }])
+    expect(message?.turnId).toBe('a-1')
+  })
+
+  it('keeps already stored parts', () => {
+    const message = migrateStoredMessage({
+      id: 'a-2',
+      role: 'assistant',
+      text: '终稿',
+      parts: [{ kind: 'ack', text: '我先查一下' }, { kind: 'final', text: '终稿' }],
+    })
+    expect(message?.parts?.map(part => part.kind)).toEqual(['ack', 'final'])
+  })
+})
+
+describe('ack retention', () => {
+  it('keeps the acknowledgement and interim text after the final reply arrives', () => {
+    let parts = applyChatEvent([], { type: 'ack', text: '我先看下设备状态' })
+    parts = applyChatEvent(parts, { type: 'interim', text: '电量读到了。' })
+    parts = applyChatEvent(parts, { type: 'progress', text: '读取手机综合状态', level: 'result' })
+    const finalParts = finalizeTurn(parts, '结论：电量还有 80%。', [])
+    expect(finalParts[0]).toEqual({ kind: 'ack', text: '我先看下设备状态' })
+    expect(finalParts.some(part => part.kind === 'text' && part.text === '电量读到了。')).toBe(true)
+    expect(finalParts.some(part => part.kind === 'final' && part.text.includes('80%'))).toBe(true)
+    expect(messagePlainText(finalParts)).toContain('我先看下设备状态')
+    expect(messagePlainText(finalParts)).toContain('80%')
+  })
+
+  it('does not duplicate a second ack in the same turn', () => {
+    const once = applyChatEvent([], { type: 'ack', text: '我先去查证一下' })
+    const twice = applyChatEvent(once, { type: 'ack', text: '另一句' })
+    expect(twice.filter(part => part.kind === 'ack')).toHaveLength(1)
+  })
+
+  it('peels interim text out of the streaming buffer so it is not shown twice', () => {
+    expect(peelStreamedInterim('我先看一下。\n结论还在写', '我先看一下。')).toBe('结论还在写')
+  })
+})
+
+describe('progress events', () => {
+  it('records result, blocker and plan without repeating the same line', () => {
+    let parts = applyChatEvent([], { type: 'progress', text: '查到三篇', level: 'result' })
+    parts = applyChatEvent(parts, { type: 'progress', text: '查到三篇', level: 'result' })
+    parts = applyChatEvent(parts, { type: 'progress', text: '网页打不开', level: 'blocker' })
+    parts = applyChatEvent(parts, { type: 'progress', text: '改成先搜本地', level: 'plan' })
+    const progress = parts.filter(part => part.kind === 'progress')
+    expect(progress).toHaveLength(3)
+    expect(progress.map(part => part.kind === 'progress' ? part.level : '')).toEqual(['result', 'blocker', 'plan'])
+  })
+})
+
+describe('chips on demand', () => {
+  it('uses explicit chips and does not invent a tail for a plain answer', () => {
+    expect(chipsOnDemand(['继续查', '先停'], '已经查完了。')).toEqual(['继续查', '先停'])
+    expect(chipsOnDemand(undefined, '已经帮你把桌宠尺寸调到 160dp 了。')).toEqual([])
+    expect(chipsOnDemand([], '接下来随便看看就好。')).toEqual([])
+  })
+
+  it('offers chips only for an explicit choice', () => {
+    expect(chipsOnDemand([], '你还没说今晚吃还是改明天？')).toEqual(['今晚吃', '改明天', '先不急'])
+  })
+})
+
+describe('friendly errors and local confirmation', () => {
+  it('hides raw exception text and keeps a retry affordance', () => {
+    const error = friendlyError('java.lang.IllegalStateException: boom at Engine.kt:12')
+    expect(error.text).not.toContain('Exception')
+    expect(error.retry).toBe(true)
+    expect(friendlyError('请先在「我的 → 模型与密钥」中配置 API Key').openModels).toBe(true)
+    expect(friendlyError('timeout of 5000ms').text).toContain('网络')
+  })
+
+  it('answers a short thanks locally', () => {
+    expect(localConfirmation('谢谢')).toEqual({ emoji: '💛', reply: '收到' })
+    expect(localConfirmation('帮我查电量')).toBeNull()
+  })
+})
+
+describe('background handoff thresholds', () => {
+  it('hands off slow foreground tools at 25 seconds, not 5', () => {
+    expect(slowToolHandoffMs()).toBe(25_000)
+    expect(shouldHandoffSlowTool('whale_web_fetch', false)).toBe(true)
+    expect(shouldHandoffSlowTool('whale_code_run', false)).toBe(true)
+    expect(shouldHandoffSlowTool('whale_web_fetch', true)).toBe(false)
+    expect(shouldHandoffSlowTool('whale_device_status', false)).toBe(false)
+  })
+
+  it('resumes a persisted task without waiting for the next user message, inside the age window', () => {
+    expect(shouldResumeWithoutUserMessage(1_000, false)).toBe(true)
+    expect(shouldResumeWithoutUserMessage(1_000, true)).toBe(false)
+    expect(shouldResumeWithoutUserMessage(9_000_000, false)).toBe(false)
+  })
+})
+
+describe('long replies become a page', () => {
+  it('keeps a short summary in the chat and a page card', () => {
+    const body = '结论先说。\n\n' + '细节'.repeat(REPORT_PAGE_CHARS)
+    const parts = finalizeTurn([], body, [])
+    const page = parts.find(part => part.kind === 'page')
+    expect(page && page.kind === 'page' ? page.summary.length : 0).toBeLessThan(body.length)
+    expect(messagePlainText(parts).length).toBeLessThan(body.length)
+  })
+})
