@@ -185,7 +185,7 @@ internal object VirtualScreenPreferences {
 
     /** 解析桥的启动请求；目标串的形态判定见 [virtualScreenTargetKind]。 */
     fun parseStart(data: JSONObject): VirtualScreenStartRequest {
-        val target = data.optString("packageName").trim()
+        val target = data.optString("packageName").trim().ifEmpty { data.optString("target").trim() }
         if (target.isEmpty()) throw RuntimeFailure(INVALID_CODE, "缺少目标应用包名")
         val update = parseUpdate(data)
         return VirtualScreenStartRequest(

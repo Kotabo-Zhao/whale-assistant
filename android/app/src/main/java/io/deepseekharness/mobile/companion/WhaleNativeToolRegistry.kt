@@ -2761,7 +2761,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                     }
                                     VirtualScreenTargetKind.INVALID -> throw IllegalArgumentException("目标应用包名或组件无效：$target")
                                 }
-                                val startReq = VirtualScreenPreferences.parseStart(JSONObject().put("target", target))
+                                val startReq = VirtualScreenPreferences.parseStart(JSONObject().put("packageName", target))
                                 VirtualScreenPreferences.apply(app, VirtualScreenPreferences.updateFromStart(startReq))
                                 val settings = VirtualScreenPreferences.read(app)
                                 val metrics = android.util.DisplayMetrics()

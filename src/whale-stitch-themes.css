@@ -1530,3 +1530,180 @@ body {
     display: none !important;
   }
 }
+
+
+/* ============================================================================
+ * 12. ANTHROPOMORPHIC STATUS ANIMATION, SEAMLESS BOTTOM BACKDROP & REPORT MODAL
+ * ============================================================================ */
+
+/* A. Anthropomorphic Character Motion Keyframes (Blink, Bob, Gaze Scan, Ears) */
+@keyframes gvBob {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.6px); }
+}
+
+@keyframes gvBlinkEye {
+  0%, 42%, 48%, 92%, 100% { transform: scaleY(1); }
+  45%, 95% { transform: scaleY(0.12); }
+}
+
+@keyframes gvEyeScan {
+  0%, 100% { transform: translateX(0px); }
+  25% { transform: translateX(-1.3px); }
+  75% { transform: translateX(1.3px); }
+}
+
+@keyframes gvEarL {
+  0%, 100% { transform: rotate(0deg); }
+  35% { transform: rotate(-7deg); }
+  70% { transform: rotate(3deg); }
+}
+
+@keyframes gvEarR {
+  0%, 100% { transform: rotate(0deg); }
+  40% { transform: rotate(7deg); }
+  75% { transform: rotate(-3deg); }
+}
+
+.grok-vec-svg .gv-bob {
+  transform-origin: 12px 14px;
+  animation: gvBob 1.9s ease-in-out infinite;
+}
+
+.grok-vec-svg .gv-blink-eye {
+  transform-origin: 12px 13.5px;
+  animation: gvBlinkEye 3.4s ease-in-out infinite;
+}
+
+.grok-vec-svg .gv-eye-scan {
+  transform-origin: 12px 13.5px;
+  animation: gvEyeScan 2.2s ease-in-out infinite;
+}
+
+.grok-vec-svg .gv-ear-l {
+  transform-origin: 9.8px 10.2px;
+  animation: gvEarL 2.1s ease-in-out infinite;
+}
+
+.grok-vec-svg .gv-ear-r {
+  transform-origin: 14.2px 10.2px;
+  animation: gvEarR 2.1s ease-in-out 0.18s infinite;
+}
+
+/* B. Seamless Unified Backdrop Behind Bottom Composer & Bottom Navigation */
+:root[data-style='cute'] .whale-chat-screen,
+:root[data-style='usagi'] .whale-chat-screen,
+:root[data-style='cute'] .whale-chat-composer-wrap,
+:root[data-style='usagi'] .whale-chat-composer-wrap {
+  background: transparent !important;
+  border-top: 0 !important;
+  box-shadow: none !important;
+}
+
+:root[data-style='cute'] .app-frame,
+:root[data-style='cute'] .app-main,
+:root[data-style='usagi'] .app-frame,
+:root[data-style='usagi'] .app-main {
+  background: transparent !important;
+}
+
+/* Match bottom navigation glass materiality identically with top header */
+:root[data-style='cute'] .bottom-navigation {
+  background: var(--lg-surface) !important;
+  backdrop-filter: blur(28px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
+  border: 1.25px solid var(--line-strong) !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+}
+
+/* C. High-Contrast Report / Full Reply Modal (完整回复) Across Light & Dark Modes */
+.whale-page-modal {
+  background: rgba(5, 10, 24, 0.56) !important;
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  z-index: 60 !important;
+}
+
+.whale-page-modal-card {
+  background: var(--surface-raised, var(--surface)) !important;
+  color: var(--ink) !important;
+  border-top: 1px solid var(--line-strong) !important;
+  border-radius: 22px 22px 0 0 !important;
+  padding: 18px 18px calc(26px + env(safe-area-inset-bottom, 0px)) !important;
+  box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.28) !important;
+}
+
+:root[data-style='cute'][data-theme='dark'] .whale-page-modal-card {
+  background: #101d36 !important;
+  color: #eef5ff !important;
+}
+
+:root[data-style='simple'][data-theme='dark'] .whale-page-modal-card {
+  background: #18191c !important;
+  color: #f2f2ee !important;
+  border-radius: 12px 12px 0 0 !important;
+}
+
+:root[data-style='usagi'][data-theme='dark'] .whale-page-modal-card {
+  background: #261e17 !important;
+  color: #fff4df !important;
+}
+
+:root[data-style='pixel'] .whale-page-modal-card {
+  border-radius: 0 !important;
+  border-top: 3px solid #f2c94c !important;
+}
+
+:root[data-style='pixel'][data-theme='dark'] .whale-page-modal-card {
+  background: #151128 !important;
+  color: #f3efe6 !important;
+}
+
+.whale-page-modal-card header {
+  padding-bottom: 12px;
+  margin-bottom: 12px !important;
+  border-bottom: 1px solid var(--line-faint, var(--line));
+}
+
+.whale-page-modal-card header strong {
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--ink) !important;
+}
+
+.whale-page-modal-card header button {
+  width: 34px;
+  height: 34px;
+  border-radius: 999px;
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.whale-page-modal-body {
+  font-size: 0.94rem;
+  line-height: 1.68;
+  color: var(--ink) !important;
+  word-break: break-word;
+}
+
+.whale-page-modal-body code {
+  background: var(--surface-muted);
+  color: var(--ink);
+  padding: 1px 5px;
+  border-radius: 5px;
+}
+
+/* Reduced Motion Guard for New Character Keyframes */
+@media (prefers-reduced-motion: reduce) {
+  .grok-vec-svg .gv-bob,
+  .grok-vec-svg .gv-blink-eye,
+  .grok-vec-svg .gv-eye-scan,
+  .grok-vec-svg .gv-ear-l,
+  .grok-vec-svg .gv-ear-r {
+    animation: none !important;
+  }
+}
