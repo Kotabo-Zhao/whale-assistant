@@ -26,6 +26,23 @@ class SmokeOnboardingTest {
     }
 
     @Test
+    fun accountRequestClicksTheBottomTabAndIgnoresAnyOtherPageName() {
+        assertEquals("account", SmokeOnboarding.normalizePage("account"))
+        assertEquals("chat", SmokeOnboarding.normalizePage("settings"))
+        assertEquals("chat", SmokeOnboarding.normalizePage(null))
+        assertEquals("chat", SmokeOnboarding.normalizePage("');alert(1)//"))
+        val account = SmokeOnboarding.probeScript("account")
+        assertTrue(account.contains("button.bottom-navigation-item"))
+        assertTrue(account.contains(".click()"))
+        assertTrue(account.contains("dsh-native-tab"))
+        assertTrue(account.contains("detail:'settings'"))
+        val chat = SmokeOnboarding.probeScript()
+        assertFalse(chat.contains("dsh-native-tab"))
+        assertFalse(chat.contains("detail:'settings'"))
+        assertTrue(chat.contains("button.bottom-navigation-item"))
+    }
+
+    @Test
     fun probeResultBecomesAnAccessibilityMarker() {
         assertEquals("chat", SmokeOnboarding.parseProbe("\"chat\""))
         assertEquals("account", SmokeOnboarding.parseProbe("\"account\""))
