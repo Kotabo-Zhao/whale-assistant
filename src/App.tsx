@@ -24,6 +24,7 @@ import type { FilesRoot } from './screens/FilesScreen'
 import { PermissionGuideDialog, ResetDialog, UpdateDialog } from './screens/Dialogs'
 import { QuietDayCard, type QuietOverview } from './components/QuietDayCard'
 import { keepAliveGuideResolved, overlayFailureGuide, overlayGuideResolved, type PermissionGuide } from './ui/permissionGuide'
+import { dismissFgsHint, keepAliveDenied, markFgsHintShown, overlayDenied, readFgsHintRecord, shouldShowFgsHint, type FgsHintFeature } from './ui/fgsHint'
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
 
@@ -1634,6 +1635,10 @@ interface SettingsScreenProps {
   /** 忘记密码时的退路：走系统生物识别/锁屏密码重置，只清密码、保留白名单。 */
   onResetAccessibilityPassword: () => void
   onRequestNotificationPermission: () => void
+  /** 系统真的拒绝了前台服务时的轻提示（非模态）；null 表示没有要说的。 */
+  fgsHint: FgsHintFeature | null
+  onOpenFgsGuide: (feature: FgsHintFeature) => void
+  onDismissFgsHint: () => void
   onReloadSettings: () => void
   /** 模型与密钥页的「保存密钥」：与离开页面自动保存走同一条写盘路径。 */
   onSaveCredentials: () => Promise<boolean>
@@ -1642,7 +1647,29 @@ interface SettingsScreenProps {
   onShareDiagnostic: () => void
 }
 
-function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loadDiagnosticLog, loadHarnessLog, lastStop, overlayBall, overlayBallReadFailed, onDraftChange, page, runSelfCheck, runtime, settingsReadStatus, shizuku, onAuthorize, onBack, onClearAccessibilityPassword, onClearDiagnostic, onConnect, onDiagnosticSettings, onLaunch, onLaunchConfirmed, onOpenAccessibilitySettings, onOpenExternalHarness, externalBrowsers, onSelectExternalBrowser, onOpenOverlaySettings, onOpenShizuku, onOpenDeviceShell, onOpenSubpage, onReloadSettings, onRequestNotificationPermission, onResetAccessibilityPassword, onSaveAccessibilityPackages, onSaveAccessibilityPassword, onSaveCredentials, settledCredentials, onSetAccessibilityRuntime, onSetAutomationRuleEnabled, onShareDiagnostic }: SettingsScreenProps) {
+/**
+ * 系统拒绝前台服务时的轻提示：一条可关的行内说明，指引藏在一次点按之后。
+ * 不弹窗、不抢焦点；「不再提醒」之后永远不再出现。
+ */
+function FgsHintBanner({ feature, onOpenGuide, onDismiss }: {
+  feature: FgsHintFeature
+  onOpenGuide: (feature: FgsHintFeature) => void
+  onDismiss: () => void
+}) {
+  return (
+    <div className="inline-alert warning" role="status" data-testid="fgs-hint">
+      <AlertTriangle size={19} />
+      <div>
+        <strong>{t("系统暂时没让后台服务启动")}</strong>
+        <span>{t("任务不会丢，下次打开时会接着做。想让它在后台更稳，可以看看系统里的自启动和省电设置。")}</span>
+      </div>
+      <button className="button button-secondary" type="button" onClick={() => onOpenGuide(feature)}>{t("查看设置指引")}</button>
+      <button className="button button-secondary" type="button" onClick={onDismiss}>{t("不再提醒")}</button>
+    </div>
+  )
+}
+
+function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loadDiagnosticLog, loadHarnessLog, lastStop, overlayBall, overlayBallReadFailed, onDraftChange, page, runSelfCheck, runtime, settingsReadStatus, shizuku, onAuthorize, onBack, onClearAccessibilityPassword, onClearDiagnostic, onConnect, onDiagnosticSettings, onLaunch, onLaunchConfirmed, onOpenAccessibilitySettings, onOpenExternalHarness, externalBrowsers, onSelectExternalBrowser, onOpenOverlaySettings, onOpenShizuku, onOpenDeviceShell, onOpenSubpage, onReloadSettings, onRequestNotificationPermission, fgsHint, onOpenFgsGuide, onDismissFgsHint, onResetAccessibilityPassword, onSaveAccessibilityPackages, onSaveAccessibilityPassword, onSaveCredentials, settledCredentials, onSetAccessibilityRuntime, onSetAutomationRuleEnabled, onShareDiagnostic }: SettingsScreenProps) {
   const [accessibilityDraft, setAccessibilityDraft] = useState(accessibility.allowedPackages.join('\n'))
   const [whitelistEnabledDraft, setWhitelistEnabledDraft] = useState(accessibility.whitelistEnabled ?? true)
   const [testingProvider, setTestingProvider] = useState<string | null>(null)
@@ -2670,6 +2697,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
             <button className="button button-secondary" type="button" onClick={onOpenOverlaySettings} disabled={busy !== null}>
               <ExternalLink size={18} />{t("前往系统设置开启")}</button>
           )}
+          {fgsHint === 'overlayBall' && <FgsHintBanner feature="overlayBall" onOpenGuide={onOpenFgsGuide} onDismiss={onDismissFgsHint} />}
           <CompanionSettingsButton disabled={busy !== null} />
         </section>}
         {page === 'runtime' && (
@@ -2713,6 +2741,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
             />
           </label>
 
+          {fgsHint === 'keepAlive' && <FgsHintBanner feature="keepAlive" onOpenGuide={onOpenFgsGuide} onDismiss={onDismissFgsHint} />}
           <div className="settings-status-list">
             <div className="settings-status-row">
               <span>{t("前台服务")}</span>
@@ -3603,6 +3632,35 @@ export function App() {
    * 不放具体错误字符串，只放 [PermissionGuide] 的受控判别值。
    */
   const [permissionGuide, setPermissionGuide] = useState<PermissionGuide | null>(null)
+  /** 系统拒绝前台服务时的非模态轻提示（设置页里的一条可关说明）；不是弹窗。 */
+  const [fgsHint, setFgsHint] = useState<FgsHintFeature | null>(null)
+  const fgsHintRef = useRef<FgsHintFeature | null>(null)
+  const raiseFgsHint = useCallback((feature: FgsHintFeature) => {
+    if (fgsHintRef.current !== null) return
+    const now = Date.now()
+    if (!shouldShowFgsHint(readFgsHintRecord(), now)) return
+    markFgsHintShown(now)
+    fgsHintRef.current = feature
+    setFgsHint(feature)
+  }, [])
+  const dismissFgsHintForever = useCallback(() => {
+    dismissFgsHint()
+    fgsHintRef.current = null
+    setFgsHint(null)
+  }, [])
+  useEffect(() => {
+    // 服务起来了（或用户关掉了对应开关）就收起提示。
+    if (fgsHint === 'keepAlive' && (keepAlive.foregroundServiceActive || keepAlive.keepRuntimeInBackground !== true)) {
+      fgsHintRef.current = null
+      setFgsHint(null)
+    }
+  }, [fgsHint, keepAlive.foregroundServiceActive, keepAlive.keepRuntimeInBackground])
+  useEffect(() => {
+    if (fgsHint === 'overlayBall' && overlayBall !== null && (overlayBall.serviceActive || overlayBall.enabled !== true)) {
+      fgsHintRef.current = null
+      setFgsHint(null)
+    }
+  }, [fgsHint, overlayBall])
   /**
    * 待用户确认的运行时安装；`null` 表示没有待确认的安装。
    *
@@ -5061,18 +5119,9 @@ export function App() {
           latest => {
             if (!isCurrent()) return
             setKeepAlive(latest)
-            if (latest.keepRuntimeInBackground === true && !latest.foregroundServiceActive) {
-              // 原生侧只在真正失败时下发受控令牌（foreground_declined / start_disallowed），
-              // 它们都属于厂商后台策略拦截：令牌在，就必须走后台拦截指引，不能因为
-              // 「还没申请过通知权限」（prompt）把用户误导去通知设置页 —— 缺通知权限
-              // 已不再阻止前台服务启动，此时「prompt + 服务没起来」几乎必然是系统拒绝。
-              const rejected = latest.foregroundStartError !== undefined && latest.foregroundStartError !== null
-              setPermissionGuide(
-                !rejected && latest.notificationPermission === 'prompt'
-                  ? { kind: 'notification-permission' }
-                  : { kind: 'background-blocked', feature: 'keepAlive' },
-              )
-            }
+            // 服务没运行不等于被拒：Harness 没在跑时本来就不会拉起它。只有原生侧留下
+            // 「系统拒绝」令牌才说话，而且只是设置页里一条可关的轻提示，不弹窗。
+            if (keepAliveDenied(latest)) raiseFgsHint('keepAlive')
           },
         )
       }
@@ -5084,18 +5133,21 @@ export function App() {
           latest => {
             if (!isCurrent()) return
             if (latest.enabled === true && !latest.serviceActive) {
-              setPermissionGuide(
-                latest.canDrawOverlays
-                  ? overlayFailureGuide(latest.startError)
-                  : { kind: 'overlay-permission' },
-              )
+              if (!latest.canDrawOverlays) {
+                // 用户刚打开开关、缺悬浮窗权限：这是他自己要做的事，保留带跳转的指引。
+                setPermissionGuide({ kind: 'overlay-permission' })
+              } else if (overlayDenied(latest)) {
+                raiseFgsHint('overlayBall')
+              } else if (latest.startError === 'inflate_failed' || latest.startError === 'attach_failed') {
+                setPermissionGuide(overlayFailureGuide(latest.startError))
+              }
             }
           },
         )
       }
     })
     return savedSuccessfully
-  }, [applyRefreshedSettings, notify, readOverlayBall, resyncSettingsDraft, run])
+  }, [applyRefreshedSettings, notify, raiseFgsHint, readOverlayBall, resyncSettingsDraft, run])
 
   /**
    * 把当前草稿写盘（手动保存与「离开这一页」共用）。
@@ -5546,7 +5598,7 @@ export function App() {
         /** 三级页的返回键回它的二级页；二级页照旧回设置首页。 */
         const parentPage = SETTINGS_PAGE_META[page].parent
         const backTarget: AppView = parentPage === undefined ? 'settings' : SETTINGS_PAGE_META[parentPage].view
-        return <SettingsScreen key={`${page}-${settingsReadStatus}`} accessibility={accessibility} busy={busy} diagnostic={diagnostic} draft={settingsDraft} keepAlive={keepAlive} lastStop={lastStop} loadDiagnosticLog={loadDiagnosticLog} loadHarnessLog={loadHarnessLog} overlayBall={overlayBall} overlayBallReadFailed={overlayBallReadFailed} onDraftChange={updateSettingsDraft} page={page} runSelfCheck={runSelfCheck} runtime={runtime} settingsReadStatus={settingsReadStatus} shizuku={shizuku} onAuthorize={requestShizukuPermission} onBack={() => backToView(backTarget)} onClearDiagnostic={clearDiagnostic} onConnect={connectShizuku} onDiagnosticSettings={saveDiagnosticSettings} onLaunch={() => launchHarness()} onLaunchConfirmed={() => launchHarnessConfirmed()} onOpenAccessibilitySettings={openAccessibilitySettings} onOpenExternalHarness={openExternalHarness} externalBrowsers={externalBrowsers} onSelectExternalBrowser={selectExternalBrowser} onOpenOverlaySettings={openOverlaySettings} onOpenShizuku={openShizuku} onOpenEnvironment={() => setActiveView('environment')} onOpenDeviceShell={() => setActiveView('settings-device-shell')} onOpenSubpage={target => setActiveView(SETTINGS_PAGE_META[target].view)} onReloadSettings={() => openSettings(page)} onRequestNotificationPermission={requestNotificationPermission} onSaveCredentials={() => saveSettingsDraft()} settledCredentials={settledCredentials.current} onSaveAccessibilityPackages={saveAccessibilityPackages} onSaveAccessibilityPassword={saveAccessibilityPassword} onSetAccessibilityRuntime={setAccessibilityRuntime} onSetAutomationRuleEnabled={setAccessibilityRuleEnabled} onClearAccessibilityPassword={clearAccessibilityPassword} onResetAccessibilityPassword={resetAccessibilityPassword} onShareDiagnostic={shareDiagnostic} />
+        return <SettingsScreen key={`${page}-${settingsReadStatus}`} accessibility={accessibility} busy={busy} diagnostic={diagnostic} draft={settingsDraft} keepAlive={keepAlive} lastStop={lastStop} loadDiagnosticLog={loadDiagnosticLog} loadHarnessLog={loadHarnessLog} overlayBall={overlayBall} overlayBallReadFailed={overlayBallReadFailed} onDraftChange={updateSettingsDraft} page={page} runSelfCheck={runSelfCheck} runtime={runtime} settingsReadStatus={settingsReadStatus} shizuku={shizuku} onAuthorize={requestShizukuPermission} onBack={() => backToView(backTarget)} onClearDiagnostic={clearDiagnostic} onConnect={connectShizuku} onDiagnosticSettings={saveDiagnosticSettings} onLaunch={() => launchHarness()} onLaunchConfirmed={() => launchHarnessConfirmed()} onOpenAccessibilitySettings={openAccessibilitySettings} onOpenExternalHarness={openExternalHarness} externalBrowsers={externalBrowsers} onSelectExternalBrowser={selectExternalBrowser} onOpenOverlaySettings={openOverlaySettings} onOpenShizuku={openShizuku} onOpenEnvironment={() => setActiveView('environment')} onOpenDeviceShell={() => setActiveView('settings-device-shell')} onOpenSubpage={target => setActiveView(SETTINGS_PAGE_META[target].view)} onReloadSettings={() => openSettings(page)} onRequestNotificationPermission={requestNotificationPermission} fgsHint={fgsHint} onOpenFgsGuide={feature => setPermissionGuide({ kind: 'background-blocked', feature })} onDismissFgsHint={dismissFgsHintForever} onSaveCredentials={() => saveSettingsDraft()} settledCredentials={settledCredentials.current} onSaveAccessibilityPackages={saveAccessibilityPackages} onSaveAccessibilityPassword={saveAccessibilityPassword} onSetAccessibilityRuntime={setAccessibilityRuntime} onSetAutomationRuleEnabled={setAccessibilityRuleEnabled} onClearAccessibilityPassword={clearAccessibilityPassword} onResetAccessibilityPassword={resetAccessibilityPassword} onShareDiagnostic={shareDiagnostic} />
       }
     }
   })()
