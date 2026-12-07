@@ -345,7 +345,7 @@ class VirtualScreenService : Service() {
     fun screenshotEnvelope(id: String): JSONObject {
         requireAccess()
         requireSession(id)
-        if (!actionSlot.tryAcquire()) throw RuntimeFailure("VIRTUAL_SCREEN_BUSY", "上一步副屏操作尚未完成")
+        if (!actionSlot.tryAcquire(2, java.util.concurrent.TimeUnit.SECONDS)) throw RuntimeFailure("VIRTUAL_SCREEN_BUSY", "上一步副屏操作尚未完成")
         return try {
             val meta = checkNotNull(shizuku).virtualScreenScreenshot(id)
             requireAccess()

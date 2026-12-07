@@ -12,6 +12,7 @@ import io.deepseekharness.mobile.accessibility.InstalledApplications
 import io.deepseekharness.mobile.features.WhaleFeatureActivity
 import io.deepseekharness.mobile.features.WhaleFeatureStore
 import io.deepseekharness.mobile.overlay.OverlayBallPreferences
+import io.deepseekharness.mobile.shizuku.DeviceShellAccess
 import io.deepseekharness.mobile.virtualscreen.VirtualScreenCommands
 import io.deepseekharness.mobile.virtualscreen.VirtualScreenPolicy
 import io.deepseekharness.mobile.virtualscreen.VirtualScreenPreferences
@@ -613,8 +614,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 listOf("action"),
             ))
             array.put(schema("whale_automation_heal", "一键诊断并自动修复无障碍服务（含僵尸断连自动通过 Shizuku 重连）、空拦截白名单与副屏就绪状态。", mapOf("relaxWhitelist" to "可选：true（默认）当白名单为空时自动关闭拦截限制"), emptyList()))
-            array.put(schema("whale_virtual_screen_control", "启动、停止或查询「目标应用副屏」状态（在后台独立虚拟屏幕上运行目标应用，不打扰主屏幕；需已开启 Shizuku）。", mapOf("action" to "state / start / stop", "target" to "action=start 时的目标应用包名（可用 whale_phone_apps 查）或组件名"), listOf("action")))
-            array.put(schema("whale_virtual_screen_action", "在已启动的「目标应用副屏」独立虚拟屏幕上执行点击、输入、滑动、读控件树或返回操作。", mapOf("sessionId" to "可选：副屏会话 ID（不填自动取当前活跃副屏）", "action" to "操作类型：tap / swipe / text / tree / key / back / home / follow", "x" to "可选 X 坐标", "y" to "可选 Y 坐标", "text" to "可选输入文本"), listOf("action")))
+            array.put(schema("whale_virtual_screen_control", "启动、热切换、停止或查询「目标应用副屏」状态（在后台独立虚拟屏幕上运行目标应用，不打扰主屏幕；需已开启 AI Shell 与 Shizuku）。", mapOf("action" to "state / start / switch / stop（副屏已运行时传 start+新target 也会自动热切换）", "target" to "应用中文名、包名或组件名（如 小红书 / com.xingin.xhs）"), listOf("action")))
+            array.put(schema("whale_virtual_screen_action", "在已启动的「目标应用副屏」上执行点击、滑动、翻页、输入、按键、切应用或读控件树（内置参数归一化与瞬态重试）。", mapOf("sessionId" to "可选：副屏会话 ID（不填自动取当前活跃副屏）", "action" to "tap / swipe / scroll_down / scroll_up / long_press / text / tree / back / keyevent / target", "x" to "可选起点/点击整数 X 坐标", "y" to "可选起点/点击整数 Y 坐标", "endX" to "可选滑动终点整数 X 坐标", "endY" to "可选滑动终点整数 Y 坐标", "durationMs" to "可选滑动/长按毫秒数（默认360/800）", "text" to "tap 时可传按钮可见文本实现按字直点；text 时传输入内容", "submit" to "可选 boolean：text 输入后是否自动提交", "key" to "keyevent 按键名：ENTER / DEL / BACK / TAB / SPACE / ESC", "target" to "action=target 时的目标应用名或包名", "includeTree" to "可选 boolean：操作后是否自动附带最新控件树"), listOf("action")))
             array.put(schema("whale_virtual_screen_vision", "多模态看图识别「目标应用副屏」当前画面内容与按钮坐标。", mapOf("sessionId" to "可选：副屏会话 ID（不填自动取当前活跃副屏）", "question" to "可选：想看懂的副屏画面或按钮描述"), emptyList()))
             array.put(schema(
                 "whale_phone_batch",
@@ -2698,15 +2699,55 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                 ToolOutcome(name, if (released) "已停止目标应用副屏" else "停止副屏超时", released, JSONObject().put("active", !released).toString(), mutating = true)
                             }
                         }
-                        "start" -> {
+                        "start", "switch" -> {
                             if (android.os.Build.VERSION.SDK_INT < 29) {
                                 throw IllegalStateException("目标应用副屏需要 Android 10（API 29）及以上系统")
                             }
-                            if (VirtualScreenService.current != null) {
-                                val cur = VirtualScreenService.current?.state() ?: JSONObject().put("active", true)
-                                ToolOutcome(name, "目标应用副屏已在运行", true, cur.toString(), mutating = true)
+                            if (!DeviceShellAccess.enabled(app)) {
+                                return ToolOutcome(
+                                    name,
+                                    "AI Shell 未开启，无法启动副屏",
+                                    false,
+                                    WhaleVirtualScreenHelper.formatErrorOutcome("DEVICE_SHELL_DISABLED"),
+                                )
+                            }
+                            val rawTarget = args.str("target").trim()
+                            val existingService = VirtualScreenService.current
+                            if (existingService != null) {
+                                val cur = existingService.state()
+                                val curSession = cur.optString("sessionId").trim()
+                                val curPkg = cur.optString("packageName").trim()
+                                if (rawTarget.isEmpty()) {
+                                    ToolOutcome(name, "目标应用副屏已在运行", true, cur.toString(), mutating = true)
+                                } else {
+                                    val resolvedPkg = WhaleAutoHealBridge.resolveAppPackage(app, rawTarget)
+                                    val targetPkgOnly = resolvedPkg.substringBefore('/')
+                                    if (curPkg.equals(targetPkgOnly, ignoreCase = true) && curSession.isNotEmpty() && cur.optInt("displayId", 0) > 0) {
+                                        ToolOutcome(name, "目标应用副屏已在运行：$targetPkgOnly", true, cur.toString(), mutating = true)
+                                    } else if (curSession.isNotEmpty()) {
+                                        val switchReq = JSONObject()
+                                            .put("sessionId", curSession)
+                                            .put("action", "target")
+                                            .put("target", resolvedPkg)
+                                            .put("prewarm", true)
+                                            .put("rollback", true)
+                                        val swRes = WhaleVirtualScreenHelper.executeWithBusyRetry("virtualScreenAction", switchReq.toString())
+                                        if (swRes.ok) {
+                                            ToolOutcome(name, "已切换副屏目标应用：$targetPkgOnly", true, swRes.text, mutating = true)
+                                        } else {
+                                            ToolOutcome(
+                                                name,
+                                                "切换副屏目标应用失败",
+                                                false,
+                                                WhaleVirtualScreenHelper.formatErrorOutcome(swRes.errorCode, swRes.text),
+                                                mutating = true,
+                                            )
+                                        }
+                                    } else {
+                                        ToolOutcome(name, "副屏正在初始化中", false, WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_BUSY"), mutating = true)
+                                    }
+                                }
                             } else {
-                                val rawTarget = args.str("target").trim()
                                 require(rawTarget.isNotEmpty()) { "启动副屏需要传入 target（应用名、包名或组件名）" }
                                 val target = WhaleAutoHealBridge.resolveAppPackage(app, rawTarget)
                                 val component = when (VirtualScreenPreferences.targetKind(target)) {
@@ -2742,13 +2783,38 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                         .putVirtualScreenStart(spec, adaptive, orientation),
                                 )
                                 var latestState = VirtualScreenService.current?.state()
-                                for (step in 0 until 12) {
-                                    if (latestState?.optString("sessionId")?.isNotBlank() == true) break
+                                var ready = false
+                                var startupErr = ""
+                                for (step in 0 until 24) {
+                                    val sid = latestState?.optString("sessionId")?.trim().orEmpty()
+                                    val did = latestState?.optInt("displayId", 0) ?: 0
+                                    val err = latestState?.optString("error")?.trim().orEmpty()
+                                        .ifBlank { VirtualScreenService.lastError.orEmpty().trim() }
+                                    if (sid.isNotEmpty() && did > 0) {
+                                        ready = true
+                                        break
+                                    }
+                                    if (step >= 3 && VirtualScreenService.current == null && err.isNotEmpty()) {
+                                        startupErr = err
+                                        break
+                                    }
                                     android.os.SystemClock.sleep(250L)
                                     latestState = VirtualScreenService.current?.state()
                                 }
-                                val payload = latestState ?: JSONObject().put("starting", true).put("component", component)
-                                ToolOutcome(name, "已启动目标应用副屏：$target", true, payload.toString(), mutating = true)
+                                if (ready && latestState != null) {
+                                    ToolOutcome(name, "已启动目标应用副屏：$target", true, latestState.toString(), mutating = true)
+                                } else {
+                                    val errText = startupErr.ifBlank { latestState?.optString("error").orEmpty() }
+                                        .ifBlank { VirtualScreenService.lastError.orEmpty() }
+                                        .ifBlank { "副屏启动超时，请确认 Shizuku 与 AI Shell 已授权" }
+                                    ToolOutcome(
+                                        name,
+                                        "启动目标应用副屏失败",
+                                        false,
+                                        WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_UNAVAILABLE", errText),
+                                        mutating = true,
+                                    )
+                                }
                             }
                         }
                         else -> throw IllegalArgumentException("不支持的副屏操作：$action")
@@ -2812,30 +2878,66 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 }
                 "whale_virtual_screen_action" -> {
                     val service = VirtualScreenService.current
-                        ?: throw IllegalStateException("目标应用副屏未启动，请先调用 whale_virtual_screen_control(action='start') 启动")
-                    val sessionId = args.str("sessionId").trim().ifBlank { service.state().optString("sessionId").trim() }
-                    require(sessionId.isNotEmpty()) { "副屏会话尚未就绪，请稍候重试" }
-                    val verb = args.str("action").trim().ifBlank { args.str("type").trim() }
+                        ?: return ToolOutcome(name, "副屏未启动", false, WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_NOT_STARTED"))
+                    val state = service.state()
+                    val sessionId = args.str("sessionId").trim().ifBlank { state.optString("sessionId").trim() }
+                    if (sessionId.isEmpty()) {
+                        return ToolOutcome(name, "副屏会话尚未就绪", false, WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_BUSY"))
+                    }
+                    val verb = args.str("action").trim().ifBlank { args.str("type").trim() }.lowercase()
                     require(verb.isNotEmpty()) { "缺少副屏动作参数 action" }
                     val targetText = args.str("text").trim()
                     val hasCoords = args.has("x") && args.has("y")
                     val res = if ((verb == "tap" || verb == "click") && targetText.isNotEmpty() && !hasCoords) {
                         WhaleAutoHealBridge.smartVirtualScreenTapByText(sessionId, targetText)
                     } else {
-                        val req = JSONObject(args.toString()).put("sessionId", sessionId).put("action", if (verb == "click") "tap" else verb)
-                        VirtualScreenCommands.execute("virtualScreenAction", req.toString())
+                        val normArgs = JSONObject(args.toString())
+                        if (verb == "target" || verb == "switch" || verb == "switch_app" || verb == "launch") {
+                            val rawT = normArgs.optString("target", normArgs.optString("packageName", normArgs.optString("app", ""))).trim()
+                            if (rawT.isNotEmpty()) normArgs.put("target", WhaleAutoHealBridge.resolveAppPackage(app, rawT))
+                        }
+                        val req = WhaleVirtualScreenHelper.normalizeActionRequest(
+                            sessionId = sessionId,
+                            rawArgs = normArgs,
+                            screenWidth = state.optInt("width", 1080),
+                            screenHeight = state.optInt("height", 2400),
+                        )
+                        WhaleVirtualScreenHelper.executeWithBusyRetry("virtualScreenAction", req.toString())
                     }
-                    ToolOutcome(name, "执行副屏操控：$verb", res.ok, res.text, mutating = verb != "tree")
+                    if (!res.ok) {
+                        ToolOutcome(
+                            name,
+                            "副屏操控失败：$verb",
+                            false,
+                            WhaleVirtualScreenHelper.formatErrorOutcome(res.errorCode, res.text),
+                            mutating = verb != "tree",
+                        )
+                    } else if (args.optBoolean("includeTree", false) && verb != "tree") {
+                        android.os.SystemClock.sleep(280L)
+                        val treeRes = WhaleVirtualScreenHelper.executeWithBusyRetry(
+                            "virtualScreenAction",
+                            JSONObject().put("sessionId", sessionId).put("action", "tree").put("maxDepth", 5).toString(),
+                        )
+                        val combined = JSONObject()
+                            .put("action", verb)
+                            .put("result", runCatching { JSONObject(res.text) }.getOrElse { res.text })
+                            .put("tree", if (treeRes.ok) runCatching { JSONObject(treeRes.text) }.getOrElse { treeRes.text } else JSONObject.NULL)
+                        ToolOutcome(name, "执行副屏操控：$verb", true, combined.toString(), mutating = true)
+                    } else {
+                        ToolOutcome(name, "执行副屏操控：$verb", true, res.text, mutating = verb != "tree")
+                    }
                 }
                 "whale_virtual_screen_vision" -> {
                     val service = VirtualScreenService.current
-                        ?: throw IllegalStateException("目标应用副屏未启动，请先调用 whale_virtual_screen_control(action='start') 启动")
+                        ?: return ToolOutcome(name, "副屏未启动", false, WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_NOT_STARTED"))
                     val state = service.state()
                     val sessionId = args.str("sessionId").trim().ifBlank { state.optString("sessionId").trim() }
-                    require(sessionId.isNotEmpty()) { "副屏会话尚未就绪，请稍候重试" }
-                    val res = VirtualScreenCommands.execute("virtualScreenCapture", JSONObject().put("sessionId", sessionId).toString())
+                    if (sessionId.isEmpty()) {
+                        return ToolOutcome(name, "副屏会话尚未就绪", false, WhaleVirtualScreenHelper.formatErrorOutcome("VIRTUAL_SCREEN_BUSY"))
+                    }
+                    val res = WhaleVirtualScreenHelper.executeWithBusyRetry("virtualScreenCapture", JSONObject().put("sessionId", sessionId).toString())
                     if (!res.ok) {
-                        ToolOutcome(name, "获取副屏画面失败", false, res.text)
+                        ToolOutcome(name, "获取副屏画面失败", false, WhaleVirtualScreenHelper.formatErrorOutcome(res.errorCode, res.text))
                     } else {
                         val env = JSONObject(res.text)
                         val b64 = env.optString("imageBase64").ifBlank { env.optString("dataBase64") }.ifBlank { env.optString("jpegBase64") }
