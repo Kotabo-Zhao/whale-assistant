@@ -9,6 +9,7 @@ APK_PATH="${1:?Usage: ci-emulator-smoke.sh <apk-path> <out-dir>}"
 OUT_DIR="${2:-smoke-out}"
 PKG="io.deepseekharness.mobile"
 SKIP_EXTRA="io.deepseekharness.mobile.extra.SKIP_ONBOARDING"
+PAGE_EXTRA="io.deepseekharness.mobile.extra.SMOKE_PAGE"
 MARKER_CHAT="whale-page:chat"
 MARKER_ACCOUNT="whale-page:account"
 # 这些句子只出现在首次引导上。「设置桌宠」在「我的」页也有，不能拿来当引导还在的证据。
@@ -73,11 +74,81 @@ PY
   return 0
 }
 
-# 底栏两个入口。标签点不中时按窗口尺寸算位置，避免写死 Pixel 6 的坐标。
-tap_tab() {
+# 告诉已经在跑的调试轮询要看哪一页。singleTop 下这次 start 进 onNewIntent，不会重建页面。
+request_smoke_page() {
+  local page="$1"
+  adb shell am start -n "$PKG/.MainActivity" -f 0x20000000 \
+    --ez "$SKIP_EXTRA" true --es "$PAGE_EXTRA" "$page" >/dev/null 2>&1 || true
+  echo "  [page] requested $page" | tee -a "$REPORT"
+}
+
+# 底栏真实点击。无障碍树里 “Account” 的中心点会掉进系统手势条，所以点进 WebView 底边内侧。
+tap_nav() {
   local side="$1"
   local patterns="$2"
-  if tap_by_label "$patterns"; then
+  local coords tap_x tap_y
+  if dump_tree && coords="$(python3 - "$TREE" "$patterns" << 'PY'
+import re, sys, xml.etree.ElementTree as ET
+tree = ET.parse(sys.argv[1])
+pats = [p.strip().lower() for p in sys.argv[2].split("|") if p.strip()]
+
+def bounds(node):
+    match = re.match(r"\[(\d+),(\d+)\]\[(\d+),(\d+)\]", node.attrib.get("bounds", ""))
+    if not match:
+        return None
+    box = tuple(map(int, match.groups()))
+    if box[2] <= box[0] or box[3] <= box[1]:
+        return None
+    return box
+
+web = None
+for node in tree.iter("node"):
+    if "WebView" not in node.attrib.get("class", ""):
+        continue
+    box = bounds(node)
+    if box is None:
+        continue
+    if web is None or (box[2] - box[0]) * (box[3] - box[1]) > (web[2] - web[0]) * (web[3] - web[1]):
+        web = box
+
+best = None
+for node in tree.iter("node"):
+    desc = (node.attrib.get("content-desc") or "").strip()
+    if desc.lower().startswith("whale-page:"):
+        continue
+    text = (node.attrib.get("text") or "").strip()
+    box = bounds(node)
+    if box is None or box[2] - box[0] <= 8 or box[3] - box[1] <= 8:
+        continue
+    exact = text.lower() in pats or desc.lower() in pats
+    partial = any(pat in text.lower() or pat in desc.lower() for pat in pats)
+    if not exact and not partial:
+        continue
+    clickable = node.attrib.get("clickable") == "true"
+    rank = (0 if exact else 1, 0 if clickable else 1, (box[2] - box[0]) * (box[3] - box[1]))
+    if best is None or rank < best[0]:
+        best = (rank, box)
+if best is None:
+    sys.exit(1)
+x1, y1, x2, y2 = best[1]
+x = (x1 + x2) // 2
+y = (y1 + y2) // 2
+if web is not None:
+    wx1, wy1, wx2, wy2 = web
+    # 底栏大约 120px。无障碍中心常比可点区域低一截，贴着 WebView 底边会点进手势条。
+    limit = wy2 - 72
+    if y > limit:
+        y = y1 + 8 if wy1 < y1 < limit else limit
+    y = min(max(y, wy1 + 1), wy2 - 1)
+    x = min(max(x, wx1 + 1), wx2 - 1)
+else:
+    y = y1 + max(1, (y2 - y1) // 4)
+print(f"{x} {y}")
+PY
+  )"; then
+    read -r tap_x tap_y <<<"$coords"
+    echo "  [tap] nav ($patterns) -> $tap_x $tap_y" | tee -a "$REPORT"
+    adb shell input tap "$tap_x" "$tap_y" || true
     return 0
   fi
   local width height x y
@@ -86,7 +157,7 @@ tap_tab() {
     return 1
   fi
   if [ "$side" = "left" ]; then x=$((width / 4)); else x=$((width * 3 / 4)); fi
-  y=$((height - height / 12))
+  y=$((height - height / 8))
   echo "  [tap] $side tab fallback -> $x $y (${width}x${height})" | tee -a "$REPORT"
   adb shell input tap "$x" "$y" || true
   return 0
@@ -163,10 +234,8 @@ fi
 capture "$OUT_DIR/smoke-home.png"
 capture "$OUT_DIR/visual-cute-chat.png"
 
-if ! tap_tab right "我的|Account"; then
-  echo "Could not tap the 我的 / Account tab." | tee -a "$REPORT"
-  visual_ok=0
-fi
+request_smoke_page account
+tap_nav right "我的|Account" || echo "  [tap] account coordinate unavailable; the debug page request still runs" | tee -a "$REPORT"
 
 if ! wait_for_page "$MARKER_ACCOUNT"; then
   echo "Account page (我的) was not reachable, or the onboarding sheet is still up." | tee -a "$REPORT"
@@ -203,12 +272,14 @@ if tap_by_label "外观|Appearance|主题|Theme"; then
     sleep 2
     adb shell input keyevent KEYCODE_BACK || true
     sleep 2
-    tap_tab left "对话|Conversation" || true
+    request_smoke_page chat
+    tap_nav left "对话|Conversation" || true
     sleep 3
     capture "$OUT_DIR/visual-usagi-chat.png"
   fi
 
-  tap_tab right "我的|Account" || true
+  request_smoke_page account
+  tap_nav right "我的|Account" || true
   sleep 2
   if tap_by_label "外观|Appearance|主题|Theme"; then
     sleep 2
@@ -216,7 +287,8 @@ if tap_by_label "外观|Appearance|主题|Theme"; then
       sleep 2
       adb shell input keyevent KEYCODE_BACK || true
       sleep 2
-      tap_tab left "对话|Conversation" || true
+      request_smoke_page chat
+      tap_nav left "对话|Conversation" || true
       sleep 3
       capture "$OUT_DIR/visual-simple-chat.png"
     fi

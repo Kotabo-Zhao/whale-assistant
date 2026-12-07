@@ -24,6 +24,11 @@ describe('模拟器冒烟先关掉引导再截聊天页和我的页', () => {
   it('脚本要等到聊天页和我的页的标记，引导还在或两张图一样就失败', () => {
     expect(script).toContain('whale-page:chat')
     expect(script).toContain('whale-page:account')
+    expect(script).toContain('io.deepseekharness.mobile.extra.SMOKE_PAGE')
+    expect(hook).toContain('io.deepseekharness.mobile.extra.SMOKE_PAGE')
+    expect(hook).toContain('button.bottom-navigation-item')
+    expect(hook).toContain("detail:'settings'")
+    expect(script).toContain('WebView')
     expect(script).toContain('Welcome to Whale Assistant')
     expect(script).toContain('欢迎使用鲸鱼助手')
     expect(script).toContain('Skip setup')

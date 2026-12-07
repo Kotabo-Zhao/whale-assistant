@@ -56,6 +56,8 @@ class MainActivity : BridgeActivity() {
     /** 冒烟跳过引导的轮询。只有可调试包且启动 Intent 明确要求时才会转起来。 */
     private val smokeHandler = Handler(Looper.getMainLooper())
     private var smokeSkipActive = false
+    /** 冒烟要看的页。只有可调试包上的跳过引导参数会改它，默认停在聊天页。 */
+    private var smokePage = SmokeOnboarding.PAGE_CHAT
     /** 1 像素的无障碍节点。WebView 自己的文字经常不进 uiautomator，页面标记放在这个原生节点上。 */
     private var smokeMarkerView: View? = null
     private val smokeTick = object : Runnable {
@@ -66,7 +68,7 @@ class MainActivity : BridgeActivity() {
                 smokeHandler.postDelayed(this, SMOKE_PROBE_MS)
                 return
             }
-            webView.evaluateJavascript(SmokeOnboarding.probeScript()) { raw ->
+            webView.evaluateJavascript(SmokeOnboarding.probeScript(smokePage)) { raw ->
                 if (!smokeSkipActive) return@evaluateJavascript
                 val marker = SmokeOnboarding.contentMarker(SmokeOnboarding.parseProbe(raw))
                 webView.contentDescription = marker
@@ -193,7 +195,11 @@ class MainActivity : BridgeActivity() {
      */
     private fun maybeStartSmokeSkip(intent: Intent?) {
         val requested = intent?.getBooleanExtra(SmokeOnboarding.EXTRA_SKIP_ONBOARDING, false) == true
-        if (!SmokeOnboarding.shouldApply(isDebuggable(), requested) || smokeSkipActive) return
+        if (!SmokeOnboarding.shouldApply(isDebuggable(), requested)) return
+        intent?.getStringExtra(SmokeOnboarding.EXTRA_SMOKE_PAGE)?.let { raw ->
+            smokePage = SmokeOnboarding.normalizePage(raw)
+        }
+        if (smokeSkipActive) return
         smokeSkipActive = true
         smokeHandler.post(smokeTick)
     }
