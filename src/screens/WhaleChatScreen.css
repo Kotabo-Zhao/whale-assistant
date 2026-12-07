@@ -3218,3 +3218,85 @@
     background: none;
   }
 }
+
+.whale-msg-bubble.is-ack {
+  opacity: 0.92;
+}
+
+.whale-progress {
+  margin: 4px 0;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+
+.whale-progress.is-blocker {
+  color: #b45309;
+}
+
+.whale-unverified,
+.whale-task-chip {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--muted, #64748b);
+}
+
+.whale-approval-card,
+.whale-page-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 10px 12px;
+  border-radius: 12px;
+  border: 1px solid var(--line, rgba(15, 23, 42, 0.12));
+  background: var(--panel, rgba(255, 255, 255, 0.72));
+  text-align: left;
+}
+
+.whale-page-card {
+  flex-direction: row;
+  align-items: center;
+  cursor: pointer;
+}
+
+.whale-worker-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  padding: 0 12px 8px;
+}
+
+.whale-reaction {
+  font-size: 16px;
+}
+
+.whale-page-modal {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.35);
+}
+
+.whale-page-modal-card {
+  width: min(640px, 100%);
+  max-height: 80vh;
+  overflow: auto;
+  padding: 16px;
+  border-radius: 16px 16px 0 0;
+  background: var(--panel, #fff);
+}
+
+.whale-page-modal-card header {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+.whale-page-modal-card pre {
+  white-space: pre-wrap;
+  font: inherit;
+}

@@ -1662,7 +1662,7 @@ export interface CompanionQuickSettings {
 export interface RuntimeBridge {
   whaleNativeChat: (request: WhaleNativeChatRequest) => Promise<WhaleNativeChatResult>
   whaleNativeChatSteer?: (request: { requestId: string; message: string }) => Promise<{ ok: boolean; steered: boolean }>
-  whaleNativeChatCancel?: (request: { requestId: string }) => Promise<{ ok: boolean }>
+  whaleNativeChatCancel?: (request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }) => Promise<{ ok: boolean }>
   addWhaleChatListener?: (listener: (event: WhaleNativeChatStreamEvent) => void) => Promise<ListenerHandle>
   addWhaleAppControlListener?: (listener: (event: WhaleAppControlEvent) => void) => Promise<ListenerHandle>
   getVoiceConfig?: () => Promise<WhaleVoiceConfig>
@@ -2367,6 +2367,8 @@ export interface WhaleNativeChatStep {
   label: string
   ok: boolean
   durationMs: number
+  /** 记忆 id、后台任务 id 等短引用，给回执和任务片段用。 */
+  detail?: string
 }
 
 export interface WhaleNativeChatRequest {
@@ -2397,8 +2399,14 @@ export interface WhaleAppControlEvent {
 export interface WhaleNativeChatStreamEvent {
   requestId: string
   sessionId: string
-  type: 'delta' | 'step' | 'phase' | 'reasoning'
+  type: 'delta' | 'step' | 'phase' | 'reasoning' | 'ack' | 'interim' | 'progress' | 'approval' | 'task_update'
   text?: string
+  level?: 'result' | 'blocker' | 'plan'
+  approvalId?: string
+  tool?: string
+  summary?: string
+  taskId?: string
+  state?: string
   step?: WhaleNativeChatStep
   phase?: string
 }

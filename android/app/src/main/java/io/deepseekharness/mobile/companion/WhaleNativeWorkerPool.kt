@@ -221,6 +221,14 @@ internal object WhaleNativeWorkerPool {
 
     fun activeIds(): Set<String> = entries.values.filter { it.state == "running" }.mapTo(mutableSetOf()) { it.id }
 
+    fun cancelAllRunning(): List<String> {
+        val ids = entries.values
+            .filter { it.state == "running" || it.state == "queued" }
+            .map { it.id }
+        ids.forEach { cancel(it) }
+        return ids
+    }
+
     fun cancel(id: String): Boolean {
         val entry = entries[id] ?: return false
         entry.state = "cancelled"

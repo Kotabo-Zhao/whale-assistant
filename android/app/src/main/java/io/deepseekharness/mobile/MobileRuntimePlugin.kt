@@ -4837,13 +4837,32 @@ class MobileRuntimePlugin : Plugin() {
         }
     }
 
-    /** 立即中止正在执行的原生对话/工具流。 */
+    /** 立即中止正在执行的原生对话/工具流。不带 taskId 时同时取消全部后台任务。 */
     @PluginMethod
     fun whaleNativeChatCancel(call: PluginCall) {
         val requestId = call.getString("requestId")?.trim().orEmpty()
+        val taskId = call.getString("taskId")?.trim().orEmpty()
+        val appCtx = context.applicationContext
+        if (taskId.isNotEmpty()) {
+            val cancelled = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancel(taskId)
+            if (cancelled) {
+                io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, taskId)
+                runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, taskId, "cancelled") }
+            }
+            call.resolve(JSObject().put("ok", cancelled).put("taskId", taskId))
+            return
+        }
         val control = if (requestId.isNotEmpty()) activeNativeChats[requestId] else null
         control?.cancel()
-        call.resolve(JSObject().put("ok", true))
+        val stopped = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancelAllRunning()
+        stopped.forEach { id ->
+            io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, id)
+            runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, id, "cancelled") }
+        }
+        if (io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.activeCount() == 0) {
+            io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.disarm(appCtx)
+        }
+        call.resolve(JSObject().put("ok", true).put("stopped", stopped.size))
     }
 
     @PluginMethod
@@ -4917,6 +4936,61 @@ class MobileRuntimePlugin : Plugin() {
                                 .put("phase", phase),
                         )
                     }
+                    override fun onAck(text: String) {
+                        notifyListeners(
+                            "whaleNativeChatEvent",
+                            JSObject()
+                                .put("requestId", requestId)
+                                .put("sessionId", sessionId)
+                                .put("type", "ack")
+                                .put("text", text),
+                        )
+                    }
+                    override fun onInterim(text: String) {
+                        notifyListeners(
+                            "whaleNativeChatEvent",
+                            JSObject()
+                                .put("requestId", requestId)
+                                .put("sessionId", sessionId)
+                                .put("type", "interim")
+                                .put("text", text),
+                        )
+                    }
+                    override fun onProgress(text: String, level: String) {
+                        notifyListeners(
+                            "whaleNativeChatEvent",
+                            JSObject()
+                                .put("requestId", requestId)
+                                .put("sessionId", sessionId)
+                                .put("type", "progress")
+                                .put("text", text)
+                                .put("level", level),
+                        )
+                    }
+                    override fun onApprovalNeeded(id: String, tool: String, summary: String) {
+                        notifyListeners(
+                            "whaleNativeChatEvent",
+                            JSObject()
+                                .put("requestId", requestId)
+                                .put("sessionId", sessionId)
+                                .put("type", "approval")
+                                .put("approvalId", id)
+                                .put("tool", tool)
+                                .put("summary", summary),
+                        )
+                    }
+                    override fun onTaskUpdate(taskId: String, state: String, line: String) {
+                        notifyListeners(
+                            "whaleNativeChatEvent",
+                            JSObject()
+                                .put("requestId", requestId)
+                                .put("sessionId", sessionId)
+                                .put("type", "task_update")
+                                .put("taskId", taskId)
+                                .put("state", state)
+                                .put("text", line),
+                        )
+                    }
                 }
                 val control = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.RunControl()
                 activeNativeChats[requestId] = control
@@ -4937,7 +5011,10 @@ class MobileRuntimePlugin : Plugin() {
                     activeNativeChats.remove(requestId, control)
                 }
             } catch (error: Throwable) {
-                call.reject(error.message ?: "原生对话执行失败", error as? Exception)
+                val friendly = io.deepseekharness.mobile.companion.WhaleConversationExperience.friendlyFailure(
+                    error.message ?: "原生对话执行失败",
+                )
+                call.reject(friendly, error as? Exception)
             }
         }
     }

@@ -124,7 +124,7 @@ import {
 interface NativeRuntimePlugin {
   whaleNativeChat(request: { message: string; history?: Array<{ role: 'user' | 'assistant'; text: string }>; sessionId?: string; requestId?: string; images?: string[] }): Promise<{ reply: string; steps: Array<{ tool: string; label: string; ok: boolean; durationMs: number }>; model: string; elapsedMs: number; mode: string; suggestions?: string[]; cancelled?: boolean; compressionRatio?: number; savedChars?: number; cacheHitRatio?: number }>
   whaleNativeChatSteer(request: { requestId: string; message: string }): Promise<{ ok: boolean; steered: boolean }>
-  whaleNativeChatCancel(request: { requestId: string }): Promise<{ ok: boolean }>
+  whaleNativeChatCancel(request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }): Promise<{ ok: boolean }>
   setHarnessViewport(options: { view: string; visible: boolean; x: number; y: number; width: number; height: number; viewportWidth: number }): Promise<void>
   managePlugins(options: PluginRequest): Promise<PluginCatalog>
   marketProposal(options: { operation: 'get' | 'dismiss'; id?: string }): Promise<unknown>
@@ -308,7 +308,7 @@ interface NativeRuntimePlugin {
   addListener(eventName: 'appUpdateProgress', listener: (event: AppUpdateProgress) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'terminalOutput', listener: (event: TerminalChunk) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'terminalExit', listener: (event: TerminalExit) => void): Promise<PluginListenerHandle>
-  addListener(eventName: 'whaleNativeChatEvent', listener: (event: { requestId: string; sessionId: string; type: 'delta' | 'step' | 'phase'; text?: string; step?: { tool: string; label: string; ok: boolean; durationMs: number }; phase?: string }) => void): Promise<PluginListenerHandle>
+  addListener(eventName: 'whaleNativeChatEvent', listener: (event: { requestId: string; sessionId: string; type: 'delta' | 'step' | 'phase' | 'reasoning' | 'ack' | 'interim' | 'progress' | 'approval' | 'task_update'; text?: string; level?: 'result' | 'blocker' | 'plan'; approvalId?: string; tool?: string; summary?: string; taskId?: string; state?: string; step?: { tool: string; label: string; ok: boolean; durationMs: number; detail?: string }; phase?: string }) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'whaleAppControl', listener: (event: { action: 'navigate' | 'appearance' | 'language' | 'autonomy'; view?: string; style?: 'simple' | 'cute' | 'usagi' | 'pixel'; theme?: 'system' | 'light' | 'dark'; accent?: 'ocean' | 'mint' | 'amber' | 'rose'; reduceMotion?: boolean; language?: 'zh-CN' | 'en'; preset?: 'fluent' | 'balanced' | 'strict' }) => void): Promise<PluginListenerHandle>
 }
 

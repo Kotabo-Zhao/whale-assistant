@@ -41,29 +41,25 @@ import { ChatMediaCard } from '../components/ChatMediaCard'
 import { ChatWidgetCard } from '../components/ChatWidgetCard'
 import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
 import { AiWorkspaceModal } from '../components/AiWorkspaceModal'
+import {
+  applyChatEvent,
+  chipsOnDemand,
+  finalizeTurn,
+  friendlyError,
+  localConfirmation,
+  messagePlainText,
+  migrateStoredMessage,
+  peelStreamedInterim,
+  type WhaleChatMessage,
+  type WhaleMsgPart,
+} from '../chat/whaleMessageParts'
 import { t } from '../i18n'
 import { useInterfaceStyle } from '../theme'
 import type { RuntimeBridge, WhaleNativeChatStep } from '../platform/types'
 import type { AppView } from '../ui/appNavigation'
 import './WhaleChatScreen.css'
 
-export interface WhaleChatMessage {
-  id: string
-  role: 'user' | 'assistant'
-  text: string
-  steps?: WhaleNativeChatStep[]
-  model?: string
-  elapsedMs?: number
-  compressionRatio?: number
-  savedChars?: number
-  cacheHitRatio?: number
-  reasoning?: string
-  reasoningMs?: number
-  error?: boolean
-  suggestions?: string[]
-  steered?: boolean
-  images?: string[]
-}
+export type { WhaleChatMessage, WhaleMsgPart }
 
 export interface WhaleChatSession {
   id: string
@@ -81,6 +77,7 @@ interface ActionReceipt {
   actionLabel: string
   followUpPrompt?: string
   followUpLabel?: string
+  undoId?: string
 }
 
 const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> = [
@@ -226,6 +223,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         title: '已记入长期记忆',
         view: 'assistant-memory',
         actionLabel: '查看记忆',
+        undoId: step.detail,
       })
     } else if ((step.tool === 'whale_workshop_draft' || step.tool === 'whale_workshop_activate') && !seen.has('ws')) {
       seen.add('ws')
@@ -277,14 +275,17 @@ function loadSessions(): WhaleChatSession[] {
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return (parsed as WhaleChatSession[]).slice(0, MAX_SESSIONS)
+        return (parsed as WhaleChatSession[]).slice(0, MAX_SESSIONS).map(session => ({
+          ...session,
+          messages: (session.messages ?? []).map(migrateStoredMessage).filter((item): item is WhaleChatMessage => item !== null),
+        }))
       }
     }
     const legacy = window.localStorage.getItem(LEGACY_STORAGE_KEY)
     if (legacy) {
       const parsed: unknown = JSON.parse(legacy)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const msgs = (parsed as WhaleChatMessage[]).slice(-MAX_MESSAGES_PER_SESSION)
+        const msgs = parsed.map(migrateStoredMessage).filter((item): item is WhaleChatMessage => item !== null).slice(-MAX_MESSAGES_PER_SESSION)
         const firstUser = msgs.find(m => m.role === 'user')?.text.trim()
         return [createSession(firstUser ? firstUser.slice(0, 18) : '历史对话', msgs)]
       }
@@ -375,6 +376,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const reasoningStartRef = useRef<number>(0)
   const [streamingSteps, setStreamingSteps] = useState<WhaleNativeChatStep[]>([])
   const [streamingPhase, setStreamingPhase] = useState('')
+  const [liveParts, setLiveParts] = useState<WhaleMsgPart[]>([])
+  const livePartsRef = useRef<WhaleMsgPart[]>([])
+  const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string }>>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
@@ -443,6 +447,103 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
     cache.set(key, parsed)
     return parsed
+  }
+
+  const openReport = (pageId: string, title: string) => {
+    try {
+      const stored = window.localStorage.getItem('whale.reportPages.v1')
+      const pages = stored ? JSON.parse(stored) as Record<string, { title?: string; body?: string }> : {}
+      const body = pages[pageId]?.body || ''
+      setOpenPage({ title: pages[pageId]?.title || title, body: body || '这份报告没有留在本地。' })
+    } catch {
+      setOpenPage({ title, body: '这份报告没有留在本地。' })
+    }
+  }
+
+  const resolveApproval = async (messageId: string, approvalId: string, accept: boolean) => {
+    try {
+      await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept })
+    } catch { /* 界面仍会记下选择 */ }
+    updateSessionMessages(currentSession.id, prev => prev.map(item => {
+      if (item.id !== messageId || !item.parts) return item
+      return {
+        ...item,
+        parts: item.parts.map(part => {
+          if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
+          return { ...part, card: { ...part.card, state: accept ? 'accepted' : 'declined' } }
+        }),
+      }
+    }))
+  }
+
+  const undoMemory = async (id: string) => {
+    try {
+      await bridge.companionDashboard?.({ operation: 'memoryUndo', id })
+    } catch { /* 撤销失败时回执仍留着，用户可以去记忆页处理 */ }
+  }
+
+  const renderPartBody = (msg: WhaleChatMessage, part: WhaleMsgPart, index: number) => {
+    const key = `${msg.id}-part-${index}`
+    if (part.kind === 'progress') {
+      return <p key={key} className={`whale-progress is-${part.level}`}>{part.text}</p>
+    }
+    if (part.kind === 'task') {
+      return <p key={key} className="whale-task-chip">后台任务 {part.taskId}</p>
+    }
+    if (part.kind === 'attachment') {
+      return <ChatMediaCard key={key} bridge={bridge} fileName={part.fileName} />
+    }
+    if (part.kind === 'page') {
+      return (
+        <button key={key} type="button" className="whale-page-card" onClick={() => openReport(part.pageId, part.title)}>
+          <FileText size={14} aria-hidden="true" />
+          <span>{part.title} · {part.summary}</span>
+        </button>
+      )
+    }
+    if (part.kind === 'card' && part.card.type === 'approval') {
+      const state = typeof part.card.state === 'string' ? part.card.state : 'pending'
+      const approvalId = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
+      return (
+        <div key={key} className="whale-approval-card">
+          <strong>需要你确认</strong>
+          <p>{typeof part.card.summary === 'string' ? part.card.summary : '这项操作要等你点头才会执行。'}</p>
+          {state === 'pending' ? (
+            <div className="whale-receipt-btns">
+              <button type="button" className="whale-receipt-btn is-primary" onClick={() => { void resolveApproval(msg.id, approvalId, true) }}>批准</button>
+              <button type="button" className="whale-receipt-btn" onClick={() => { void resolveApproval(msg.id, approvalId, false) }}>先不做</button>
+            </div>
+          ) : (
+            <p className="whale-progress">{state === 'accepted' ? '已批准，正在执行。' : '已取消这次操作。'}</p>
+          )}
+        </div>
+      )
+    }
+    const markdown = part.kind === 'ack' || part.kind === 'text' || part.kind === 'final' ? part.text : ''
+    if (!markdown.trim()) return null
+    const extracted = extractCachedWidgets(key, markdown)
+    return (
+      <div key={key} className="whale-part-block">
+        {extracted.cleanMarkdown && (
+          <div
+            className={`whale-msg-bubble whale-markdown${part.kind === 'ack' ? ' is-ack' : ''}${part.kind === 'final' ? ' is-final' : ''}`}
+            dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(key, extracted.cleanMarkdown) }}
+          />
+        )}
+        {part.kind === 'final' && part.unverified && part.unverified.length > 0 && (
+          <p className="whale-unverified">未验证：{part.unverified.join('；')}</p>
+        )}
+        {extracted.widgets.map((wSpec, wIdx) => (
+          <ChatWidgetCard
+            key={`${key}-w-${wIdx}`}
+            spec={wSpec}
+            storageKey={`${key}-${wIdx}`}
+            onSaveToWorkshop={prompt => { void sendText(prompt) }}
+            onSendAction={prompt => { void sendText(prompt) }}
+          />
+        ))}
+      </div>
+    )
   }
 
   const currentSession = useMemo(
@@ -550,6 +651,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           flushStreamFrame()
         }
         setStreamingSteps(prev => [...prev, event.step!])
+      } else if (event.type === 'ack' || event.type === 'interim' || event.type === 'progress' || event.type === 'approval' || event.type === 'task_update') {
+        if (event.type === 'interim' && event.text) {
+          setStreamingText(prev => peelStreamedInterim(prev, event.text || ''))
+          pendingDelta = peelStreamedInterim(pendingDelta, event.text)
+        }
+        const next = applyChatEvent(livePartsRef.current, event)
+        livePartsRef.current = next
+        setLiveParts(next)
       } else if (event.type === 'phase' && event.phase) {
         if (event.phase === 'restarting') {
           pendingDelta = ''
@@ -869,6 +978,29 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       : baseText
     const text = `${docHeader}${baseText}`
     const targetSessionId = currentSession.id
+    const quick = !sending && attachedImages.length === 0 && attachedDocs.length === 0 ? localConfirmation(baseText) : null
+    if (quick) {
+      const now = Date.now()
+      const userMsg: WhaleChatMessage = {
+        id: `u-${now}`,
+        role: 'user',
+        text: displayText,
+        turnId: `t-${now}`,
+        reactions: [{ by: 'assistant', emoji: quick.emoji }],
+      }
+      const replyMsg: WhaleChatMessage = {
+        id: `a-${now}`,
+        role: 'assistant',
+        text: quick.reply,
+        turnId: `t-${now}`,
+        parts: [{ kind: 'final', text: quick.reply }],
+        reactions: [{ by: 'assistant', emoji: quick.emoji }],
+      }
+      updateSessionMessages(targetSessionId, prev => [...prev, userMsg, replyMsg], baseText)
+      setInput('')
+      setSlashOpen(false)
+      return
+    }
 
     // 运行中允许随时插话、补充或修正：不锁输入框，立即实时注入正在运行的 Agent 引擎
     if (sending && activeRequestRef.current) {
@@ -920,6 +1052,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setStreamingReasoning('')
     setStreamingSteps([])
     setStreamingPhase('thinking')
+    livePartsRef.current = []
+    setLiveParts([])
     activeRequestRef.current = requestId
     try {
       const historyPayload = nextHistory.slice(-14).map(m => ({ role: m.role, text: m.text }))
@@ -930,12 +1064,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         requestId,
         images: attachedImages.length > 0 ? attachedImages : undefined,
       })
+      const replyId = `a-${Date.now()}`
+      const parts = finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`)
+      const pagePart = parts.find(part => part.kind === 'page')
+      if (pagePart && pagePart.kind === 'page' && result.reply.trim().length >= 900) {
+        try {
+          const stored = window.localStorage.getItem('whale.reportPages.v1')
+          const pages = stored ? JSON.parse(stored) as Record<string, { title: string; body: string }> : {}
+          pages[pagePart.pageId] = { title: pagePart.title, body: result.reply.trim() }
+          window.localStorage.setItem('whale.reportPages.v1', JSON.stringify(pages))
+        } catch { /* ignore quota */ }
+      }
       updateSessionMessages(targetSessionId, prev => [
         ...prev,
         {
-          id: `a-${Date.now()}`,
+          id: replyId,
           role: 'assistant',
-          text: result.reply,
+          text: messagePlainText(parts) || result.reply,
+          turnId: requestId,
+          parts,
           steps: result.steps,
           model: result.model,
           elapsedMs: result.elapsedMs,
@@ -944,7 +1091,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           cacheHitRatio: result.cacheHitRatio,
           reasoning: streamingReasoningRef.current.trim() || undefined,
           reasoningMs: reasoningStartRef.current > 0 ? Math.max(500, Date.now() - reasoningStartRef.current) : undefined,
-          suggestions: result.suggestions,
+          suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
       ])
       if (!result.cancelled && result.reply.trim()) {
@@ -957,17 +1104,21 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       }
     } catch (error) {
       const reason = error instanceof Error ? error.message : String(error)
+      const friendly = friendlyError(reason)
       updateSessionMessages(targetSessionId, prev => [
         ...prev,
         {
           id: `e-${Date.now()}`,
           role: 'assistant',
-          text: reason || t('暂时无法连接模型服务，请检查「我的 → 模型与密钥」配置。'),
+          text: friendly.text,
+          parts: [{ kind: 'final', text: friendly.text }],
           error: true,
         },
       ])
     } finally {
       activeRequestRef.current = null
+      livePartsRef.current = []
+      setLiveParts([])
       setStreamingText('')
       streamingReasoningRef.current = ''
       reasoningStartRef.current = 0
@@ -1126,38 +1277,45 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         </div>
       </header>
 
-      {activeWorkers.length > 0 && (() => {
-        const waitingWorker = activeWorkers.find(w => Boolean(w.attention) || w.status === 'blocked' || w.status === 'needs_input' || w.status === 'attention')
-        return (
-          <div className="whale-worker-capsule" role="status">
-            <span className="whale-worker-capsule-dot" aria-hidden="true" />
-            <span className="whale-worker-capsule-text">
-              {waitingWorker
-                ? `后台任务待确认：${waitingWorker.attention || waitingWorker.title}`
-                : `${activeWorkers.length} 个后台任务运行中 · ${activeWorkers[0].title}`}
-            </span>
-            {waitingWorker && (
+      {activeWorkers.length > 0 && (
+        <div className="whale-worker-strip" role="status">
+          {activeWorkers.map(worker => (
+            <div key={worker.id} className="whale-worker-capsule">
+              <span className="whale-worker-capsule-dot" aria-hidden="true" />
+              <span className="whale-worker-capsule-text">
+                {worker.attention ? `待确认：${worker.attention}` : worker.title}
+              </span>
+              {worker.attention && (
+                <button
+                  type="button"
+                  className="whale-worker-capsule-btn"
+                  onClick={() => {
+                    setInput(`回复后台任务 ${worker.id}：`)
+                    inputRef.current?.focus()
+                  }}
+                >
+                  {t('去回复')}
+                </button>
+              )}
               <button
                 type="button"
                 className="whale-worker-capsule-btn"
-                onClick={() => {
-                  setInput(`回复后台任务 ${waitingWorker.id}：`)
-                  inputRef.current?.focus()
-                }}
+                aria-label={`停止任务 ${worker.title}`}
+                onClick={() => { void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', taskId: worker.id }) }}
               >
-                {t('去回复')}
+                {t('停止')}
               </button>
-            )}
-            <button
-              type="button"
-              className="whale-worker-capsule-btn"
-              onClick={() => onNavigate('assistant-tasks')}
-            >
-              {t('查看')}
-            </button>
-          </div>
-        )
-      })()}
+            </div>
+          ))}
+          <button
+            type="button"
+            className="whale-worker-capsule-btn"
+            onClick={() => { void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', scope: 'all' }) }}
+          >
+            {t('全部停止')}
+          </button>
+        </div>
+      )}
 
       {sessionsOpen && (
         <aside className="whale-sessions-drawer" aria-label={t('本地会话管理')}>
@@ -1346,7 +1504,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                           <div className="whale-reasoning-body">{msg.reasoning}</div>
                         </details>
                       )}
-                      {(() => {
+                      {msg.parts && msg.parts.length > 0 ? (
+                        <div className="whale-msg-bubble-stack">
+                          {msg.parts.map((part, index) => renderPartBody(msg, part, index))}
+                          {msg.reactions && msg.reactions.length > 0 && (
+                            <span className="whale-reaction" aria-label="回应">{msg.reactions.map(item => item.emoji).join(' ')}</span>
+                          )}
+                        </div>
+                      ) : (() => {
                         const extracted = extractCachedWidgets(msg.id, msg.text)
                         return (
                           <>
@@ -1454,6 +1619,15 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                           {t(receipt.title)}
                         </span>
                         <div className="whale-receipt-btns">
+                          {receipt.undoId && (
+                            <button
+                              type="button"
+                              className="whale-receipt-btn"
+                              onClick={() => { void undoMemory(receipt.undoId!) }}
+                            >
+                              {t('撤销')}
+                            </button>
+                          )}
                           {receipt.followUpPrompt && receipt.followUpLabel && (
                             <button
                               type="button"
@@ -1570,8 +1744,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 )}
               </div>
             )}
+            {liveParts.length > 0 && (
+              <div className="whale-msg-bubble-stack">
+                {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
+              </div>
+            )}
             {streamingSteps.length > 0 && (
-              <div className="whale-msg-steps">
+              <details className="whale-msg-steps">
+                <summary>{t('步骤')}</summary>
                 <ul>
                   {streamingSteps.map((step, i) => (
                     <li key={`${step.tool}-${i}`}>
@@ -1581,7 +1761,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                     </li>
                   ))}
                 </ul>
-              </div>
+              </details>
             )}
             {streamingReasoning && (
               <details className="whale-reasoning-box is-live" open={!streamingText}>
@@ -1789,6 +1969,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           </button>
         )}
       </form></div>
+      {openPage && (
+        <div className="whale-page-modal" role="dialog" aria-label={openPage.title}>
+          <div className="whale-page-modal-card">
+            <header>
+              <strong>{openPage.title}</strong>
+              <button type="button" aria-label={t('关闭')} onClick={() => setOpenPage(null)}><X size={14} /></button>
+            </header>
+            <pre>{openPage.body}</pre>
+          </div>
+        </div>
+      )}
       {workspaceOpen && <AiWorkspaceModal bridge={bridge} onClose={() => setWorkspaceOpen(false)} />}
     </section>
   )
