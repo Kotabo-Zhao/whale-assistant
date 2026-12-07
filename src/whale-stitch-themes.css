@@ -1707,3 +1707,130 @@ body {
     animation: none !important;
   }
 }
+
+
+/* ============================================================================
+ * 13. APPROVAL & REPORT ENTRY CARDS + TRUE FLOATING CAPSULE BOTTOM NAVIGATION
+ * ============================================================================ */
+
+/* A. High-Contrast 4-Theme Approval & Page Entry Cards (Never fallback to white-on-gray) */
+.whale-approval-card,
+.whale-page-card {
+  width: min(100%, 340px) !important;
+  max-width: 100% !important;
+  padding: 14px 16px !important;
+  gap: 8px !important;
+  border-radius: var(--radius-card, 20px) !important;
+  background: var(--surface-raised, var(--surface)) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong, var(--line)) !important;
+  box-shadow: var(--lg-shadow-sm, 0 8px 24px -10px rgba(15, 23, 42, 0.16)) !important;
+}
+
+.whale-approval-card strong,
+.whale-page-card strong {
+  font-size: 0.94rem !important;
+  font-weight: 700 !important;
+  color: var(--ink) !important;
+  line-height: 1.3;
+}
+
+.whale-approval-card p,
+.whale-page-card span,
+.whale-page-card small {
+  margin: 0 !important;
+  font-size: 0.85rem !important;
+  line-height: 1.5 !important;
+  color: var(--muted) !important;
+}
+
+.whale-approval-card .whale-receipt-actions {
+  display: flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  margin-top: 4px !important;
+}
+
+.whale-approval-card .whale-receipt-btn {
+  min-height: 36px !important;
+  padding: 0 16px !important;
+  border-radius: 999px !important;
+  font-size: 0.84rem !important;
+  font-weight: 600 !important;
+  border: 1px solid var(--line-strong, var(--line)) !important;
+  background: var(--surface-muted) !important;
+  color: var(--ink) !important;
+}
+
+.whale-approval-card .whale-receipt-btn.is-primary {
+  background: var(--accent, var(--blue)) !important;
+  color: var(--on-accent, #ffffff) !important;
+  border-color: transparent !important;
+}
+
+:root[data-style='cute'] .whale-approval-card,
+:root[data-style='cute'] .whale-page-card {
+  background: var(--lg-surface) !important;
+  backdrop-filter: blur(26px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
+  border: 1.25px solid var(--line-strong) !important;
+  border-radius: 24px !important;
+  box-shadow: var(--lg-shadow) !important;
+}
+
+:root[data-style='cute'][data-theme='dark'] .whale-approval-card,
+:root[data-style='cute'][data-theme='dark'] .whale-page-card {
+  background: rgba(16, 30, 58, 0.82) !important;
+  color: #eef5ff !important;
+}
+
+:root[data-style='simple'] .whale-approval-card,
+:root[data-style='simple'] .whale-page-card {
+  border-radius: 4px !important;
+  box-shadow: none !important;
+}
+
+:root[data-style='simple'] .whale-approval-card .whale-receipt-btn {
+  border-radius: 4px !important;
+}
+
+:root[data-style='usagi'] .whale-approval-card,
+:root[data-style='usagi'] .whale-page-card {
+  border: 1.8px solid var(--manga-ink) !important;
+  border-radius: 16px 18px 15px 17px !important;
+  box-shadow: var(--manga-sh) !important;
+}
+
+:root[data-style='pixel'] .whale-approval-card,
+:root[data-style='pixel'] .whale-page-card,
+:root[data-style='pixel'] .whale-approval-card .whale-receipt-btn {
+  border-radius: 0 !important;
+  border: 2px solid #f2c94c !important;
+  box-shadow: 3px 3px 0 #05040a !important;
+}
+
+/* B. True Centered Floating Capsule Bottom Nav (Cute & Usagi) — Zero Bottom Seam */
+@media (max-width: 899px) {
+  :root[data-style='cute'] .app-shell,
+  :root[data-style='usagi'] .app-shell {
+    grid-template-rows: minmax(0, 1fr) !important;
+  }
+
+  :root[data-style='cute'] .bottom-navigation,
+  :root[data-style='usagi'] .bottom-navigation {
+    position: fixed !important;
+    left: 50% !important;
+    transform: translateX(-50%) !important;
+    bottom: max(10px, env(safe-area-inset-bottom, 10px)) !important;
+    width: min(268px, calc(100% - 48px)) !important;
+    margin: 0 !important;
+    z-index: 40 !important;
+    border-radius: 999px !important;
+    padding: 4px 6px !important;
+  }
+
+  :root[data-style='cute'] .whale-chat-composer-wrap,
+  :root[data-style='usagi'] .whale-chat-composer-wrap {
+    padding-bottom: calc(68px + env(safe-area-inset-bottom, 10px)) !important;
+  }
+}

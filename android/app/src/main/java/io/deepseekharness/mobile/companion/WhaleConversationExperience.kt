@@ -116,6 +116,11 @@ internal object WhaleConversationExperience {
 
     fun riskTier(tool: String, argsJson: String): RiskTier {
         val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
+        val parsedArgs = runCatching { JSONObject(argsJson) }.getOrNull()
+        val innerArgs = parsedArgs?.optJSONObject("arguments") ?: parsedArgs?.optJSONObject("args") ?: parsedArgs
+        if (innerArgs?.optBoolean("dryRun", false) == true || innerArgs?.optBoolean("dry_run", false) == true) {
+            return RiskTier.READ
+        }
         val blob = "$inner $argsJson"
         if (Regex("支付|付款|转账|payment|purchase|checkout", RegexOption.IGNORE_CASE).containsMatchIn(blob)) {
             return RiskTier.PAYMENT
