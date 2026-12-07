@@ -1,11 +1,18 @@
 package io.deepseekharness.mobile
 
 import android.content.Intent
+import android.content.pm.ApplicationInfo
 import android.content.res.AssetFileDescriptor
 import android.content.res.Configuration
 import android.net.Uri
 import android.os.Bundle
+import android.os.Handler
+import android.os.Looper
 import android.provider.OpenableColumns
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.widget.FrameLayout
 import android.widget.Toast
 import android.webkit.WebViewDatabase
 import androidx.activity.OnBackPressedCallback
@@ -46,6 +53,28 @@ class MainActivity : BridgeActivity() {
     }
     private val harnessSurface = MainHarnessSurface(this)
     private val importExecutor = Executors.newSingleThreadExecutor()
+    /** 冒烟跳过引导的轮询。只有可调试包且启动 Intent 明确要求时才会转起来。 */
+    private val smokeHandler = Handler(Looper.getMainLooper())
+    private var smokeSkipActive = false
+    /** 1 像素的无障碍节点。WebView 自己的文字经常不进 uiautomator，页面标记放在这个原生节点上。 */
+    private var smokeMarkerView: View? = null
+    private val smokeTick = object : Runnable {
+        override fun run() {
+            if (!smokeSkipActive) return
+            val webView = bridge?.webView
+            if (webView == null) {
+                smokeHandler.postDelayed(this, SMOKE_PROBE_MS)
+                return
+            }
+            webView.evaluateJavascript(SmokeOnboarding.probeScript()) { raw ->
+                if (!smokeSkipActive) return@evaluateJavascript
+                val marker = SmokeOnboarding.contentMarker(SmokeOnboarding.parseProbe(raw))
+                webView.contentDescription = marker
+                publishSmokeMarker(marker)
+                smokeHandler.postDelayed(this, SMOKE_PROBE_MS)
+            }
+        }
+    }
     private var fallbackMimeTypes = arrayOf(ANY_MIME_TYPE)
     private val fallbackFilePicker = registerForActivityResult(
         ActivityResultContracts.OpenMultipleDocuments(),
@@ -92,10 +121,13 @@ class MainActivity : BridgeActivity() {
          * 外壳只加载本仓库打包的本地页面，这里放开自动播放不会引入外部内容。
          */
         bridge?.webView?.settings?.mediaPlaybackRequiresUserGesture = false
+        maybeStartSmokeSkip(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
+        maybeStartSmokeSkip(intent)
         if (intent.getBooleanExtra(EXTRA_SHOW_HARNESS, false)) {
             val sessionId = runCatching { HarnessPageUrl.requireValidSessionId(intent.getStringExtra(EXTRA_SESSION_ID)) }.getOrNull()
             if (sessionId == null || !openHarnessSurface(sessionId)) harnessSurface.showIfOwned()
@@ -132,10 +164,42 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onDestroy() {
+        smokeSkipActive = false
+        smokeHandler.removeCallbacksAndMessages(null)
+        smokeMarkerView?.let { marker -> (marker.parent as? ViewGroup)?.removeView(marker) }
+        smokeMarkerView = null
         harnessSurface.destroy()
         importExecutor.shutdownNow()
         super.onDestroy()
     }
+
+    /** 冒烟专用。普通启动不会走到这里，也不会往界面上加这个节点。 */
+    private fun publishSmokeMarker(marker: String) {
+        val host = window?.decorView as? ViewGroup ?: return
+        val view = smokeMarkerView ?: View(this).also { created ->
+            created.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_YES
+            created.isClickable = false
+            created.isFocusable = false
+            val params = FrameLayout.LayoutParams(1, 1).apply { gravity = Gravity.TOP or Gravity.START }
+            host.addView(created, params)
+            smokeMarkerView = created
+        }
+        view.contentDescription = marker
+    }
+
+    /**
+     * 可调试包收到冒烟 extra 时，把引导标记写成已完成，并在 WebView 的 contentDescription 上
+     * 报告当前是聊天页还是「我的」。正式包和普通启动不进这里，也不改用户已经保存的其它数据。
+     */
+    private fun maybeStartSmokeSkip(intent: Intent?) {
+        val requested = intent?.getBooleanExtra(SmokeOnboarding.EXTRA_SKIP_ONBOARDING, false) == true
+        if (!SmokeOnboarding.shouldApply(isDebuggable(), requested) || smokeSkipActive) return
+        smokeSkipActive = true
+        smokeHandler.post(smokeTick)
+    }
+
+    private fun isDebuggable(): Boolean =
+        (applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
 
     /** Only the native bridge dispatches this after publishing the current session authorization. */
     internal fun openHarnessSurface(sessionId: String?): Boolean {
@@ -531,6 +595,7 @@ class MainActivity : BridgeActivity() {
             Thread(runnable, "dsh-webview-warmup").apply { isDaemon = true }
         }
 
+        private const val SMOKE_PROBE_MS = 500L
         private const val ANY_MIME_TYPE = "*/*"
         private const val COPY_BUFFER_BYTES = 16 * 1024
         private const val MAX_IMPORT_BYTES = 64L * 1024 * 1024
