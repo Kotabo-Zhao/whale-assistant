@@ -218,7 +218,7 @@ internal object WhaleSuperagentRelay {
                         sessionId = "whale-worker-${w.workerId}",
                         onProgress = { round, step, preview ->
                             WhaleNativeWorkerPool.updateProgress(w.workerId, round = round, step = step, preview = preview)
-                            WhaleNativeLiveNotification.update(app, title = w.title, subtitle = step.take(40), ongoing = true, indeterminate = true)
+                            WhaleNativeLiveNotification.update(app, title = w.title, subtitle = WorkStatusPhrase.forDisplay(step).take(40), ongoing = true, indeterminate = true)
                         },
                         control = ctrl,
                     )

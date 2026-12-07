@@ -210,7 +210,7 @@ internal object WhaleNativeWorkerPool {
         val entry = entries[id] ?: return
         if (entry.state != "running") return
         if (round != null) entry.round = round
-        if (!step.isNullOrBlank()) entry.currentStep = step.take(120)
+        if (!step.isNullOrBlank()) entry.currentStep = WorkStatusPhrase.forDisplay(step).take(120)
         if (!preview.isNullOrBlank()) entry.livePreview = preview.takeLast(480)
         entry.updatedAtMs = System.currentTimeMillis()
     }
