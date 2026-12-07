@@ -1033,7 +1033,7 @@ class RuntimeStore(context: Context) {
     fun openBundledManifest(): InputStream = openBundledAsset(BUNDLED_MANIFEST_ASSET)
 
     fun openBundledRootfs(): InputStream {
-        // bundle 按 noCompress 打包；有界文件流保留 APK 条目偏移和长度，避免大资产映射读取。
+        // 发布的 APK 不带 rootfs.bundle。openFd 失败时按缺少内置运行时处理。
         val asset = try {
             appContext.assets.openFd(BUNDLED_ROOTFS_ASSET)
         } catch (error: Exception) {

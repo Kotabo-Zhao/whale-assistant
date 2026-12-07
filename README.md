@@ -87,7 +87,7 @@ pnpm test
 pnpm run android:build:lite
 ```
 
-`pnpm run android:build:lite` 会自动执行前端编译、`cap sync android` 并携带 `-PwhaleSeparateRuntime=true` 构建 Lite APK（输出位于 `android/build/whale-light-app/outputs/apk/debug/app-debug.apk`）。
+`pnpm run android:build:lite` 会自动执行前端编译、`cap sync android` 并构建 Debug APK（输出位于 `android/app/build/outputs/apk/debug/app-debug.apk`）。
 
 ## 开源协议
 

@@ -92,7 +92,9 @@ describe('audit copy matches the code', () => {
     const workflow = read('.github/workflows/daily-release.yml')
     expect(workflow).toContain('pnpm test')
     expect(workflow).not.toMatch(/^\s*pnpm run test:scripts/m)
-    expect(workflow).toContain('-PwhaleSeparateRuntime=true')
+    expect(workflow).toContain('testDebugUnitTest')
+    expect(workflow).toContain('assembleDebug')
+    expect(workflow).not.toContain('whaleSeparateRuntime')
   })
 
   it('keeps the version badge, license line, and gitleaks title on Whale Assistant', () => {

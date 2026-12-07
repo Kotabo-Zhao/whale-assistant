@@ -1,6 +1,6 @@
 # Release Checklist（`0.5.0-whale.1` Lite 纯原生版）
 
-本清单对应当前 **Whale Assistant Lite 纯原生版**（`-PwhaleSeparateRuntime=true`，零 PRoot / Ubuntu `rootfs.bundle` 依赖，内嵌 Chaquopy CPython 3.11，单 APK 约 63 MB）。发版或合并关键改动前，按以下条目逐项核验。
+本清单对应 **Whale Assistant**（内嵌 Chaquopy CPython 3.11，单 APK 约 63 MB）。仓库只构建这一种 APK。发版或合并关键改动前，按以下条目逐项核验。
 
 ## 1. 版本与自动化 CI 门禁
 
@@ -22,14 +22,14 @@
 
 ## 2. Lite APK 构建与测试
 
-- **每日发布门禁**（`.github/workflows/daily-release.yml`）：在 Gradle 之前跑 `pnpm run build`、`pnpm run lint` 和 `pnpm test`（vitest）。不跑 `pnpm run test:scripts`，因为那组契约依赖未初始化的 `harness-web` 以及仓库里已经没有的 `android-build.yml`。
-- **同步前端资源并跑 Android 单元测试 + Lite 打包**（与每日发布的 Gradle 步骤一致）：
+- **每日发布门禁**（`.github/workflows/daily-release.yml`）：在 Gradle 之前跑 `pnpm run build`、`pnpm run lint` 和 `pnpm test`（vitest）。`pnpm run test:scripts` 是本地脚本契约，不进每日流水线。
+- **同步前端资源并跑 Android 单元测试 + 打包**（与每日发布的 Gradle 步骤一致）：
   ```bash
   pnpm run android:sync
-  cd android && ./gradlew testDebugUnitTest -PwhaleSeparateRuntime=true assembleDebug --no-daemon
+  cd android && ./gradlew testDebugUnitTest assembleDebug --no-daemon
   ```
-- **验证 APK 体积与资产纯净度**：
-  - 确认 Lite APK 中**不包含** `assets/runtime/rootfs.bundle`、`assets/legal/ubuntu-packages/`，以及只属于容器路径的 `proot-GPL-2.0.txt` / Operit AGPL / LGPL 文本。
+- **验证 APK 资产**：
+  - 确认 APK 中不包含 `assets/runtime/rootfs.bundle`，也不包含 PRoot / Operit / Ubuntu 软件包许可文本。
   - 确认 `assets/public/index.html`、`assets/rich-chat/`（KaTeX / markdown-it）与 `assets/legal/`（`LICENSE`、`THIRD_PARTY_NOTICES.md` 及直连前端依赖许可文本）完整打包。
 - **16KB 页大小对齐检查**：若更新了原生 `.so` 依赖（含 Chaquopy / CMake 产物），核验打包 ELF 的 `LOAD` 段满足 16KB 对齐（`p_align == 0x4000`）。
 
@@ -57,4 +57,4 @@
 ## 5. 可选本机回归脚本（按需运行）
 
 - **无依赖桌面/移动视口布局回归**：启动 `pnpm run preview -- --port 4173 --strictPort` 后运行 `node scripts/check-mobile-layout-cdp.mjs`，检查 363×800 / 800×363 / 1280×900 视口与浅深主题无横向溢出。
-- **真机仪器化测试**：连接测试机后在 `android/` 运行 `./gradlew connectedDebugAndroidTest -PwhaleSeparateRuntime=true`。
+- **真机仪器化测试**：连接测试机后在 `android/` 运行 `./gradlew connectedDebugAndroidTest`。

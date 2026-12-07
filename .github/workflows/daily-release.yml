@@ -74,8 +74,7 @@ jobs:
         run: |
           pnpm run build
           pnpm run lint
-          # 前端单测门禁（vitest）。不跑 scripts 目录那组 node:test 契约：
-          # 它依赖未初始化的 harness-web，以及仓库里已经没有的 android-build 工作流。
+          # 前端单测门禁（vitest）。scripts 契约（pnpm run test:scripts）留在本地，不进每日流水线。
           pnpm test
 
       - name: Sync Capacitor Android assets
@@ -98,7 +97,7 @@ jobs:
 
       - name: Run Android unit tests & build Lite APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest -PwhaleSeparateRuntime=true -PwhaleVersionCode=$((147 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((147 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
 
       - name: Prepare release artifacts
         id: meta
@@ -112,8 +111,7 @@ jobs:
             RELEASE_TAG="nightly-${DATE_TAG}"
           fi
           mkdir -p release-out
-          APK_SRC="android/build/whale-light-app/outputs/apk/debug/app-debug.apk"
-          if [ ! -f "$APK_SRC" ]; then APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"; fi
+          APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
           APK_NAME="whale-assistant-lite-${DATE_TAG}-${SHORT_SHA}.apk"
           cp "$APK_SRC" "release-out/${APK_NAME}"
           (cd release-out && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
@@ -133,7 +131,7 @@ jobs:
 
           - **构建日期**：${{ steps.meta.outputs.date }}（北京时间）
           - **提交版本**：\`${{ steps.meta.outputs.sha }}\`
-          - **安装包**：\`${{ steps.meta.outputs.apk }}\`（已剥离 395 MB PRoot Linux 容器，100% Android 原生运行）
+          - **安装包**：\`${{ steps.meta.outputs.apk }}\`（Kotlin + 内嵌 CPython 的原生 APK）
           - **校验文件**：\`SHA256SUMS.txt\`
 
           ### 最近变更

@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 import { spawnSync } from 'node:child_process'
-import { existsSync, readdirSync } from 'node:fs'
+import { existsSync } from 'node:fs'
 import { resolve } from 'node:path'
 
 console.log('=== Whale Assistant: Environment Doctor ===\n')
@@ -93,28 +93,6 @@ if (existsSync(keystoreProps)) {
   ok('android/keystore.properties is configured (Team signing active)')
 } else {
   warn('android/keystore.properties 未配置', '本地已支持纯 Debug 模式自动回退，若需发布 Release 请向团队索取密钥')
-}
-
-// 7. Submodule
-// Lite 每日构建不初始化 harness-web。远程账号名是 dphmoblie（不是 dphmobile）。
-// 只有非 Lite 的 rootfs / 官方前端适配才需要拉下来，所以未初始化是警告而不是失败。
-const harnessWebDir = resolve('harness-web')
-const harnessWebPopulated = existsSync(harnessWebDir) && readdirSync(harnessWebDir).some(name => name !== '.git')
-if (harnessWebPopulated) {
-  ok('Submodule harness-web is initialized (needed only for the non-Lite rootfs frontend)')
-} else {
-  warn(
-    'Submodule harness-web 未初始化（Lite 每日构建不需要它）',
-    '非 Lite 的 rootfs / 官方前端才要: git submodule update --init --recursive。远程是 https://github.com/dphmoblie/deepseek-harness-mobile-support.git',
-  )
-}
-
-// 8. PRoot runners
-const prootPath = resolve('android/app/src/main/jniLibs/arm64-v8a/libdsh_proot.so')
-if (existsSync(prootPath)) {
-  ok('PRoot native runner is present (non-Lite container builds only)')
-} else {
-  warn('PRoot 运行器 (libdsh_proot.so) 不在仓库里', 'Lite 构建本来就不打包它。只有非 Lite 容器构建才需要，见 android/README.md')
 }
 
 console.log('\n--- 诊断结果 ---')

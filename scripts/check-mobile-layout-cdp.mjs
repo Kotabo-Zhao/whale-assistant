@@ -1,15 +1,12 @@
 // 无 Playwright 的浏览器布局回归：直接驱动系统自带的 Edge/Chrome（headless）走
-// Chrome DevTools Protocol，跑与 scripts/check-mobile-layout.py 相同的三档视口
-// （363×800 / 800×363 / 1280×900），断言与截图落盘到 output/mobile-layout/。
+// Chrome DevTools Protocol，覆盖三档视口（363×800 / 800×363 / 1280×900），
+// 断言与截图落盘到 output/mobile-layout/。
 // 每档视口另跑一遍主题矩阵（系统偏好在浅色 / 深色下各来一次），确认外壳真的跟随系统
 // 主题、状态栏色与 src/theme.ts 的常量一致——这条路径在 jsdom 单测里是假的 matchMedia，
 // 只有真浏览器能验。
 //
-// 为什么另写一个：本机没有（也暂时装不上）Python playwright —— PyPI 与 npm registry
-// 都不可达，ms-playwright 浏览器缓存也不存在。系统 Edge/Chrome 本来就在，CDP 是它自带
-// 的调试协议，纯 Node（≥22 的全局 WebSocket 与 fetch）就能驱动，不需要任何依赖下载。
-// Playwright 版本（check-mobile-layout.py）保留不变：网络恢复后它仍是首选工具，
-// 两者的断言口径与输出目录刻意保持一致，便于对照。
+// 纯 Node（≥22 的全局 WebSocket 与 fetch）驱动系统 Edge/Chrome 自带的调试协议，
+// 不需要额外下载浏览器。
 //
 // 用法：
 //   pnpm run build                      # 先生成 dist
@@ -17,7 +14,7 @@
 //   node scripts/check-mobile-layout-cdp.mjs [--url http://127.0.0.1:4173/] [--browser <可执行文件>]
 import { spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
-import { mkdtemp, mkdir, readFile, readdir, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -206,45 +203,6 @@ class Page {
   }
 }
 
-// 官方设置面板的结构夹具：与 check-mobile-layout.py 同源（读运行时 profile 里已安装的
-// dsh-client-ui-settings-general 客户端包，抽出它的 CSS 再拼一个最小 DOM）。
-async function officialFixture() {
-  const pnpmDir = join(ROOT, 'scripts', 'runtime-profile', 'node_modules', '.pnpm')
-  if (!existsSync(pnpmDir)) return ''
-  // pnpm 的目录名带 peer 哈希（例如 @deepseek-ai+dsh-client-ui-_6c0a491d…），
-  // 所以按前缀扫，再逐个确认包路径存在——与 Python 版的 glob 口径一致。
-  const entries = (await readdir(pnpmDir)).filter(entry => entry.startsWith('@deepseek-ai+dsh-client-ui-'))
-  let clientPath = ''
-  for (const entry of entries) {
-    const candidate = join(pnpmDir, entry, 'node_modules', '@deepseek-ai', 'dsh-client-ui-settings-general', 'lib', 'client.js')
-    if (existsSync(candidate)) { clientPath = candidate; break }
-  }
-  if (!clientPath) return ''
-  const source = await readFile(clientPath, 'utf8')
-  let css = ''
-  for (const match of source.matchAll(/const css(?:\$\d+)? = ("(?:[^"\\]|\\.)*");/gu)) {
-    const value = JSON.parse(match[1])
-    if (value.includes('_navList')) { css = value; break }
-  }
-  if (!css) return ''
-  const prefix = /\.([A-Za-z0-9]+)_navList/u.exec(css)?.[1]
-  if (!prefix) return ''
-  const tabs = ['常规设置', '模型供应商', '插件管理', '设备工具', '权限设置', '高级设置']
-    .map(name => `<button class="${prefix}_navCell">${name}</button>`).join('')
-  const fields = Array.from({ length: 25 }, (_, index) =>
-    `<label style="display:block;margin:16px 0">配置项目 ${index}<input style="display:block;width:100%" value="示例设置"></label>`).join('')
-  return `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
-    <style>:root {--dsw-alias-bg-layer-2:white;--dsw-alias-label-primary:#17202b}
-    body {font:16px sans-serif;background:#eef2f8} input {box-sizing:border-box} ${css}</style></head>
-    <body><div class="${prefix}_overlay" role="presentation"><div class="${prefix}_mask"></div>
-    <div class="${prefix}_panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">
-    <nav class="${prefix}_nav"><div class="${prefix}_navTitle" id="settings-title">设置</div>
-    <div class="${prefix}_navList">${tabs}</div></nav><div class="${prefix}_content">
-    <div class="${prefix}_header"><span>常规设置</span><button id="close" aria-label="关闭设置">关闭</button></div>
-    <div class="${prefix}_options"><section data-slot="settings.section">${fields}
-    <button id="save">保存设置</button></section></div></div></div></div></body></html>`
-}
-
 // ---------------------------------------------------------------- 三档视口各自的检查
 
 // 引导只在全新存储里出现；每个视口 / 每种主题都用独立浏览器上下文，所以正常情况下每档都会走一遍。
@@ -369,87 +327,37 @@ async function checkTheme(page, url, width, height, theme) {
   return page.evaluate('getComputedStyle(document.body).backgroundColor')
 }
 
-async function readHarnessAndroidCss() {
-  try {
-    return await readFile(join(ROOT, 'harness-web', 'android.css'), 'utf8')
-  } catch (error) {
-    if (error && error.code === 'ENOENT') return null
-    throw error
-  }
-}
 
-async function checkSettingsDialog(page, width, height) {
-  const fixture = await officialFixture()
-  if (!fixture) return '跳过（未安装运行时 profile 依赖，或找不到官方设置客户端包）'
-  const androidCss = await readHarnessAndroidCss()
-  if (androidCss == null) return '跳过（harness-web 未初始化；Lite 每日构建不拉取该子模块）'
-  await page.evaluate(`(() => {
-    document.open()
-    document.write(${JSON.stringify(fixture)})
-    document.close()
-    const style = document.createElement('style')
-    style.textContent = ${JSON.stringify(androidCss)}
-    document.head.appendChild(style)
-    return true
-  })()`)
-  await sleep(200)
-
-  const box = await page.evaluate('(() => { const node = document.querySelector("[role=dialog]"); const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height } })()')
-  check(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, '设置弹窗越出视口')
-  const optionsWidth = await page.evaluate('document.querySelector("[class$=_options]").getBoundingClientRect().width')
-  check(optionsWidth >= (width < 900 ? width - 48 : 580), '设置正文被侧栏挤压')
-  const direction = await page.evaluate('getComputedStyle(document.querySelector("[class$=_navList]")).flexDirection')
-  check(direction === (width < 900 ? 'row' : 'column'), '分类导航方向错误')
-  if (width === 363) {
-    const scrollable = await page.evaluate('(() => { const node = document.querySelector("[class$=_navList]"); return node.scrollWidth > node.clientWidth })()')
-    check(scrollable, '窄屏分类应可横向滚动')
-    const advanced = await page.evaluate('(() => { const node = [...document.querySelectorAll("[class$=_navCell]")].find(item => (item.textContent ?? "").trim() === "高级设置"); if (!node) return false; node.click(); return true })()')
-    check(advanced, '点不到「高级设置」分类')
-  }
-  check(await page.clickReal('保存设置'), '点不到「保存设置」')
-  const scrolled = await page.evaluate('document.querySelector("[class$=_options]").scrollTop > 0')
-  check(scrolled, '底部设置没有滚动到可操作位置')
-  check(await page.clickText(['关闭设置']), '点不到「关闭设置」')
-  const closeVisible = await page.evaluate('(() => { const node = document.querySelector("[aria-label=\\"关闭设置\\"]"); return node !== null && node.getBoundingClientRect().width > 0 })()')
-  check(closeVisible, '关闭按钮必须持续可见')
-  await page.screenshot(`dsh-settings-fixture-${width}x${height}.png`)
-  return '通过'
-}
-
-// 压力档：同一份官方设置结构夹具，把一条分类名换成超长中文文案，并把文字整体放大 150%。
+// 压力档：在已经打开的设置页上注入超长文案，并把文字整体放大 150%。
 // 真机的系统字体放大走 WebView 的 textZoom（原生侧设置），浏览器回归里没有等价开关，
 // 这里用注入 `html { font-size: 150% }` 近似——验的是「长文案 + 放大后的文字会不会把
-// 版面挤破」，**不等于**真机 textZoom 的逐像素结果（口径已写进 docs/RELEASE_CHECKLIST.md）。
+// 版面挤破」，**不等于**真机 textZoom 的逐像素结果。
 const STRESS_LONG_TEXT = '这是一个非常长的设置分类名称用来验证超长中文文案在窄屏下不会把版面挤破更不能出现整页横向滚动'
-const STRESS_LABEL = `配置项目 ${'很长很长的标题'.repeat(6)}`
 
 async function checkSettingsStress(page, width, height) {
-  const fixture = await officialFixture()
-  if (!fixture) return '跳过（未安装运行时 profile 依赖，或找不到官方设置客户端包）'
-  const androidCss = await readHarnessAndroidCss()
-  if (androidCss == null) return '跳过（harness-web 未初始化；Lite 每日构建不拉取该子模块）'
-  const stressed = fixture.replace('高级设置', STRESS_LONG_TEXT).replace('配置项目 0', STRESS_LABEL)
+  const navSelector = navigationFor(width, height)
+  check(await page.evaluate(`(() => {
+    const el = document.querySelector(${JSON.stringify(navSelector)} + ' button[aria-label="我的"]')
+    if (!el?.offsetHeight) return false
+    el.click()
+    return true
+  })()`), '压力档：点不到「我的」')
+  await page.waitFor(`document.querySelector('.account-workspace')?.offsetHeight`, '压力档：没有打开设置')
   await page.evaluate(`(() => {
-    document.open()
-    document.write(${JSON.stringify(stressed)})
-    document.close()
     const style = document.createElement('style')
-    style.textContent = ${JSON.stringify(androidCss)} + 'html { font-size: 150% }'
+    style.textContent = 'html { font-size: 150% }'
     document.head.appendChild(style)
+    const node = document.createElement('p')
+    node.textContent = ${JSON.stringify(STRESS_LONG_TEXT)}
+    document.querySelector('.account-workspace').prepend(node)
     return true
   })()`)
   await sleep(200)
-
-  const box = await page.evaluate('(() => { const node = document.querySelector("[role=dialog]"); const rect = node.getBoundingClientRect(); return { x: rect.x, y: rect.y, width: rect.width, height: rect.height } })()')
-  check(box.x >= 0 && box.y >= 0 && box.x + box.width <= width + 1 && box.y + box.height <= height + 1, '压力档：设置弹窗越出视口')
   check(await page.evaluate('document.documentElement.scrollWidth <= innerWidth + 1'), '压力档：超长文案或放大文字导致整页横向溢出')
-  const optionsWidth = await page.evaluate('document.querySelector("[class$=_options]").getBoundingClientRect().width')
-  check(optionsWidth >= (width < 900 ? width - 48 : 580), '压力档：设置正文被侧栏挤压')
-  // 超长文案必须还在页面里（没被 CSS 整块藏掉），否则上面的断言会因为「东西不见了」而假通过。
   const longTextPresent = await page.evaluate(`document.body.innerText.includes(${JSON.stringify('这是一个非常长的设置分类名称')})`)
   check(longTextPresent, '压力档：超长分类名没有渲染出来，断言等于没验')
   await page.screenshot(`dsh-settings-stress-${width}x${height}.png`)
-  return `通过（正文 ${Math.round(optionsWidth)}px、文字 150%）`
+  return `通过（${width}x${height}，文字 150%）`
 }
 
 // ---------------------------------------------------------------- 主流程
@@ -533,10 +441,9 @@ async function main() {
       const mobile = width < 900
       const artifacts = await withPage(cdp, { width, height, mobile }, async page => {
         await checkShell(page, options.url, width, height)
-        const dialog = await checkSettingsDialog(page, width, height)
         const stress = await checkSettingsStress(page, width, height)
         check(page.failures.length === 0, `页面出现运行错误：${JSON.stringify(page.failures.slice(0, 3))}`)
-        return { dialog, stress }
+        return { stress }
       })
       // 主题矩阵：系统偏好浅 / 深各跑一遍，断言主题真的跟着走（而不是只有一套配色）。
       const backgrounds = {}
@@ -555,7 +462,6 @@ async function main() {
         width,
         height,
         外壳: '通过',
-        官方设置结构夹具: artifacts.dialog,
         长文本与放大: artifacts.stress,
         主题跟随: `通过（浅色 ${backgrounds.light} / 深色 ${backgrounds.dark}）`,
       })

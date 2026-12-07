@@ -1,4 +1,4 @@
-// 浏览器布局回归的两个脚本必须始终覆盖同一组视口、写同一个产物目录，并且能在这台
+// 浏览器布局回归脚本必须覆盖固定视口、写同一个产物目录，并且能在这台
 // 没有网络、没有 Playwright 的机器上跑起来。这些断言只读源码文本（本机跑不起浏览器时
 // 也能守卫口径），配合 scripts/check-mobile-layout-cdp.mjs 的实际运行结果使用。
 import assert from 'node:assert/strict'
@@ -10,38 +10,27 @@ import { fileURLToPath } from 'node:url'
 const appRoot = resolve(dirname(fileURLToPath(import.meta.url)), '..')
 const read = path => readFile(resolve(appRoot, path), 'utf8')
 
-const PLAYWRIGHT = 'scripts/check-mobile-layout.py'
 const CDP = 'scripts/check-mobile-layout-cdp.mjs'
 
-test('两套布局回归脚本覆盖同一组视口', async () => {
-  const python = await read(PLAYWRIGHT)
+test('布局回归覆盖三档视口', async () => {
   const javascript = await read(CDP)
-  const pythonViewports = [...python.matchAll(/\((\d+), (\d+)\)/gu)].map(match => `${match[1]}x${match[2]}`)
-  // 只取 VIEWPORTS 常量本身：诊断模式（--probe）里还有一处写死的 363×800。
   const block = /const VIEWPORTS = \[([\s\S]*?)\n\]/u.exec(javascript)
   assert.ok(block, 'check-mobile-layout-cdp.mjs 里找不到 VIEWPORTS 常量')
   const javascriptViewports = [...block[1].matchAll(/width: (\d+), height: (\d+)/gu)].map(match => `${match[1]}x${match[2]}`)
   const expected = ['363x800', '800x363', '1280x900']
-  assert.deepEqual(pythonViewports, expected, 'check-mobile-layout.py 的视口档位变了')
   assert.deepEqual(javascriptViewports, expected, 'check-mobile-layout-cdp.mjs 的视口档位变了')
-  // 防恒真：正则必须真的抓到三档，而不是两边都空。
-  assert.equal(pythonViewports.length, 3)
   assert.equal(javascriptViewports.length, 3)
 })
 
-test('两套布局回归脚本写同一个输出目录与同一份报告', async () => {
-  const python = await read(PLAYWRIGHT)
+test('布局回归写报告并覆盖外壳、长文本和主题', async () => {
   const javascript = await read(CDP)
-  for (const source of [python, javascript]) {
-    // 两处都要出现 output 与 mobile-layout（写法可以不同，目录口径必须一致）。
-    assert.ok(source.includes('output') && source.includes('mobile-layout'), '输出目录不一致')
-    assert.match(source, /report\.json/u, '缺少 report.json 产物')
-  }
-  // 报告的四个字段两边都要有，方便直接 diff 两次运行的结果。
-  for (const key of ['width', 'height', '外壳', '官方设置结构夹具']) {
-    assert.ok(python.includes(key), `check-mobile-layout.py 缺少报告字段 ${key}`)
+  assert.ok(javascript.includes('output') && javascript.includes('mobile-layout'), '输出目录不一致')
+  assert.match(javascript, /report\.json/u, '缺少 report.json 产物')
+  for (const key of ['width', 'height', '外壳', '长文本与放大', '主题跟随']) {
     assert.ok(javascript.includes(key), `check-mobile-layout-cdp.mjs 缺少报告字段 ${key}`)
   }
+  assert.equal(javascript.includes('官方设置结构夹具'), false)
+  assert.equal(javascript.includes('harness-web'), false)
 })
 
 test('CDP 版本只用 Node 内置模块，不引第三方依赖', async () => {
