@@ -2268,8 +2268,21 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_memory_delete" -> {
                     val id = args.str("id").trim()
                     require(id.isNotEmpty()) { "缺少记忆 UUID" }
-                    val res = CompanionMemoryStore(app).execute(JSONObject().put("op", "delete").put("id", id).toString(), fromPetTurn = true)
-                    ToolOutcome(name, "删除长期记忆", true, res, mutating = true)
+                    val res = CompanionMemoryStore(app).forgetForUndo(id)
+                    if (res.optBoolean("removed")) {
+                        ActivityLogStore.append(
+                            app,
+                            ActivityLogPolicy.Entry(
+                                id = "mem-${res.optString("undoToken")}",
+                                at = System.currentTimeMillis(),
+                                actor = "agent",
+                                what = "按你的要求忘掉了一条本地记忆",
+                                undoToken = res.optString("undoToken"),
+                                undoKind = "memory",
+                            ),
+                        )
+                    }
+                    ToolOutcome(name, if (res.optBoolean("removed")) "已忘掉这条记忆" else "没有找到这条记忆", true, res.toString(), mutating = true)
                 }
                 "whale_clipboard" -> {
                     val action = args.str("action", "get").trim().lowercase()

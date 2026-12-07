@@ -693,6 +693,8 @@ export interface KeepAliveState {
    * 时间戳可能因同毫秒内多次受理而无法区分先后，序号专门用来消除这种歧义。
    */
   turnCompletionSequence?: number
+  /** Build.MANUFACTURER。只用于点出本机更可能对上的省电设置，不参与权限判断。 */
+  manufacturer?: string
 }
 
 /**

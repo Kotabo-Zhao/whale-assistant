@@ -12,6 +12,13 @@ internal class CompanionDashboard(private val context: Context) {
     private val reminder get() = CompanionReminder(context)
     private val recurring get() = CompanionRecurringReminder(context)
 
+    private fun attachProvenance(rows: JSONArray) {
+        val now = System.currentTimeMillis()
+        for (i in 0 until rows.length()) {
+            rows.optJSONObject(i)?.let { MemoryProvenance.attachView(it, now) }
+        }
+    }
+
     private fun reviewedRows(rows: JSONArray): JSONArray = JSONArray().apply {
         for (i in 0 until rows.length()) {
             val original = rows.getJSONObject(i).toString()
@@ -48,6 +55,20 @@ internal class CompanionDashboard(private val context: Context) {
             return success(completed)
         }
         return when (op) {
+            "quietOverview" -> JSONObject()
+                .put("ok", true)
+                .put("metrics", QuietMetricsStore.snapshotJson(context))
+                .put("activity", ActivityLogStore.listJson(context))
+                .put("digestPending", InterruptionBroker.pendingDigestCount(context))
+            "quietMetricAck" -> {
+                QuietMetricsStore.recordAck(context, request.optLong("latencyMs", -1L))
+                JSONObject().put("ok", true)
+            }
+            "chatPresence" -> {
+                ChatPresence.note(request.optBoolean("visible", false))
+                JSONObject().put("ok", true)
+            }
+            "memoryForgetUndo" -> CompanionMemoryStore(context).restoreForgotten(text("token"))
             "assistantBriefings" -> JSONObject().put("items", JSONArray(WorkerReportInbox(context).briefings().takeLast(20).reversed()))
             "personaList" -> {
                 val res = CompanionPersonaStore(context).list()
@@ -344,6 +365,7 @@ internal class CompanionDashboard(private val context: Context) {
                 for (i in 0 until enrichedItems.length()) {
                     enrichedItems.optJSONObject(i)?.let { WhaleMemoryTaxonomy.enrichRow(it) }
                 }
+                attachProvenance(enrichedItems)
                 val watchArr = JSONArray().apply {
                     WhaleProactiveEngine.list(context).forEach { put(it.json()) }
                 }
@@ -370,7 +392,9 @@ internal class CompanionDashboard(private val context: Context) {
                 val before = request.opt("before") as? Number ?: throw IllegalArgumentException("记忆分页参数无效")
                 val revision = request.opt("revision") as? Number ?: throw IllegalArgumentException("记忆分页参数无效")
                 val page = memory.pageForUser(before.toLong(), revision.toLong())
-                JSONObject().put("items", reviewedRows(page.rows)).put("nextBefore", page.next ?: JSONObject.NULL).put("revision", page.revision)
+                val items = reviewedRows(page.rows)
+                attachProvenance(items)
+                JSONObject().put("items", items).put("nextBefore", page.next ?: JSONObject.NULL).put("revision", page.revision)
             }
             "memorySuggestionDismiss" -> { CompanionStore(context).dismissMemorySuggestion(text("id")); JSONObject().put("ok", true) }
             "memorySuggestionsReset" -> { CompanionStore(context).clearDismissedMemorySuggestions(); JSONObject().put("ok", true) }
@@ -608,6 +632,7 @@ internal class CompanionDashboard(private val context: Context) {
                 val pending = WhaleApprovalGate.take(context, id)
                     ?: return JSONObject().put("ok", false).put("error", "找不到这条待确认操作")
                 if (!accept) {
+                    QuietMetricsStore.bumpApprovals(context, declined = 1)
                     return JSONObject().put("ok", true).put("accepted", false).put("summary", pending.summary)
                 }
                 WhaleApprovalGate.markApproved(context, pending)

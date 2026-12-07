@@ -45,4 +45,15 @@ class WhaleProactiveEngineTest {
         assertEquals(listOf(item.id), retracted)
         assertEquals("done", updated.single().status)
     }
+
+    @Test
+    fun overdueCommitmentIsFollowedOnlyOnce() {
+        val now = 1_700_000_000_000L
+        val overdue = WhaleProactiveEngine.WatchItem("a", "面试", "project", now - 1_000L, "准备", followedUp = false)
+        val first = WhaleProactiveEngine.promptSelection(listOf(overdue), now, 4)
+        assertEquals(1, first.size)
+        val marked = WhaleProactiveEngine.markFollowed(listOf(overdue), first, now)
+        assertTrue(marked.single().followedUp)
+        assertTrue(WhaleProactiveEngine.promptSelection(marked, now, 4).isEmpty())
+    }
 }

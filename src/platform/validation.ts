@@ -1025,6 +1025,9 @@ export function validateKeepAliveState(value: unknown): KeepAliveState {
     ...(lastUpdatedAtMillis === undefined ? {} : { lastUpdatedAtMillis }),
     ...(lastTurnCompletedAtMillis === undefined ? {} : { lastTurnCompletedAtMillis }),
     ...(turnCompletionSequence === undefined ? {} : { turnCompletionSequence }),
+    ...(typeof state.manufacturer === 'string' && state.manufacturer.trim() !== '' && state.manufacturer.length <= 64
+      ? { manufacturer: state.manufacturer.trim() }
+      : {}),
   }
 }
 

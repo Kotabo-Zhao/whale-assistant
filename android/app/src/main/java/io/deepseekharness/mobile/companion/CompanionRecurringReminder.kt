@@ -9,7 +9,6 @@ import android.content.Context
 import android.content.Intent
 import android.net.Uri
 import androidx.core.app.NotificationCompat
-import io.deepseekharness.mobile.OverlayBallService
 import io.deepseekharness.mobile.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -164,19 +163,31 @@ internal class CompanionRecurringReminder(context: Context) {
             val manager = app.getSystemService(NotificationManager::class.java) ?: error("notification unavailable")
             manager.createNotificationChannel(NotificationChannel(CompanionReminderHealth.CHANNEL, "鲸鱼娘提醒", NotificationManager.IMPORTANCE_DEFAULT))
             check(CompanionReminderHealth.read(app) == CompanionReminderHealth.State.READY)
-            val openIntent = Intent(app, CompanionActivity::class.java)
-                .setAction("io.deepseekharness.mobile.SHOW_RECURRING")
-                .setData(Uri.parse("whale-reminder-view://local/$id"))
-                .putExtra("open_recurring_reminders", true)
-            val open = PendingIntent.getActivity(app, 0, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notification = NotificationCompat.Builder(app, CompanionReminderHealth.CHANNEL).setSmallIcon(R.drawable.ic_overlay_ball)
-                .setContentTitle("鲸鱼娘重复提醒").setContentText(row.getString("text")).setContentIntent(open).setAutoCancel(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
-            manager.notify("whale-recurring:$id", 0, notification)
+            val decision = InterruptionBroker.submit(
+                app,
+                InterruptionPolicy.Request(
+                    source = "reminder",
+                    dedupeKey = "recurring:$id:${row.optLong("nextAt", now)}",
+                    urgency = InterruptionPolicy.Urgency.URGENT,
+                    eventValue = 96,
+                    title = "鲸鱼娘重复提醒",
+                    body = row.getString("text"),
+                ),
+            ) { gate ->
+                val openIntent = Intent(app, CompanionActivity::class.java)
+                    .setAction("io.deepseekharness.mobile.SHOW_RECURRING")
+                    .setData(Uri.parse("whale-reminder-view://local/$id"))
+                    .putExtra("open_recurring_reminders", true)
+                val open = PendingIntent.getActivity(app, gate.notificationId, openIntent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+                val notification = NotificationCompat.Builder(app, CompanionReminderHealth.CHANNEL).setSmallIcon(R.drawable.ic_overlay_ball)
+                    .setContentTitle("鲸鱼娘重复提醒").setContentText(row.getString("text")).setContentIntent(open).setAutoCancel(true)
+                    .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+                manager.notify("whale-recurring:$id", gate.notificationId, notification)
+            }
+            check(decision.kind == InterruptionPolicy.Kind.NOTIFY || decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY)
         }
         row.put("last", if (result.isSuccess) "submitted" else "failed")
         save(rows)
-        if (result.isSuccess) OverlayBallService.companionRecurringConversationHint(row.getString("text"))
     }
     private fun next(row: JSONObject, now: Long) = CompanionRecurringPolicy.next(now, row.getInt("hour"), row.getInt("minute"), row.getInt("weekday"), ZoneId.systemDefault())
     private fun schedule(row: JSONObject) {

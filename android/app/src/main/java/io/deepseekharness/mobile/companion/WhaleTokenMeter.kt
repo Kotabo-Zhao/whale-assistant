@@ -193,6 +193,7 @@ internal object WhaleTokenMeter {
         model: String = "deepseek-chat",
         scene: String = "chat",
         reportedByApi: Boolean = true,
+        taskKey: String = "",
     ): Snapshot {
         val addPrompt = promptTokens.coerceAtLeast(0L)
         val addCompletion = completionTokens.coerceAtLeast(0L)
@@ -200,6 +201,8 @@ internal object WhaleTokenMeter {
         val current = snapshot(context)
         if (addPrompt == 0L && addCompletion == 0L) return current
         val addMicroYuan = estimateCostMicroYuan(addPrompt, addCompletion, addCacheHit, model)
+        if (taskKey.isNotEmpty()) TaskBudgetLedger.note(taskKey, addPrompt + addCompletion)
+        runCatching { QuietMetricsStore.addTokens(context, addPrompt + addCompletion, addMicroYuan) }
         val next = current.copy(
             promptTokens = current.promptTokens + addPrompt,
             cacheHitTokens = current.cacheHitTokens + addCacheHit,

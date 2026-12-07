@@ -166,6 +166,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
     private val tools = WhaleNativeToolRegistry(app)
     private val ledger = UnifiedExecutionLedger(app)
     @Volatile private var activeScene = "chat"
+    @Volatile private var activeBudgetKey = ""
 
     fun send(
         userMessage: String,
@@ -179,6 +180,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
         activeScene = if (isWorkerSession) "worker" else "chat"
+        activeBudgetKey = if (isWorkerSession) sessionId else ""
         val trimmed = userMessage.trim().ifEmpty { if (images.isNotEmpty()) "请帮我看看这张图片并给出实用建议。" else "" }
         require(trimmed.isNotEmpty()) { "请输入内容后再发送" }
 
@@ -517,6 +519,39 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
 
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         for (round in 0 until maxRounds) {
+            if (isWorkerSession) {
+                val verdict = TaskBudgetPolicy.evaluate(
+                    TaskBudgetLedger.elapsed(sessionId, System.currentTimeMillis()),
+                    TaskBudgetLedger.tokens(sessionId),
+                )
+                if (verdict == TaskBudgetPolicy.Verdict.PAUSE) {
+                    val line = "这一步的时间或额度到上限了，我先停一下。要继续就跟我说一声。"
+                    listener?.onDelta(line)
+                    finalReply = line
+                    ActivityLogStore.append(
+                        app,
+                        ActivityLogPolicy.Entry(
+                            id = "budget-$sessionId",
+                            at = System.currentTimeMillis(),
+                            actor = "routine",
+                            what = "后台任务到达时间或额度上限，已暂停并询问你",
+                            interrupted = true,
+                        ),
+                    )
+                    InterruptionBroker.submit(
+                        app,
+                        InterruptionPolicy.Request(
+                            source = "worker_question",
+                            dedupeKey = "budget:$sessionId",
+                            urgency = InterruptionPolicy.Urgency.URGENT,
+                            eventValue = 90,
+                            title = "后台任务先停一下",
+                            body = line,
+                        ),
+                    )
+                    break
+                }
+            }
             // 4. KV Prefix Cache 优先策略：上下文未达 20k 高水位前严禁原地篡改历史 tool 消息（保 85%~95% 前缀缓存命中）；
             //    仅超水位时对更早轮次（0 until round-1）做一次性批量观察掩码裁剪，兼顾缓存命中与极低内存/Token。
             val currentMsgChars = WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages)
@@ -723,7 +758,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     ) to 1L
                 }
                 val tier = WhaleConversationExperience.riskTier(p.fnName, p.fnArgs)
-                if (WhaleConversationExperience.requiresApproval(tier) &&
+                if (WhaleConversationExperience.requiresApproval(tier, p.fnName, p.fnArgs) &&
                     !WhaleApprovalGate.isApproved(app, sessionId, p.fnName, p.fnArgs)
                 ) {
                     val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)
@@ -852,10 +887,12 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                         needSchemaRefresh = true
                     }
                 }
-                val memoryId = if (p.fnName == "whale_memory_save" && outcome.ok) {
-                    WhaleConversationExperience.memoryIdFromPayload(outcome.payload).orEmpty()
-                } else {
-                    ""
+                val memoryId = when {
+                    p.fnName == "whale_memory_save" && outcome.ok ->
+                        WhaleConversationExperience.memoryIdFromPayload(outcome.payload).orEmpty()
+                    p.fnName == "whale_memory_delete" && outcome.ok ->
+                        WhaleConversationExperience.undoTokenFromPayload(outcome.payload).orEmpty()
+                    else -> ""
                 }
                 val jobId = runCatching { JSONObject(outcome.payload).optString("jobId") }.getOrDefault("")
                 val step = StepRecord(p.fnName, outcome.label, outcome.ok, dt, detail = memoryId.ifBlank { jobId })
@@ -1395,10 +1432,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 val cacheHit = WhaleTokenMeter.extractCacheHitTokens(usageObj)
                 if (pTok > 0L || cTok > 0L) {
                     usageAcc?.addReported(pTok, cacheHit)
-                    runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, endpoint.model, activeScene, reportedByApi = true) }
+                    runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, endpoint.model, activeScene, reportedByApi = true, taskKey = activeBudgetKey) }
                 }
             } else {
-                runCatching { WhaleTokenMeter.record(app, messages.toString().length / 3L, text.length / 4L, 0L, endpoint.model, activeScene, reportedByApi = false) }
+                runCatching { WhaleTokenMeter.record(app, messages.toString().length / 3L, text.length / 4L, 0L, endpoint.model, activeScene, reportedByApi = false, taskKey = activeBudgetKey) }
             }
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
                 ?: throw IllegalStateException("模型服务未返回有效内容")
@@ -1446,7 +1483,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     if (pTok > 0L || cTok > 0L) {
                         recordedUsage = true
                         usageAcc?.addReported(pTok, cacheHit)
-                        runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, model, activeScene, reportedByApi = true) }
+                        runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, model, activeScene, reportedByApi = true, taskKey = activeBudgetKey) }
                     }
                 }
                 val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
@@ -1502,7 +1539,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             }
         }
         if (!recordedUsage) {
-            runCatching { WhaleTokenMeter.record(app, promptCharsHint / 3L, contentBuilder.length.coerceAtLeast(12) / 2L, 0L, model, activeScene, reportedByApi = false) }
+            runCatching { WhaleTokenMeter.record(app, promptCharsHint / 3L, contentBuilder.length.coerceAtLeast(12) / 2L, 0L, model, activeScene, reportedByApi = false, taskKey = activeBudgetKey) }
         }
         return AssistantTurn(contentBuilder.toString(), toolCalls, reasoningBuilder.toString())
     }

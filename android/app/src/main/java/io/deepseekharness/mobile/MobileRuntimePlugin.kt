@@ -4733,6 +4733,7 @@ class MobileRuntimePlugin : Plugin() {
         // 两个进程内字段无条件出现：前端把缺省当 0，但语义上它们总是有意义的。
         .put("lastTurnCompletedAtMillis", lastTurnCompletedAtMillis.coerceAtLeast(0L))
         .put("turnCompletionSequence", turnCompletionSequence.coerceAtLeast(0L))
+        .put("manufacturer", android.os.Build.MANUFACTURER.orEmpty())
         .also { json ->
             lastPhase?.let { json.put("lastPhase", it.wireValue) }
             json.put("lastUpdatedAtMillis", lastUpdatedAtMillis.coerceAtLeast(0L))
@@ -4995,7 +4996,29 @@ class MobileRuntimePlugin : Plugin() {
                 val control = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.RunControl()
                 activeNativeChats[requestId] = control
                 try {
-                    val result = engine.send(message, history, sessionId, listener, control = control, images = images)
+                    val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
+                    val result = if (offered != null) {
+                        listener.onDelta(offered.reply)
+                        offered
+                    } else if (io.deepseekharness.mobile.companion.OfflineQueuePolicy.shouldQueue(
+                            io.deepseekharness.mobile.companion.DeviceConditions.isOnline(context),
+                            message,
+                        )
+                    ) {
+                        io.deepseekharness.mobile.companion.OfflineRequestQueue.enqueue(context, message)
+                        val queued = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.ChatResult(
+                            reply = "现在离线，我先记下了。联网后会自动接着做，并只提醒你一次。",
+                            steps = emptyList(),
+                            model = "local",
+                            elapsedMs = 0L,
+                            mode = "offline_queued",
+                        )
+                        listener.onDelta(queued.reply)
+                        queued
+                    } else {
+                        val sent = engine.send(message, history, sessionId, listener, control = control, images = images)
+                        io.deepseekharness.mobile.companion.OfferRoutineStore.observe(context, message, sent)
+                    }
                     if (!result.cancelled && result.reply.isNotBlank()) {
                         runCatching {
                             io.deepseekharness.mobile.companion.WhaleSharedChatStore.appendTurn(

@@ -2432,6 +2432,22 @@ button:disabled {
 
 
 /* onboarding */
+.onboarding-banner {
+  position: fixed;
+  z-index: 40;
+  top: calc(12px + env(safe-area-inset-top));
+  left: 12px;
+  right: 12px;
+  max-height: 70vh;
+  overflow: auto;
+  pointer-events: none;
+}
+.onboarding-banner .onboarding-dialog {
+  pointer-events: auto;
+  position: relative;
+  margin: 0 auto;
+  max-height: 70vh;
+}
 .onboarding-dialog {
   max-width: 520px;
   display: flex;

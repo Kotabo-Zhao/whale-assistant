@@ -119,32 +119,115 @@ internal object WhaleScheduledTaskManager {
                 next.put(item)
             }
         }
-        saveRaw(app, next)
-        val target = matched ?: return
-        val baseTask = target.optString("task")
-        val monitorUrl = target.optString("monitorUrl")
-        val task = if (monitorUrl.isNotBlank()) {
-            WhaleConversationExperience.monitorTaskPrompt(
-                baseTask,
-                monitorUrl,
-                target.optString("monitorOp", "contains"),
-                target.optString("monitorValue"),
-            )
-        } else {
-            baseTask
+        val target = matched
+        if (target != null && target.optString("monitorUrl").isNotBlank()) {
+            runLocalMonitor(app, target, System.currentTimeMillis())
+            saveRaw(app, next)
+            return
         }
-        val titlePrefix = if (monitorUrl.isNotBlank()) "监控：" else "定时任务："
-        runCatching {
+        saveRaw(app, next)
+        if (target == null) return
+        WhaleBackgroundRecovery.onWorkerArmed(app)
+        WorkerRuntimeWake.submit(
+            context = app,
+            task = target.optString("task"),
+            mode = "create",
+            title = "定时任务：" + target.optString("title"),
+            needs = "none",
+            sourceSession = null,
+        )
+    }
+
+    private fun runLocalMonitor(app: Context, item: JSONObject, now: Long) {
+        val title = item.optString("title").ifBlank { "监控" }
+        val conditions = DeviceConditions.read(app)
+        if (HeavyWorkPolicy.monitorPaused(conditions.batteryPercent, conditions.powerSave)) {
+            ActivityLogStore.append(
+                app,
+                ActivityLogPolicy.Entry(
+                    id = "monitor-pause-${item.optString("id")}-$now",
+                    at = now,
+                    actor = "monitor",
+                    what = "电量低或正在省电，这次先不检查「$title」",
+                ),
+            )
+            return
+        }
+        val fetched = runCatching { WhaleWebFetcher.fetch(item.optString("monitorUrl"), context = app) }.getOrNull()
+        val page = fetched?.content.orEmpty()
+        val tick = MonitorEdge.onTick(
+            page = page,
+            op = item.optString("monitorOp", "contains"),
+            threshold = item.optString("monitorValue"),
+            previous = MonitorEdge.readState(item),
+            nowMs = now,
+            fetchFailed = fetched == null || !fetched.ok || page.isBlank(),
+            allowModel = HeavyWorkPolicy.modelAllowed(conditions.charging, conditions.wifi),
+        )
+        MonitorEdge.writeState(item, tick.next)
+        if (tick.digestNote != null) {
+            InterruptionBroker.submit(
+                app,
+                InterruptionPolicy.Request(
+                    source = "monitor",
+                    dedupeKey = "monitor-fail:${item.optString("id")}:${tick.next.failures}",
+                    urgency = InterruptionPolicy.Urgency.DIGEST,
+                    eventValue = 20,
+                    title = title,
+                    body = tick.digestNote,
+                ),
+            )
+        }
+        if (tick.alert) {
+            InterruptionBroker.submit(
+                app,
+                InterruptionPolicy.Request(
+                    source = "monitor",
+                    dedupeKey = "monitor-edge:${item.optString("id")}:${tick.next.lastCheckAt}",
+                    urgency = InterruptionPolicy.Urgency.NORMAL,
+                    eventValue = 80,
+                    title = "监控到了变化",
+                    body = "$title：${tick.next.lastValue.take(80)}",
+                ),
+            )
+            WhaleSuperagentRelay.enqueueRelay(
+                app,
+                "monitor:${item.optString("id")}:${tick.next.lastCheckAt}",
+                "monitor",
+                title,
+                "监控条件刚刚满足。页面摘要：${tick.next.lastValue.take(400)}",
+            )
+        }
+        if (tick.runModel) {
             WhaleBackgroundRecovery.onWorkerArmed(app)
             WorkerRuntimeWake.submit(
                 context = app,
-                task = task,
+                task = WhaleConversationExperience.monitorTaskPrompt(
+                    item.optString("task"),
+                    item.optString("monitorUrl"),
+                    item.optString("monitorOp", "contains"),
+                    item.optString("monitorValue"),
+                ),
                 mode = "create",
-                title = titlePrefix + target.optString("title"),
+                title = "监控：$title",
                 needs = "none",
                 sourceSession = null,
             )
         }
+        ActivityLogStore.append(
+            app,
+            ActivityLogPolicy.Entry(
+                id = "monitor-${item.optString("id")}-$now",
+                at = now,
+                actor = "monitor",
+                what = when {
+                    tick.alert -> "监控「$title」刚满足条件，已提醒一次"
+                    tick.runModel -> "监控「$title」页面太薄，这次才请模型看一眼"
+                    tick.digestNote != null -> "监控「$title」抓取失败，记进摘要，没有单独响铃"
+                    else -> "检查了监控「$title」，没有新的变化"
+                },
+            ),
+        )
     }
 
     @Synchronized

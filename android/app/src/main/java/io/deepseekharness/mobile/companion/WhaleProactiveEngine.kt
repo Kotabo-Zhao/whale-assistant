@@ -32,6 +32,8 @@ internal object WhaleProactiveEngine {
         val actionHint: String,
         val status: String = "open", // open | snoozed | done | dismissed
         val createdAtMs: Long = System.currentTimeMillis(),
+        /** 到期后只跟进一次。旧数据没有这个字段时当作还没跟进。 */
+        val followedUp: Boolean = false,
     ) {
         fun json(): JSONObject = JSONObject()
             .put("id", id)
@@ -41,6 +43,7 @@ internal object WhaleProactiveEngine {
             .put("actionHint", actionHint)
             .put("status", status)
             .put("createdAtMs", createdAtMs)
+            .put("followedUp", followedUp)
     }
 
     private val timeCueOffsetsHours: List<Pair<Regex, Long>> = listOf(
@@ -124,6 +127,34 @@ internal object WhaleProactiveEngine {
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getInt(KEY_UNANSWERED_STREAK, 0)
 
+    fun dismissedStreak(context: Context): Int =
+        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getInt(KEY_DISMISSED_STREAK, 0)
+
+    fun minutesSinceLastPrompt(context: Context, nowMs: Long = System.currentTimeMillis()): Long {
+        val last = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_PROMPT_MS, 0L)
+        if (last <= 0L || nowMs < last) return 10_000L
+        return (nowMs - last) / 60_000L
+    }
+
+    /** 还没到期的可以出现在上下文里；已经到期的只跟进一次。 */
+    fun promptSelection(items: List<WatchItem>, nowMs: Long, limit: Int): List<WatchItem> {
+        val windowMs = 36L * 3_600_000L
+        return items.filter { item ->
+            if (item.status !in setOf("open", "snoozed")) return@filter false
+            if (item.dueAtMs > nowMs + windowMs) return@filter false
+            if (item.dueAtMs <= nowMs && item.followedUp) return@filter false
+            true
+        }.take(limit.coerceAtLeast(0))
+    }
+
+    fun markFollowed(items: List<WatchItem>, shown: List<WatchItem>, nowMs: Long): List<WatchItem> {
+        val dueIds = shown.filter { it.dueAtMs <= nowMs && !it.followedUp }.map { it.id }.toSet()
+        if (dueIds.isEmpty()) return items
+        return items.map { if (it.id in dueIds) it.copy(followedUp = true) else it }
+    }
+
     fun list(context: Context, includeClosed: Boolean = false): List<WatchItem> {
         val raw = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .getString(KEY_ITEMS, null) ?: return emptyList()
@@ -142,6 +173,7 @@ internal object WhaleProactiveEngine {
                     actionHint = o.optString("actionHint", ""),
                     status = status,
                     createdAtMs = o.optLong("createdAtMs", 0L),
+                    followedUp = o.optBoolean("followedUp", false),
                 ),
             )
         }
@@ -187,10 +219,10 @@ internal object WhaleProactiveEngine {
 
     fun buildDynamicWatchlistPrompt(context: Context, nowMs: Long = System.currentTimeMillis()): String {
         val quietBackoff = unansweredStreak(context) >= 2
-        val windowMs = if (quietBackoff) 2L * 3_600_000L else 36L * 3_600_000L
-        val upcoming = list(context, includeClosed = false)
-            .filter { it.dueAtMs <= nowMs + windowMs }
-            .take(if (quietBackoff) 1 else 3)
+        val all = list(context, includeClosed = true)
+        val upcoming = promptSelection(all, nowMs, if (quietBackoff) 1 else 3)
+        val marked = markFollowed(all, upcoming, nowMs)
+        if (marked !== all) persist(context, marked)
         if (upcoming.isEmpty()) return ""
         return buildString {
             append("[近期主动关注事项（如与当前话题相关可自然顺带跟进，无需生硬播报）]\n")

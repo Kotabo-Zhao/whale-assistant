@@ -16,7 +16,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
   - **Prefix Cache 友好结构**：静态角色人设与核心工具规则固定在 `system` 提示词中；主人档案、当前时间、未完成待办、Worker 摘要、目标图、Playbook、Skill/MCP 目录、RAG 片段与动态世界书统一注入在最新 `user` 消息前，避免破坏服务端前缀缓存。
   - **全双工控制（`RunControl`）**：支持推理中即时打断重跑与工具间隙无缝插话注入。
   - **瞬时故障重试与慢工具自动转后台**：基于 `WhaleSuperagentCore.isTransientFailure` 对 408/429/5xx 与网络抖动执行指数退避重试，用户可见层说「网络有点慢，我再试一次」。前台慢工具（联网、代码、MCP、远程执行等，见 `WhaleConversationExperience.SLOW_HANDOFF_TOOLS`）超过 **25 秒**自动提升为后台 Worker（`promoted_to_background`），并拉起前台服务。进程被杀后由开机恢复和 `setAndAllowWhileIdle` 闹钟续跑，不需要等下一条用户消息；Doze 下闹钟可能延迟数分钟。
-  - **开工确认与分段消息**：进入回合后立刻用本地模板发 `ack`（不等主模型）；带工具调用的那一轮文字作为 `interim` 留下，终稿不会盖掉。快捷回复只在明确下一步时出现。对外发送、删除、安装、支付在执行前走 `WhaleApprovalGate`。
+  - **开工确认与分段消息**：进入回合后立刻用本地模板发 `ack`（不等主模型）；带工具调用的那一轮文字作为 `interim` 留下，终稿不会盖掉。快捷回复只在明确下一步时出现。对外发送、付款和不可恢复的删除每次都走 `WhaleApprovalGate`。主人亲口要求忘掉的单条本地记忆立刻删除并给出 10 分钟撤销。安装类批准保留 12 小时。
   - **Playbook 自动沉淀**：连续成功 ≥3 步的屏控路径自动提炼写入 `WhalePlaybookStore`。
 - **DeepSeek Harness 原语集合（`companion/WhaleHarnessCore.kt`）**：
   - `RepeatToolGuard`：递归键排序规范化 JSON 参数，连续 `3/5/8` 次分级提醒、`10` 次硬熔断（用户新输入或 `steer` 重置）。
@@ -70,3 +70,11 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 | `companion/WhaleAutoMemoryObserver.kt` | 自动收藏与截屏采集严格跳过银行/钱包/支付/密码管理器包名及含密码输入控件的窗口 |
 | `companion/PetControlProtection.kt` | 防止悬浮桌宠自身窗口干扰目标应用控屏或触发误自锁 |
 | `shizuku/RootCommandGuard.kt` & `RootSecurityWrapper.kt` | Root 命令去转义/引号归一化拦截刷机、块设备直写、核心分区改写与关闭 SELinux；无挂载命名空间降级时自动启用 `STRICT_RULES` |
+
+## 4. 无感与贴心（打扰门控）
+
+通知、提醒、监控和后台任务完成都先经过 `companion/InterruptionPolicy.kt`，再由 `InterruptionBroker` 发出。正在看对话时不响铃；非紧急事项避开默认 22:00–08:00、勿扰和每日 3 条上限，多余的进早间或晚间摘要。每条通知使用自己的 id，旧通道保留。本地指标和安静记录在设置首页可见，不上传。
+
+监控用 `MonitorEdge` 在本机判断条件，只在「没满足 → 满足」时提醒一次。断网请求进 `OfflineRequestQueue`。后台任务有时间和 token 上限。Android 12+ 从后台拉起前台服务被拒绝时记入 `PendingRecovery`，下次打开再续，不再用空的 `runCatching` 吞掉。保活、悬浮球和虚拟副屏仍使用带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 的 `specialUse`。
+
+重复请求只提议一次（`OfferRoutinePolicy`），主人确认后才建例行。记忆副本带上来源说明；推断且未确认的记忆不能拿去对外发消息或付款。细则见 [QUIET_AMBIENT.md](QUIET_AMBIENT.md)。

@@ -18,13 +18,35 @@ internal object WhaleBackgroundRecovery {
 
     fun onWorkerArmed(context: Context) {
         val app = context.applicationContext
-        runCatching { HarnessKeepAliveService.start(app) }
+        val outcome = HarnessKeepAliveService.start(app)
+        if (outcome != ForegroundStartPolicy.Outcome.STARTED) {
+            ActivityLogStore.append(
+                app,
+                ActivityLogPolicy.Entry(
+                    id = "fgs-${outcome.name}-${System.currentTimeMillis()}",
+                    at = System.currentTimeMillis(),
+                    actor = "agent",
+                    what = "前台服务没有拉起来（${outcome.name}）。任务仍在，打开应用后会继续。",
+                ),
+            )
+        }
         arm(app)
     }
 
     fun kick(context: Context, includeLongTasks: Boolean) {
         val app = context.applicationContext
-        runCatching { HarnessKeepAliveService.start(app) }
+        val outcome = HarnessKeepAliveService.start(app)
+        if (outcome == ForegroundStartPolicy.Outcome.BLOCKED_FROM_BACKGROUND) {
+            ActivityLogStore.append(
+                app,
+                ActivityLogPolicy.Entry(
+                    id = "fgs-kick-${System.currentTimeMillis()}",
+                    at = System.currentTimeMillis(),
+                    actor = "agent",
+                    what = "这次仍不能从后台拉起前台服务，等回到前台再续。",
+                ),
+            )
+        }
         Thread({
             runCatching { WhaleSuperagentRelay.resumeInterruptedIfNeeded(app) }
             if (includeLongTasks) {

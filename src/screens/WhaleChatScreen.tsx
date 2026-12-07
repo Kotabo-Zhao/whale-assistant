@@ -78,6 +78,7 @@ interface ActionReceipt {
   followUpPrompt?: string
   followUpLabel?: string
   undoId?: string
+  undoKind?: 'delete' | 'restore'
 }
 
 const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> = [
@@ -224,6 +225,18 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         view: 'assistant-memory',
         actionLabel: '查看记忆',
         undoId: step.detail,
+        undoKind: 'delete',
+      })
+    } else if (step.tool === 'whale_memory_delete' && !seen.has('mem-forget')) {
+      seen.add('mem-forget')
+      receipts.push({
+        key: 'mem-forget',
+        kind: 'memory',
+        title: '已忘掉这条记忆',
+        view: 'assistant-memory',
+        actionLabel: '查看记忆',
+        undoId: step.detail,
+        undoKind: 'restore',
       })
     } else if ((step.tool === 'whale_workshop_draft' || step.tool === 'whale_workshop_activate') && !seen.has('ws')) {
       seen.add('ws')
@@ -363,6 +376,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   useEffect(() => {
     void refreshLiveMood()
   }, [refreshLiveMood])
+  useEffect(() => {
+    void bridge.companionDashboard?.({ operation: 'chatPresence', visible: isVisible && document.visibilityState === 'visible' })
+  }, [bridge, isVisible])
   const [slashOpen, setSlashOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
@@ -393,6 +409,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
   const activeRequestRef = useRef<string | null>(null)
+  const awaitingAckAtRef = useRef(0)
   const pendingFollowUpRef = useRef<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -476,9 +493,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }))
   }
 
-  const undoMemory = async (id: string) => {
+  const undoMemory = async (id: string, kind: ActionReceipt['undoKind'] = 'delete') => {
     try {
-      await bridge.companionDashboard?.({ operation: 'memoryUndo', id })
+      if (kind === 'restore') {
+        await bridge.companionDashboard?.({ operation: 'memoryForgetUndo', token: id })
+      } else {
+        await bridge.companionDashboard?.({ operation: 'memoryUndo', id })
+      }
     } catch { /* 撤销失败时回执仍留着，用户可以去记忆页处理 */ }
   }
 
@@ -652,6 +673,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         }
         setStreamingSteps(prev => [...prev, event.step!])
       } else if (event.type === 'ack' || event.type === 'interim' || event.type === 'progress' || event.type === 'approval' || event.type === 'task_update') {
+        if (event.type === 'ack' && awaitingAckAtRef.current > 0) {
+          const latencyMs = Date.now() - awaitingAckAtRef.current
+          awaitingAckAtRef.current = 0
+          void bridge.companionDashboard?.({ operation: 'quietMetricAck', latencyMs })
+        }
         if (event.type === 'interim' && event.text) {
           setStreamingText(prev => peelStreamedInterim(prev, event.text || ''))
           pendingDelta = peelStreamedInterim(pendingDelta, event.text)
@@ -1031,6 +1057,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
 
     const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
+    awaitingAckAtRef.current = Date.now()
     const userMsg: WhaleChatMessage = {
       id: `u-${Date.now()}`,
       role: 'user',
@@ -1623,7 +1650,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                             <button
                               type="button"
                               className="whale-receipt-btn"
-                              onClick={() => { void undoMemory(receipt.undoId!) }}
+                              onClick={() => { void undoMemory(receipt.undoId!, receipt.undoKind) }}
                             >
                               {t('撤销')}
                             </button>

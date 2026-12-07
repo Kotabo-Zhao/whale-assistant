@@ -13,7 +13,6 @@ import android.net.Uri
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
-import io.deepseekharness.mobile.OverlayBallService
 import io.deepseekharness.mobile.R
 import org.json.JSONArray
 import org.json.JSONObject
@@ -104,14 +103,32 @@ internal class CompanionReminder(private val context: Context) {
         val manager = context.getSystemService(NotificationManager::class.java)
         if (manager == null || !manager.areNotificationsEnabled()) { row.put("state", "failed"); save(rows); return }
         manager.createNotificationChannel(NotificationChannel("companion_reminders", "鲸鱼娘提醒", NotificationManager.IMPORTANCE_DEFAULT))
-        val open = PendingIntent.getActivity(context, 0, Intent(context, CompanionActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-        val notification = NotificationCompat.Builder(context, "companion_reminders").setSmallIcon(R.drawable.ic_overlay_ball)
-            .setContentTitle("鲸鱼娘提醒").setContentText(row.getString("text")).setContentIntent(open).setAutoCancel(true)
-            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+        val decision = InterruptionBroker.submit(
+            context,
+            InterruptionPolicy.Request(
+                source = "reminder",
+                dedupeKey = "reminder:$id",
+                urgency = InterruptionPolicy.Urgency.URGENT,
+                eventValue = 96,
+                title = "鲸鱼娘提醒",
+                body = row.getString("text"),
+            ),
+        ) { gate ->
+            val open = PendingIntent.getActivity(context, 0, Intent(context, CompanionActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val notification = NotificationCompat.Builder(context, "companion_reminders").setSmallIcon(R.drawable.ic_overlay_ball)
+                .setContentTitle("鲸鱼娘提醒").setContentText(row.getString("text")).setContentIntent(open).setAutoCancel(true)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
+            manager.notify(gate.notificationId, notification)
+        }
         try {
-            manager.notify(id.hashCode(), notification)
-            row.put("state", "delivered"); save(rows)
-            OverlayBallService.companionHint("有一条提醒，请查看通知。")
+            if (decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
+                WhaleSuperagentRelay.enqueueRelay(context, "reminder:$id", "reminder", "提醒", row.getString("text"))
+            }
+            if (decision.kind == InterruptionPolicy.Kind.NOTIFY || decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
+                row.put("state", "delivered"); save(rows)
+            } else {
+                row.put("state", "failed"); save(rows)
+            }
         } catch (_: Exception) { row.put("state", "failed"); save(rows) }
     }
 
