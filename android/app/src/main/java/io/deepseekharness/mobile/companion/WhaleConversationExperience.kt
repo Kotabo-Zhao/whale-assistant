@@ -61,7 +61,7 @@ internal object WhaleConversationExperience {
         4. 区分「已验证」和「未验证」：没实际跑过、没读到的内容，明确说没验证。
         5. 快捷回复胶囊只在确有明确下一步时输出，不是每条都带。
         6. 预计超过约 30 秒或多步骤时，先说一句再调用 whale_worker_submit 转到后台；用户说「在后台」时系统也会直接派发。
-        7. 对外发消息、删除、安装和支付会由系统在执行前拦住并请主人确认，不要假装已经做完。
+        7. 对外发消息、付款和不可恢复的删除每次都要主人确认。主人亲口说忘掉的本地记忆会立刻删除并可以撤销，不要再为这件事要一张确认卡。安装类操作确认后 12 小时内可以记住，过期重新问。
     """.trimIndent()
 
     fun composeAck(userMessage: String, plannedFirstStep: String = ""): String {
@@ -137,6 +137,39 @@ internal object WhaleConversationExperience {
     }
 
     fun requiresApproval(tier: RiskTier): Boolean = tier.rank >= RiskTier.EXTERNAL_SEND.rank
+
+    /** 主人亲口要求删除的单条本地记忆不弹确认卡，改为立刻删除并给出撤销。 */
+    fun isUserRequestedMemoryForget(tool: String, argsJson: String): Boolean {
+        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
+        return inner == "whale_memory_delete"
+    }
+
+    fun requiresApproval(tier: RiskTier, tool: String, argsJson: String): Boolean {
+        if (isUserRequestedMemoryForget(tool, argsJson)) return false
+        return requiresApproval(tier)
+    }
+
+    enum class ApprovalRetention { NEVER, TIMED }
+
+    const val APPROVAL_TTL_MS = 12L * 60L * 60L * 1000L
+
+    /**
+     * 发给别人、付款、不可恢复的删除：每次都问。
+     * 安装类可以在同一指纹上记住 12 小时。本地记忆删除不走批准。
+     */
+    fun approvalRetention(tool: String, argsJson: String = "{}"): ApprovalRetention {
+        if (isUserRequestedMemoryForget(tool, argsJson)) return ApprovalRetention.NEVER
+        val tier = riskTier(tool, argsJson)
+        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
+        if (tier == RiskTier.PAYMENT || tier == RiskTier.DESTRUCTIVE) return ApprovalRetention.NEVER
+        if (tier == RiskTier.EXTERNAL_SEND && inner !in INSTALL_TOOLS) return ApprovalRetention.NEVER
+        return ApprovalRetention.TIMED
+    }
+
+    fun undoTokenFromPayload(payload: String): String? {
+        val token = runCatching { JSONObject(payload).optString("undoToken") }.getOrNull()?.trim().orEmpty()
+        return token.takeIf { it.startsWith("mf-") }
+    }
 
     fun approvalSummary(tool: String, argsJson: String): String {
         val args = runCatching { JSONObject(argsJson) }.getOrNull()

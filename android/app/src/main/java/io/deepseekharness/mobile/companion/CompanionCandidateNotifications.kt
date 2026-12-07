@@ -32,16 +32,26 @@ internal object CompanionCandidateNotifications {
         val rebased = rebaseAfterClockRollback(now, previous)
         if (rebased != previous) prefs.edit().putLong("last_sent", rebased).apply()
         if (!due(now, rebased)) return@synchronized
-        runCatching {
+        val decision = InterruptionBroker.submit(
+            context,
+            InterruptionPolicy.Request(
+                source = "candidate",
+                dedupeKey = "candidate:${now / INTERVAL}",
+                urgency = InterruptionPolicy.Urgency.NORMAL,
+                eventValue = 48,
+                title = "鲸鱼娘助手",
+                body = "可能有待处理事项，点击查看。",
+            ),
+        ) { gate ->
             manager.createNotificationChannel(NotificationChannel(CHANNEL, "鲸鱼娘候选事项", NotificationManager.IMPORTANCE_DEFAULT))
-            if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return@runCatching
+            if (manager.getNotificationChannel(CHANNEL)?.importance == NotificationManager.IMPORTANCE_NONE) return@submit
             val intent = Intent(context, CompanionActivity::class.java).putExtra("open_notification_candidates", true)
-            val open = PendingIntent.getActivity(context, 0x444e, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
+            val open = PendingIntent.getActivity(context, gate.notificationId, intent, PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
             val note = NotificationCompat.Builder(context, CHANNEL).setSmallIcon(R.drawable.ic_overlay_ball)
                 .setContentTitle("鲸鱼娘助手").setContentText("可能有待处理事项，点击查看。")
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).setContentIntent(open).setAutoCancel(true).build()
-            manager.notify(0x44534804, note)
-            prefs.edit().putLong("last_sent", now).apply()
+            manager.notify(gate.notificationId, note)
         }
+        if (decision.kind != InterruptionPolicy.Kind.DROP) prefs.edit().putLong("last_sent", now).apply()
     }
 }

@@ -115,6 +115,9 @@ internal object WhaleSuperagentRelay {
             createdAtMs = System.currentTimeMillis(),
         )
         runCatching { db(context).insertOutbox(item) }
+        if (item.source != "tool_approval") {
+            runCatching { QuietMetricsStore.bumpUnsolicited(context) }
+        }
         WhaleAppControlBus.emit(item.busPayload())
         return item
     }
@@ -160,6 +163,7 @@ internal object WhaleSuperagentRelay {
     // -------------------------------------------------------------------------
 
     fun recordWorkerStarted(context: Context, workerId: String, title: String, prompt: String) {
+        runCatching { QuietMetricsStore.bumpTasks(context, started = 1) }
         runCatching {
             db(context).upsertWorker(
                 PersistedWorker(

@@ -110,4 +110,17 @@ class WhaleConversationExperienceTest {
         assertTrue(text.contains("未验证"))
         assertTrue(text.contains("不是每条都带"))
     }
+
+    @Test
+    fun memoryForgetSkipsTheCardAndDangerousApprovalsAreNotCached() {
+        val forget = """{"id":"11111111-1111-1111-1111-111111111111"}"""
+        val tier = WhaleConversationExperience.riskTier("whale_memory_delete", forget)
+        assertFalse(WhaleConversationExperience.requiresApproval(tier, "whale_memory_delete", forget))
+        assertTrue(WhaleConversationExperience.requiresApproval(WhaleConversationExperience.riskTier("whale_knowledge_delete", """{"id":"1"}"""), "whale_knowledge_delete", """{"id":"1"}"""))
+        assertEquals(WhaleConversationExperience.ApprovalRetention.NEVER, WhaleConversationExperience.approvalRetention("whale_share_text", """{"text":"hi"}"""))
+        assertEquals(WhaleConversationExperience.ApprovalRetention.NEVER, WhaleConversationExperience.approvalRetention("whale_phone_action", """{"target":"确认支付"}"""))
+        assertEquals(WhaleConversationExperience.ApprovalRetention.TIMED, WhaleConversationExperience.approvalRetention("whale_py_install", """{"name":"requests"}"""))
+        assertEquals("mf-11111111-5", WhaleConversationExperience.undoTokenFromPayload("""{"undoToken":"mf-11111111-5"}"""))
+        assertEquals(null, WhaleConversationExperience.undoTokenFromPayload("""{"undoToken":"11111111-1111-1111-1111-111111111111"}"""))
+    }
 }

@@ -127,45 +127,44 @@ internal object WhaleNativeLiveNotification {
         }
     }
 
-    /** 任务完成或需要确认：高重要性渠道，带提示音，点开回到主对话。进行中进度仍走低重要性渠道。 */
-    fun notifySettled(context: Context, title: String, subtitle: String) {
+    /**
+     * 任务完成或需要确认。走统一打扰门控：正在看对话不响，静默时段和非紧急事项进摘要。
+     * 每条任务用自己的通知 id，不再共用 [DONE_NOTIFICATION_ID]。旧的完成渠道保留，避免升级时删掉用户已调整的渠道。
+     */
+    fun notifySettled(
+        context: Context,
+        title: String,
+        subtitle: String,
+        taskId: String = "",
+        needsConfirmation: Boolean = false,
+    ) {
         if (!isNativeNotifEnabled(context)) return
+        ensureLegacyDoneChannel(context)
+        val key = taskId.trim().ifBlank { title.trim() }
+        InterruptionBroker.submit(
+            context,
+            InterruptionPolicy.Request(
+                source = if (needsConfirmation) "worker_question" else "worker_done",
+                dedupeKey = "worker:$key:${if (needsConfirmation) "ask" else "done"}",
+                urgency = if (needsConfirmation) InterruptionPolicy.Urgency.URGENT else InterruptionPolicy.Urgency.NORMAL,
+                eventValue = if (needsConfirmation) 92 else 72,
+                title = title,
+                body = subtitle,
+            ),
+        )
+    }
+
+    private fun ensureLegacyDoneChannel(context: Context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         runCatching {
-            val app = context.applicationContext
-            val nm = app.getSystemService(NotificationManager::class.java) ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (nm.getNotificationChannel(DONE_CHANNEL_ID) == null) {
-                    val ch = NotificationChannel(
-                        DONE_CHANNEL_ID,
-                        "任务完成提醒",
-                        NotificationManager.IMPORTANCE_HIGH,
-                    ).apply {
-                        description = "后台任务完成或需要你确认时提醒，点开回到对话"
-                        enableVibration(true)
-                    }
-                    nm.createNotificationChannel(ch)
-                }
+            val nm = context.applicationContext.getSystemService(NotificationManager::class.java) ?: return
+            if (nm.getNotificationChannel(DONE_CHANNEL_ID) == null) {
+                nm.createNotificationChannel(
+                    NotificationChannel(DONE_CHANNEL_ID, "任务完成提醒", NotificationManager.IMPORTANCE_HIGH).apply {
+                        description = "旧版任务完成渠道，保留给已经调整过通知设置的设备。新的完成提醒走「任务与监控」。"
+                    },
+                )
             }
-            val openIntent = Intent(app, MainActivity::class.java)
-                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
-            val piFlags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            } else {
-                PendingIntent.FLAG_UPDATE_CURRENT
-            }
-            val openPi = PendingIntent.getActivity(app, DONE_NOTIFICATION_ID, openIntent, piFlags)
-            val notif = NotificationCompat.Builder(app, DONE_CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_overlay_ball)
-                .setContentTitle(title.take(36))
-                .setContentText(subtitle.take(80))
-                .setContentIntent(openPi)
-                .setAutoCancel(true)
-                .setOnlyAlertOnce(false)
-                .setCategory(NotificationCompat.CATEGORY_STATUS)
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
-                .build()
-            nm.notify(DONE_NOTIFICATION_ID, notif)
         }
     }
 

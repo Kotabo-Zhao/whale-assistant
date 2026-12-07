@@ -136,6 +136,7 @@
              同时由 Shizuku 官方 API_V23 权限保护，未获 Shizuku 授权的调用方无法访问。 -->
         <activity android:name=".companion.CompanionActivity" android:exported="false" android:theme="@style/AppTheme.Harness" />
         <receiver android:name=".companion.CompanionReminderReceiver" android:exported="false" />
+        <receiver android:name=".companion.InterruptionDismissReceiver" android:exported="false" />
         <receiver android:name=".companion.CompanionRecurringReceiver" android:exported="false" />
         <receiver android:name=".companion.CompanionRecurringClockReceiver" android:exported="false">
             <intent-filter>

@@ -55,42 +55,73 @@ class WhaleWorkerReplyReceiver : BroadcastReceiver() {
 
         fun notifyAskUser(context: Context, workerId: String, title: String, question: String) {
             val app = context.applicationContext
-            val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                if (nm.getNotificationChannel(CHANNEL_ID) == null) {
-                    nm.createNotificationChannel(
-                        NotificationChannel(CHANNEL_ID, "后台任务提问与进展", NotificationManager.IMPORTANCE_HIGH)
+            InterruptionBroker.submit(
+                app,
+                InterruptionPolicy.Request(
+                    source = "worker_question",
+                    dedupeKey = "worker:$workerId:question",
+                    urgency = InterruptionPolicy.Urgency.URGENT,
+                    eventValue = 94,
+                    title = "需要确认：$title",
+                    body = question,
+                ),
+            ) { decision ->
+                val nm = app.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return@submit
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (nm.getNotificationChannel(CHANNEL_ID) == null) {
+                        nm.createNotificationChannel(
+                            NotificationChannel(CHANNEL_ID, "后台任务提问与进展", NotificationManager.IMPORTANCE_HIGH),
+                        )
+                    }
+                }
+                val notifId = decision.notificationId
+                val replyIntent = Intent(app, WhaleWorkerReplyReceiver::class.java).apply {
+                    action = ACTION_QUICK_REPLY
+                    putExtra(EXTRA_WORKER_ID, workerId)
+                    putExtra(EXTRA_NOTIF_ID, notifId)
+                }
+                val flags = PendingIntent.FLAG_UPDATE_CURRENT or
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
+                val replyPi = PendingIntent.getBroadcast(app, notifId, replyIntent, flags)
+                val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
+                    .setLabel("直接回复继续执行…")
+                    .build()
+                val replyAction = NotificationCompat.Action.Builder(
+                    R.drawable.ic_overlay_ball,
+                    "快捷回复",
+                    replyPi,
+                ).addRemoteInput(remoteInput).build()
+                val open = Intent(app, io.deepseekharness.mobile.MainActivity::class.java)
+                    .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_REORDER_TO_FRONT)
+                    .putExtra(InterruptionBroker.EXTRA_OPENED, "worker:$workerId:question")
+                val openPi = PendingIntent.getActivity(
+                    app,
+                    notifId + 17,
+                    open,
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+                )
+                val note = NotificationCompat.Builder(app, CHANNEL_ID)
+                    .setSmallIcon(R.drawable.ic_overlay_ball)
+                    .setContentTitle("需要确认：$title")
+                    .setContentText(question)
+                    .setStyle(NotificationCompat.BigTextStyle().bigText(question))
+                    .setPriority(NotificationCompat.PRIORITY_HIGH)
+                    .setContentIntent(openPi)
+                    .setAutoCancel(true)
+                    .addAction(replyAction)
+                    .build()
+                runCatching { nm.notify(notifId, note) }.onFailure { error ->
+                    ActivityLogStore.append(
+                        app,
+                        ActivityLogPolicy.Entry(
+                            id = "ask-fail-$workerId",
+                            at = System.currentTimeMillis(),
+                            actor = "worker_question",
+                            what = "提问通知没发出去（${error.javaClass.simpleName}）",
+                        ),
                     )
                 }
             }
-            val notifId = 8400 + (workerId.hashCode() and 0x3FF)
-            val replyIntent = Intent(app, WhaleWorkerReplyReceiver::class.java).apply {
-                action = ACTION_QUICK_REPLY
-                putExtra(EXTRA_WORKER_ID, workerId)
-                putExtra(EXTRA_NOTIF_ID, notifId)
-            }
-            val flags = PendingIntent.FLAG_UPDATE_CURRENT or
-                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
-            val replyPi = PendingIntent.getBroadcast(app, notifId, replyIntent, flags)
-            val remoteInput = RemoteInput.Builder(KEY_REPLY_TEXT)
-                .setLabel("直接回复继续执行…")
-                .build()
-            val replyAction = NotificationCompat.Action.Builder(
-                R.drawable.ic_overlay_ball,
-                "快捷回复",
-                replyPi,
-            ).addRemoteInput(remoteInput).build()
-
-            val note = NotificationCompat.Builder(app, CHANNEL_ID)
-                .setSmallIcon(R.drawable.ic_overlay_ball)
-                .setContentTitle("鲸鱼娘需要确认：$title")
-                .setContentText(question)
-                .setStyle(NotificationCompat.BigTextStyle().bigText(question))
-                .setPriority(NotificationCompat.PRIORITY_HIGH)
-                .setAutoCancel(true)
-                .addAction(replyAction)
-                .build()
-            runCatching { nm.notify(notifId, note) }
         }
     }
 }

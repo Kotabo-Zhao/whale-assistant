@@ -359,7 +359,10 @@ internal object WhaleExecutionRouter {
                 app,
                 title = if (ok) "已整理好：$title" else "需要确认：$title",
                 subtitle = digest.replace("\n", " ").take(72),
+                taskId = workerId,
+                needsConfirmation = !ok,
             )
+            QuietMetricsStore.bumpTasks(app, succeeded = if (ok) 1 else 0, lost = if (ok) 0 else 0)
         }
         WhaleAppControlBus.emit(org.json.JSONObject().put("action", "refresh"))
     }
