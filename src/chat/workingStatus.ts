@@ -95,6 +95,11 @@ export function phraseFromPhase(raw: string): WorkPhrase | null {
   const category = sep >= 0 ? value.slice(0, sep).trim() : ''
   const text = (sep >= 0 ? value.slice(sep + 1) : value).trim()
   if (isWorkPhrase(text)) return text
+  const dotIdx = text.indexOf(' · ')
+  if (dotIdx > 0) {
+    const head = text.slice(0, dotIdx).trim()
+    if (isWorkPhrase(head)) return head
+  }
   if (category === 'confirm' || lower === 'approval') return '正在等你确认'
   if (category === 'analyzing' || category === 'synthesizing' || lower === 'synthesizing' || lower.startsWith('analyzing')) {
     return '正在整理结果'
@@ -212,4 +217,59 @@ export function visibleWorkerStep(raw: string): string {
     return phraseFromPhase(value) || '正在想'
   }
   return value
+}
+
+/** 从实时阶段或步骤提取干净的真实状态副摘要（域名、查询词、文件名、并行项数等），绝不泄露工具名或 JSON。 */
+export function workStatusDetail(input: {
+  phase?: string
+  stepLabel?: string
+  stepCount?: number
+  approvalPending?: boolean
+}): string {
+  if (input.approvalPending) return '等待你的操作'
+  const rawPhase = (input.phase || '').trim()
+  if (rawPhase) {
+    const sep = rawPhase.indexOf('|')
+    const body = (sep >= 0 ? rawPhase.slice(sep + 1) : rawPhase).trim()
+    const dotIdx = body.indexOf(' · ')
+    if (dotIdx > 0) {
+      const tail = body.slice(dotIdx + 3).trim()
+      if (tail && !hasTool(tail) && !/[{}[\]]/.test(tail)) {
+        return tail.slice(0, 22)
+      }
+    }
+    const quoted = /「([^」]{1,16})」/.exec(body)
+    if (quoted && !hasTool(quoted[1])) return `「${quoted[1]}」`
+    const host = /(?:抓取网页|读取网页|打开网页)\s+([a-z0-9.-]+\.[a-z]{2,})/i.exec(body)
+    if (host) return host[1].slice(0, 20)
+  }
+  const step = (input.stepLabel || '').trim()
+  if (step && !hasTool(step) && !/[{}[\]]/.test(step) && !isWorkPhrase(step) && step.length <= 22) {
+    return step
+  }
+  if ((input.stepCount ?? 0) > 1 && rawPhase.toLowerCase().includes('synthesiz')) {
+    return `已汇总 ${input.stepCount} 步结果`
+  }
+  return ''
+}
+
+/** 结合引擎原始分类与主短语决定最贴切的状态动画图标。 */
+export function workStatusCategory(input: { phase?: string; phrase: WorkPhrase }): string {
+  const raw = (input.phase || '').trim().toLowerCase()
+  const sep = raw.indexOf('|')
+  const cat = sep >= 0 ? raw.slice(0, sep).trim() : raw
+  if (
+    cat === 'reasoning' ||
+    cat === 'analyzing' ||
+    cat === 'code' ||
+    cat === 'web' ||
+    cat === 'file' ||
+    cat === 'memory' ||
+    cat === 'tasks' ||
+    cat === 'phone' ||
+    cat === 'worker'
+  ) {
+    return cat
+  }
+  return phraseCategory(input.phrase)
 }

@@ -1298,3 +1298,235 @@ body {
   font-size: 0.84rem !important;
   line-height: 1.5 !important;
 }
+
+
+/* ============================================================================
+ * 11. FLAGSHIP 4-THEME CONVERSATION STATUS ANIMATION (WorkingIndicator)
+ * Live presence capsule + real-state detail pill + micro-pulse dots
+ * ============================================================================ */
+@keyframes whaleCapsuleSheen {
+  0% { transform: translateX(-120%) skewX(-18deg); opacity: 0; }
+  25% { opacity: 0.65; }
+  65% { opacity: 0.65; }
+  100% { transform: translateX(260%) skewX(-18deg); opacity: 0; }
+}
+
+@keyframes whaleStatusDotWave {
+  0%, 80%, 100% { transform: translateY(0) scale(0.78); opacity: 0.35; }
+  40% { transform: translateY(-2.5px) scale(1.1); opacity: 1; }
+}
+
+@keyframes whalePixelScan {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+.whale-grok-status-row {
+  position: relative;
+  overflow: hidden;
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 8px !important;
+  width: auto !important;
+  max-width: 100% !important;
+  padding: 7px 13px 7px 10px !important;
+  border-radius: 999px;
+  transition: background-color 180ms ease, border-color 180ms ease;
+}
+
+.whale-grok-status-row .whale-grok-status-label {
+  flex: 0 0 auto !important;
+  font-size: 13px !important;
+  font-weight: 620 !important;
+  letter-spacing: -0.01em;
+}
+
+.whale-grok-status-detail {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-weight: 500;
+  line-height: 1.3;
+  color: var(--muted);
+  opacity: 0.88;
+}
+
+.whale-status-pulse-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 2px;
+  flex-shrink: 0;
+}
+
+.whale-status-pulse-dots i {
+  display: block;
+  width: 4px;
+  height: 4px;
+  border-radius: 999px;
+  background: var(--accent, var(--blue));
+  animation: whaleStatusDotWave 1.25s cubic-bezier(0.37, 0, 0.63, 1) infinite;
+}
+
+.whale-status-pulse-dots i:nth-child(2) { animation-delay: 0.16s; }
+.whale-status-pulse-dots i:nth-child(3) { animation-delay: 0.32s; }
+
+/* Theme 1: Cute — VisionOS Iridescent Liquid Glass Presence Capsule */
+:root[data-style='cute'] .whale-grok-status-row {
+  background: var(--lg-surface) !important;
+  backdrop-filter: blur(22px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(22px) saturate(200%) !important;
+  border: 1px solid var(--line-strong) !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+}
+
+:root[data-style='cute'] .whale-grok-status-row.is-shimmering::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 42%;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 255, 255, 0.55) 50%,
+    transparent 100%
+  );
+  pointer-events: none;
+  animation: whaleCapsuleSheen 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+:root[data-style='cute'][data-theme='dark'] .whale-grok-status-row.is-shimmering::after {
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(130, 200, 255, 0.22) 50%,
+    transparent 100%
+  );
+}
+
+:root[data-style='cute'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #1868f2 0%, #3cb5ff 42%, #e86ca8 72%, #1868f2 100%) !important;
+  background-size: 240% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+:root[data-style='cute'][data-theme='dark'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #7cc4ff 0%, #c8b6ff 45%, #ff9dce 75%, #7cc4ff 100%) !important;
+  background-size: 240% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+/* Theme 2: Simple — Dieter Rams × Braun Architectural Precision Bar */
+:root[data-style='simple'] .whale-grok-status-row {
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 4px !important;
+  box-shadow: none !important;
+  padding: 6px 11px 6px 9px !important;
+}
+
+:root[data-style='simple'] .grok-vec-svg {
+  color: var(--accent) !important;
+  filter: none !important;
+}
+
+:root[data-style='simple'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, var(--muted) 0%, var(--ink) 48%, var(--muted) 96%) !important;
+  background-size: 220% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+:root[data-style='simple'] .whale-status-pulse-dots i {
+  border-radius: 1px !important;
+  background: var(--accent) !important;
+}
+
+/* Theme 3: Usagi — Hand-Inked Buttercream Stationery Sticker */
+:root[data-style='usagi'] .whale-grok-status-row {
+  background: var(--surface) !important;
+  border: 1.6px solid var(--manga-ink) !important;
+  border-radius: 14px 16px 13px 15px !important;
+  box-shadow: var(--manga-sh-sm) !important;
+  padding: 6px 12px 6px 10px !important;
+}
+
+:root[data-style='usagi'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #8c5a2b 0%, #3d2616 48%, #c9791c 88%) !important;
+  background-size: 220% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+:root[data-style='usagi'][data-theme='dark'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #d6ba99 0%, #ffe478 50%, #ffbdd0 88%) !important;
+  background-size: 220% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+}
+
+:root[data-style='usagi'] .whale-status-pulse-dots i {
+  background: #e88d14 !important;
+}
+
+/* Theme 4: Pixel — 16-Bit HD-2D Antique-Gold RPG Status Bar */
+:root[data-style='pixel'] .whale-grok-status-row {
+  background: var(--surface) !important;
+  border: 2px solid #f2c94c !important;
+  border-radius: 0 !important;
+  box-shadow: inset 2px 2px 0 var(--px-hi), 3px 3px 0 #05040a !important;
+  padding: 6px 11px 6px 9px !important;
+}
+
+:root[data-style='pixel'] .grok-vec-svg.is-pixel {
+  color: #f2c94c !important;
+  filter: drop-shadow(1px 1px 0 #05040a) !important;
+  image-rendering: pixelated;
+}
+
+:root[data-style='pixel'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #9893b5 0%, #f2c94c 50%, #44c97e 85%, #9893b5 100%) !important;
+  background-size: 220% 100% !important;
+  -webkit-background-clip: text !important;
+  background-clip: text !important;
+  color: transparent !important;
+  animation: whalePixelScan 2.4s steps(10) infinite !important;
+}
+
+:root[data-style='pixel'] .whale-status-pulse-dots i {
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 0 !important;
+  background: #44c97e !important;
+}
+
+/* Reduced Motion Respect for New Status Capsule Effects */
+.whale-grok-status-row.is-reduced-motion::after,
+.whale-grok-status-row.is-reduced-motion .whale-status-pulse-dots i {
+  animation: none !important;
+}
+
+.whale-grok-status-row.is-reduced-motion::after {
+  display: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whale-grok-status-row::after,
+  .whale-status-pulse-dots i {
+    animation: none !important;
+  }
+  .whale-grok-status-row::after {
+    display: none !important;
+  }
+}

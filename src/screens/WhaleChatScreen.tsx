@@ -37,7 +37,7 @@ import usagiAvatar from '../assets/usagi-avatar.png'
 import pixelWhaleAvatar from '../assets/whale-pixel-avatar.png'
 import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
-import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusLabel } from '../chat/workingStatus'
+import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusCategory, workStatusDetail, workStatusLabel } from '../chat/workingStatus'
 import { ChatMediaCard } from '../components/ChatMediaCard'
 import { ChatWidgetCard } from '../components/ChatWidgetCard'
 import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
@@ -1250,12 +1250,20 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
   }, [sending])
 
-  const workLabel = useMemo(() => {
+  const workStatus = useMemo(() => {
     const approvalPending = liveParts.some(part =>
       part.kind === 'card' && part.card.type === 'approval' && part.card.state !== 'accepted' && part.card.state !== 'declined',
     )
-    const tool = streamingSteps[streamingSteps.length - 1]?.tool
-    return workStatusLabel({ phase: streamingPhase, tool, approvalPending })
+    const latestStep = streamingSteps[streamingSteps.length - 1]
+    const label = workStatusLabel({ phase: streamingPhase, tool: latestStep?.tool, approvalPending })
+    const detail = workStatusDetail({
+      phase: streamingPhase,
+      stepLabel: latestStep?.label,
+      stepCount: streamingSteps.length,
+      approvalPending,
+    })
+    const category = workStatusCategory({ phase: streamingPhase, phrase: label })
+    return { label, detail, category }
   }, [liveParts, streamingPhase, streamingSteps])
 
   const renderReceiptIcon = (kind: ActionReceipt['kind']) => {
@@ -1769,7 +1777,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         {sending && (
           <div className="whale-msg whale-msg-assistant">
             <WorkingIndicator
-              label={workLabel}
+              label={workStatus.label}
+              detail={workStatus.detail}
+              category={workStatus.category}
               active={!streamingText.trim()}
               elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
             />

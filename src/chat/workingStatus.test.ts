@@ -6,6 +6,8 @@ import {
   visibleApprovalSummary,
   visibleStepLabel,
   visibleWorkerStep,
+  workStatusCategory,
+  workStatusDetail,
   workStatusLabel,
 } from './workingStatus'
 
@@ -76,5 +78,17 @@ describe('debug reasoning switch', () => {
     expect(debugReasoningEnabled()).toBe(false)
     window.localStorage.setItem(DEBUG_REASONING_STORAGE_KEY, '1')
     expect(debugReasoningEnabled()).toBe(true)
+  })
+})
+
+describe('work status real-state detail & category', () => {
+  it('extracts clean live context without leaking tool names or JSON', () => {
+    expect(workStatusLabel({ phase: 'web|正在读网页 · github.com' })).toBe('正在读网页')
+    expect(workStatusDetail({ phase: 'web|正在读网页 · github.com' })).toBe('github.com')
+    expect(workStatusDetail({ phase: 'memory|正在查资料 · 「今天天气」' })).toBe('「今天天气」')
+    expect(workStatusDetail({ phase: 'worker|正在整理结果 · 3 项并行' })).toBe('3 项并行')
+    expect(workStatusDetail({ phase: 'web|正在读网页 · whale_web_fetch' })).toBe('')
+    expect(workStatusDetail({ phase: 'synthesizing', stepCount: 3 })).toBe('已汇总 3 步结果')
+    expect(workStatusCategory({ phase: 'file|正在写东西', phrase: '正在写东西' })).toBe('file')
   })
 })

@@ -44,6 +44,151 @@ export function AgentStatusIcon({ style, category }: AgentStatusIconProps) {
   const cat = normalizeCategory(category)
   const cls = `grok-vec-svg is-${style} is-${cat}`
 
+  if (style === 'pixel') {
+    switch (cat) {
+      case 'reasoning':
+        // 16-bit 像素沙漏脉冲
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="5" y="3" width="14" height="2" />
+            <rect className="gv-fill" x="5" y="19" width="14" height="2" />
+            <rect className="gv-fill" x="7" y="5" width="2" height="4" />
+            <rect className="gv-fill" x="15" y="5" width="2" height="4" />
+            <rect className="gv-fill" x="9" y="9" width="6" height="2" />
+            <rect className="gv-fill gv-core" x="11" y="11" width="2" height="2" />
+            <rect className="gv-fill" x="9" y="13" width="6" height="2" />
+            <rect className="gv-fill" x="7" y="15" width="2" height="4" />
+            <rect className="gv-fill" x="15" y="15" width="2" height="4" />
+            <rect className="gv-fill gv-dot-2" x="10" y="17" width="4" height="2" />
+          </svg>
+        )
+      case 'analyzing':
+        // 16-bit 像素棱镜双阶波
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <g className="gv-rock">
+              <rect className="gv-fill" x="10" y="3" width="4" height="2" />
+              <rect className="gv-fill" x="8" y="5" width="2" height="2" />
+              <rect className="gv-fill" x="14" y="5" width="2" height="2" />
+              <rect className="gv-fill" x="5" y="8" width="2" height="8" />
+              <rect className="gv-fill" x="17" y="8" width="2" height="8" />
+              <rect className="gv-fill" x="8" y="17" width="2" height="2" />
+              <rect className="gv-fill" x="14" y="17" width="2" height="2" />
+              <rect className="gv-fill" x="10" y="19" width="4" height="2" />
+            </g>
+            <rect className="gv-fill gv-core" x="10" y="10" width="4" height="4" />
+          </svg>
+        )
+      case 'code':
+        // 16-bit 像素终端 >_
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="2" y="4" width="20" height="2" />
+            <rect className="gv-fill" x="2" y="18" width="20" height="2" />
+            <rect className="gv-fill" x="2" y="6" width="2" height="12" />
+            <rect className="gv-fill" x="20" y="6" width="2" height="12" />
+            <rect className="gv-fill" x="6" y="9" width="2" height="2" />
+            <rect className="gv-fill" x="8" y="11" width="2" height="2" />
+            <rect className="gv-fill" x="6" y="13" width="2" height="2" />
+            <rect className="gv-fill gv-blink" x="12" y="14" width="6" height="2" />
+          </svg>
+        )
+      case 'web':
+        // 16-bit 像素罗盘星标
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="7" y="3" width="10" height="2" />
+            <rect className="gv-fill" x="7" y="19" width="10" height="2" />
+            <rect className="gv-fill" x="3" y="7" width="2" height="10" />
+            <rect className="gv-fill" x="19" y="7" width="2" height="10" />
+            <g className="gv-spin-slow">
+              <rect className="gv-fill" x="11" y="6" width="2" height="12" />
+              <rect className="gv-fill" x="6" y="11" width="12" height="2" />
+            </g>
+            <rect className="gv-fill gv-core" x="10" y="10" width="4" height="4" />
+          </svg>
+        )
+      case 'file':
+        // 16-bit 像素卷轴
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="5" y="3" width="14" height="2" />
+            <rect className="gv-fill" x="5" y="19" width="14" height="2" />
+            <rect className="gv-fill" x="5" y="5" width="2" height="14" />
+            <rect className="gv-fill" x="17" y="5" width="2" height="14" />
+            <rect className="gv-fill gv-dot-1" x="9" y="8" width="6" height="2" />
+            <rect className="gv-fill gv-dot-2" x="9" y="12" width="6" height="2" />
+            <rect className="gv-fill gv-dot-3" x="9" y="16" width="4" height="2" />
+          </svg>
+        )
+      case 'memory':
+        // 16-bit 像素金星
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill gv-core" x="11" y="3" width="2" height="18" />
+            <rect className="gv-fill gv-core" x="3" y="11" width="18" height="2" />
+            <rect className="gv-fill gv-dot-1" x="7" y="7" width="2" height="2" />
+            <rect className="gv-fill gv-dot-2" x="15" y="7" width="2" height="2" />
+            <rect className="gv-fill gv-dot-3" x="7" y="15" width="2" height="2" />
+            <rect className="gv-fill gv-dot-1" x="15" y="15" width="2" height="2" />
+          </svg>
+        )
+      case 'tasks':
+        // 16-bit 像素任务勾选框
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="4" y="4" width="16" height="2" />
+            <rect className="gv-fill" x="4" y="18" width="16" height="2" />
+            <rect className="gv-fill" x="4" y="6" width="2" height="12" />
+            <rect className="gv-fill" x="18" y="6" width="2" height="12" />
+            <rect className="gv-fill gv-dot-1" x="8" y="12" width="2" height="2" />
+            <rect className="gv-fill gv-dot-2" x="10" y="14" width="2" height="2" />
+            <rect className="gv-fill gv-dot-3" x="12" y="12" width="2" height="2" />
+            <rect className="gv-fill gv-dot-3" x="14" y="10" width="2" height="2" />
+          </svg>
+        )
+      case 'phone':
+        // 16-bit 像素雷达脉冲
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill gv-dot-1" x="6" y="4" width="12" height="2" />
+            <rect className="gv-fill gv-dot-1" x="6" y="18" width="12" height="2" />
+            <rect className="gv-fill gv-dot-2" x="4" y="6" width="2" height="12" />
+            <rect className="gv-fill gv-dot-2" x="18" y="6" width="2" height="12" />
+            <rect className="gv-fill gv-core" x="10" y="10" width="4" height="4" />
+          </svg>
+        )
+      case 'worker':
+        // 16-bit 像素任务旗帜
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <rect className="gv-fill" x="6" y="4" width="2" height="16" />
+            <g className="gv-rock">
+              <rect className="gv-fill" x="8" y="5" width="8" height="2" />
+              <rect className="gv-fill" x="8" y="7" width="10" height="2" />
+              <rect className="gv-fill" x="8" y="9" width="6" height="2" />
+            </g>
+            <rect className="gv-fill gv-dot-2" x="16" y="15" width="3" height="3" />
+          </svg>
+        )
+      default:
+        // 16-bit 像素鲸鱼尾鳍 + 跃动像素气泡
+        return (
+          <svg className={cls} viewBox="0 0 24 24" width="22" height="22" shapeRendering="crispEdges" aria-hidden="true">
+            <g className="gv-rock">
+              <rect className="gv-fill" x="5" y="7" width="4" height="2" />
+              <rect className="gv-fill" x="15" y="7" width="4" height="2" />
+              <rect className="gv-fill" x="7" y="9" width="10" height="2" />
+              <rect className="gv-fill" x="10" y="11" width="4" height="4" />
+              <rect className="gv-fill" x="11" y="15" width="2" height="4" />
+            </g>
+            <rect className="gv-fill gv-float-1" x="5" y="15" width="2" height="2" />
+            <rect className="gv-fill gv-float-2" x="17" y="14" width="2" height="2" />
+          </svg>
+        )
+    }
+  }
+
   if (style === 'usagi') {
     switch (cat) {
       case 'thinking':

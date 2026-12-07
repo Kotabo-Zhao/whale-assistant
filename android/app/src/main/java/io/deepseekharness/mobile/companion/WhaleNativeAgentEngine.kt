@@ -880,8 +880,8 @@ internal class WhaleNativeAgentEngine(
                 for (group in groups) {
                     if (control?.cancelled?.get() == true) break
                     if (group.parallel) {
-                        val phrase = WorkStatusPhrase.forTools(group.items.map { it.fnName })
-                        listener?.onPhase("worker|$phrase")
+                        val phrase = WorkStatusPhrase.parallelSummary(group.items.map { it.fnName })
+                            listener?.onPhase("worker|$phrase")
                         onProgress?.invoke(round + 1, phrase, finalReply)
                         val futures = parallelToolPool.invokeAll(group.items.map { p -> Callable { runSingle(p) } })
                         futures.forEach { f ->
@@ -895,8 +895,8 @@ internal class WhaleNativeAgentEngine(
                         for (p in group.items) {
                             if (control?.cancelled?.get() == true) break
                             val (cat, _) = describeRealAction(p.fnName, p.fnArgs)
-                            val phrase = WorkStatusPhrase.forTool(p.fnName, p.fnArgs)
-                            listener?.onPhase("$cat|$phrase")
+                            val phrase = WorkStatusPhrase.liveSummary(p.fnName, p.fnArgs)
+                        listener?.onPhase("$cat|$phrase")
                             onProgress?.invoke(round + 1, phrase, finalReply)
                             executed.add(runSingle(p))
                         }
