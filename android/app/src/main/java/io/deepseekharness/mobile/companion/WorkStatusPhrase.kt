@@ -114,6 +114,68 @@ internal object WorkStatusPhrase {
         return null
     }
 
+
+    /** 带真实上下文摘要的一行状态（不含原始工具名、JSON 或敏感字段）。 */
+    fun liveSummary(fnName: String, args: String = ""): String {
+        val base = forTool(fnName, args)
+        val hint = extractHumanHint(fnName, args)
+        return if (hint.isNullOrBlank()) base else "$base · $hint"
+    }
+
+    /** 并行执行多个工具时的真实摘要。 */
+    fun parallelSummary(names: List<String>): String {
+        val base = forTools(names)
+        return if (names.size > 1) "$base · ${names.size} 项并行" else base
+    }
+
+    private fun extractHumanHint(fnName: String, args: String): String? {
+        if (args.isBlank()) return null
+        val obj = runCatching { JSONObject(args) }.getOrNull() ?: return null
+        val raw = fnName.trim().lowercase()
+        val inner = if (raw == "whale_call") obj.optString("name", obj.optString("tool", "")).lowercase() else raw
+        val payload = obj.optJSONObject("arguments") ?: obj.optJSONObject("args") ?: obj
+
+        // 1. 网页读取：提取干净域名
+        if (inner.contains("web_fetch") || inner.contains("web_render") || inner.contains("browser")) {
+            val url = payload.optString("url", payload.optString("uri", "")).trim()
+            val host = Regex("""^https?://(?:www\.)?([^/\s:?#]+)""", RegexOption.IGNORE_CASE)
+                .find(url)?.groupValues?.get(1)
+            if (!host.isNullOrBlank()) return host.take(20)
+        }
+        // 2. 搜索 / 记忆 / 知识库：提取查询词
+        if (inner.contains("search") || inner.contains("recall") || inner.contains("memory") || inner.contains("knowledge")) {
+            val q = listOf("query", "q", "keyword", "keywords", "topic", "text")
+                .firstNotNullOfOrNull { key -> payload.optString(key, "").trim().takeIf { it.isNotEmpty() } }
+            if (!q.isNullOrBlank() && TOOL.find(q) == null && !q.contains('{')) {
+                val clean = q.replace(Regex("""\s+"""), " ").take(12)
+                return "「$clean」"
+            }
+        }
+        // 3. 文件 / 代码：提取文件名
+        if (inner.contains("file_") || inner.contains("code_") || inner.contains("py_") || inner.contains("html_to_pdf")) {
+            val path = listOf("path", "file", "filename", "output_path", "target")
+                .firstNotNullOfOrNull { key -> payload.optString(key, "").trim().takeIf { it.isNotEmpty() } }
+            if (!path.isNullOrBlank()) {
+                val baseName = path.substringAfterLast('/').substringAfterLast('\\').trim()
+                if (baseName.isNotEmpty() && TOOL.find(baseName) == null) return baseName.take(18)
+            }
+            if (inner.contains("py_") || inner.contains("code_")) return "脚本运算"
+        }
+        // 4. 手机操作：提取目标应用名
+        if (inner.contains("phone") || inner.contains("virtual_screen")) {
+            val app = listOf("app", "app_name", "target", "label")
+                .firstNotNullOfOrNull { key -> payload.optString(key, "").trim().takeIf { it.isNotEmpty() } }
+            if (!app.isNullOrBlank() && TOOL.find(app) == null && !app.contains('{')) return app.take(12)
+        }
+        // 5. 日程 / 待办 / 目标：提取标题
+        if (inner.contains("calendar") || inner.contains("todo") || inner.contains("schedule") || inner.contains("goal") || inner.contains("secretary")) {
+            val title = listOf("title", "summary", "name", "task")
+                .firstNotNullOfOrNull { key -> payload.optString(key, "").trim().takeIf { it.isNotEmpty() } }
+            if (!title.isNullOrBlank() && TOOL.find(title) == null && !title.contains('{')) return title.take(14)
+        }
+        return null
+    }
+
     private fun innerName(args: String): String? =
         Regex(""""(?:name|tool)"\s*:\s*"([^"]+)"""").find(args)?.groupValues?.get(1)
 }

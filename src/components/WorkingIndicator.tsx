@@ -26,10 +26,14 @@ function usePrefersReducedMotion(): boolean {
  */
 export function WorkingIndicator({
   label,
+  detail,
+  category,
   active,
   elapsedSec = 0,
 }: {
   label: string
+  detail?: string
+  category?: string
   active: boolean
   elapsedSec?: number
 }) {
@@ -40,13 +44,25 @@ export function WorkingIndicator({
     return <p className="whale-work-elapsed" aria-hidden="true">{t('用时 {0}s', elapsedSec)}</p>
   }
   const phrase: WorkPhrase = isWorkPhrase(label) ? label : '正在想'
+  const iconCategory = category || phraseCategory(phrase)
+  const cleanDetail = (detail || '').trim()
   return (
     <div className={`whale-live-presence-wrap${reduced ? ' is-reduced-motion' : ''}`}>
-      <div className={`whale-grok-status-row${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
+      <div className={`whale-grok-status-row is-style-${style}${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
         <span className="whale-grok-status-icon" aria-hidden="true">
-          <AgentStatusIcon style={style} category={phraseCategory(phrase)} />
+          <AgentStatusIcon style={style} category={iconCategory} />
         </span>
         <span className="whale-grok-status-label" aria-live="polite">{localizeWorkLine(phrase)}</span>
+        {cleanDetail && (
+          <span className="whale-grok-status-detail" aria-hidden="true">
+            · {cleanDetail}
+          </span>
+        )}
+        <span className="whale-status-pulse-dots" aria-hidden="true">
+          <i />
+          <i />
+          <i />
+        </span>
       </div>
     </div>
   )
