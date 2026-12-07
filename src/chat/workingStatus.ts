@@ -238,10 +238,7 @@ export function workStatusDetail(input: {
         return tail.slice(0, 22)
       }
     }
-    const quoted = /「([^」]{1,16})」/.exec(body)
-    if (quoted && !hasTool(quoted[1])) return `「${quoted[1]}」`
-    const host = /(?:抓取网页|读取网页|打开网页)\s+([a-z0-9.-]+\.[a-z]{2,})/i.exec(body)
-    if (host) return host[1].slice(0, 20)
+
   }
   const step = (input.stepLabel || '').trim()
   if (step && !hasTool(step) && !/[{}[\]]/.test(step) && !isWorkPhrase(step) && step.length <= 22) {
