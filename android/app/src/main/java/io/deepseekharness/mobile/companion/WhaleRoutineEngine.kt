@@ -36,6 +36,11 @@ internal object WhaleRoutineEngine {
         val cooldownMinutes: Int,
         val lastTriggeredAt: Long,
         val triggerCount: Int,
+        val watchUrl: String = "",
+        val conditionOp: String = "",
+        val conditionValue: String = "",
+        val everyMinutes: Int = 0,
+        val scheduleId: String = "",
     ) {
         fun json(): JSONObject = JSONObject()
             .put("id", id)
@@ -48,6 +53,11 @@ internal object WhaleRoutineEngine {
             .put("cooldownMinutes", cooldownMinutes)
             .put("lastTriggeredAt", lastTriggeredAt)
             .put("triggerCount", triggerCount)
+            .put("watchUrl", watchUrl)
+            .put("conditionOp", conditionOp)
+            .put("conditionValue", conditionValue)
+            .put("everyMinutes", everyMinutes)
+            .put("scheduleId", scheduleId)
 
         companion object {
             fun fromJson(o: JSONObject): RoutineRule? {
@@ -66,6 +76,11 @@ internal object WhaleRoutineEngine {
                     cooldownMinutes = o.optInt("cooldownMinutes", 10).coerceIn(1, 1440),
                     lastTriggeredAt = o.optLong("lastTriggeredAt", 0L),
                     triggerCount = o.optInt("triggerCount", 0),
+                    watchUrl = o.optString("watchUrl", ""),
+                    conditionOp = o.optString("conditionOp", ""),
+                    conditionValue = o.optString("conditionValue", ""),
+                    everyMinutes = o.optInt("everyMinutes", 0),
+                    scheduleId = o.optString("scheduleId", ""),
                 )
             }
         }
@@ -144,14 +159,20 @@ internal object WhaleRoutineEngine {
         packageFilter: String = "",
         titleTemplate: String = "",
         cooldownMinutes: Int = 10,
+        watchUrl: String = "",
+        conditionOp: String = "",
+        conditionValue: String = "",
+        everyMinutes: Int = 0,
     ): RoutineRule {
         val cleanName = name.trim().take(40)
-        val cleanRegex = keywordRegex.trim().take(240)
+        val monitor = actionKind == "monitor"
+        val cleanRegex = keywordRegex.trim().take(240).ifBlank { if (monitor) ".*" else "" }
         require(cleanName.isNotEmpty() && cleanRegex.isNotEmpty()) { "规则名称和触发关键词不能为空" }
+        if (monitor) require(watchUrl.isNotBlank()) { "监控规则需要提供要抓取的网址" }
         runCatching { Regex(cleanRegex, RegexOption.IGNORE_CASE) }.getOrElse {
             throw IllegalArgumentException("触发正则语法无效：${it.message}")
         }
-        val validAction = if (actionKind in setOf("add_todo", "save_knowledge", "pet_notify")) actionKind else "add_todo"
+        val validAction = if (actionKind in setOf("add_todo", "save_knowledge", "pet_notify", "monitor")) actionKind else "add_todo"
         val current = list(context).toMutableList()
         val rule = RoutineRule(
             id = "rt-${UUID.randomUUID().toString().take(8)}",
@@ -164,10 +185,30 @@ internal object WhaleRoutineEngine {
             cooldownMinutes = cooldownMinutes.coerceIn(1, 1440),
             lastTriggeredAt = 0L,
             triggerCount = 0,
+            watchUrl = watchUrl.trim(),
+            conditionOp = conditionOp.trim().ifBlank { "contains" },
+            conditionValue = conditionValue.trim(),
+            everyMinutes = everyMinutes.coerceIn(0, 10_080),
         )
-        current.add(0, rule)
+        val stored = if (validAction == "monitor") {
+            val scheduled = WhaleScheduledTaskManager.create(
+                context,
+                title = cleanName,
+                task = "监控 ${watchUrl.trim()}，条件 ${conditionOp.ifBlank { "contains" }} ${conditionValue.trim()}",
+                delayMinutes = everyMinutes.coerceAtLeast(1).toLong(),
+                cadence = "custom",
+                intervalMinutes = everyMinutes.coerceAtLeast(1).toLong(),
+                monitorUrl = watchUrl.trim(),
+                monitorOp = conditionOp.ifBlank { "contains" },
+                monitorValue = conditionValue.trim(),
+            )
+            rule.copy(scheduleId = scheduled.optString("id"))
+        } else {
+            rule
+        }
+        current.add(0, stored)
         saveAll(context, current)
-        return rule
+        return stored
     }
 
     @Synchronized
@@ -186,6 +227,10 @@ internal object WhaleRoutineEngine {
     fun delete(context: Context, idOrName: String): Boolean {
         val key = idOrName.trim().lowercase()
         val current = list(context).toMutableList()
+        val hit = current.filter { it.id.lowercase() == key || it.name.lowercase() == key }
+        hit.forEach { rule ->
+            if (rule.scheduleId.isNotBlank()) WhaleScheduledTaskManager.cancel(context, rule.scheduleId)
+        }
         val removed = current.removeAll { it.id.lowercase() == key || it.name.lowercase() == key }
         if (removed) saveAll(context, current)
         return removed
@@ -228,7 +273,7 @@ internal object WhaleRoutineEngine {
                 var dirty = false
                 for (idx in rules.indices) {
                     val rule = rules[idx]
-                    if (!rule.enabled) continue
+                    if (!rule.enabled || rule.actionKind == "monitor") continue
                     if (rule.packageFilter.isNotEmpty() && !pkg.contains(rule.packageFilter, ignoreCase = true)) continue
                     if (now - rule.lastTriggeredAt < rule.cooldownMinutes * 60_000L) continue
                     val matched = runCatching { Regex(rule.keywordRegex, RegexOption.IGNORE_CASE).containsMatchIn(combined) }.getOrDefault(false)
