@@ -20,6 +20,8 @@ import androidx.core.app.ServiceCompat
  *     常驻通知是否可见，前台服务身份本身不依赖它；因为缺通知权限而跳过 startForeground
  *     正是上述进程级崩溃的直接原因。
  *  2. 厂商 ROM 可能拒绝带类型的 startForeground（specialUse 审核、后台启动限制等）。
+ *     保活、悬浮球和虚拟副屏继续声明 specialUse，并带上 Android 14 要求的
+ *     PROPERTY_SPECIAL_USE_FGS_SUBTYPE。这不是媒体投屏，也不改成 dataSync。
  *     第一次失败后再用不带类型的重载试一次：Android 14+ 会回退到清单里声明的服务类型，
  *     旧系统上它本来就是常规调用。两次都失败才返回 false，由调用方受控收尾。
  *

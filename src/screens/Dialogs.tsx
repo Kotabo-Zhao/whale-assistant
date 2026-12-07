@@ -6,6 +6,7 @@
 import { useEffect, useState } from 'react'
 import { AlertTriangle, ExternalLink, Loader2, RefreshCw, RotateCcw, Trash2, X } from 'lucide-react'
 import { t } from '../i18n'
+import { detectRomBrand } from '../ui/romBatteryGuide'
 import type { PermissionGuide } from '../ui/permissionGuide'
 
 /** 点下重置后必须停留的秒数：给用户留出反悔窗口，避免误触直接清空。 */
@@ -75,6 +76,8 @@ export interface PermissionGuideDialogProps {
   onOpenNotificationSettings: () => void
   onOpenApplicationSettings: () => void
   onOpenShizuku: () => void
+  /** 原生侧 Build.MANUFACTURER。缺省时仍显示完整厂商步骤。 */
+  manufacturer?: string
 }
 
 export function PermissionGuideDialog({
@@ -85,7 +88,9 @@ export function PermissionGuideDialog({
   onOpenNotificationSettings,
   onOpenApplicationSettings,
   onOpenShizuku,
+  manufacturer = '',
 }: PermissionGuideDialogProps) {
+  const romLead = detectRomBrand(manufacturer)
   const title = guide.kind === 'overlay-permission'
     ? t("悬浮球需要悬浮窗权限")
     : guide.kind === 'notification-permission'
@@ -117,6 +122,7 @@ export function PermissionGuideDialog({
                 ? t("系统没有允许「后台保持」的前台服务启动。常见原因是厂商 ROM 的自启动、后台运行或省电策略拦截；小米、OPPO、vivo、荣耀、华为、三星都有这类开关，只是叫法不同。请按下面几项逐项检查：")
                 : t("系统没有允许悬浮球的前台服务启动。常见原因是厂商 ROM 的自启动、后台运行或省电策略拦截；小米、OPPO、vivo、荣耀、华为、三星都有这类开关，只是叫法不同。请按下面几项逐项检查：")}
             </p>
+            {romLead !== '' && <p>{t("这台手机优先检查：{0}", romLead)}</p>}
             <ul className="dialog-guide-list">
               <li>{t("允许自启动：HyperOS 在「应用设置 → 授权管理 → 自启动管理」，ColorOS 在「应用 → 自启动」，OriginOS 在「i管家 → 权限管理 → 自启动」")}</li>
               <li>{t("放开后台运行：HyperOS 在「应用信息 → 省电策略」选「无限制」，ColorOS 在「应用信息 → 耗电管理」打开「允许后台运行」，OriginOS 在「电池 → 后台耗电管理」允许「后台高耗电」")}</li>

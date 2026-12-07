@@ -124,12 +124,14 @@ class MainActivity : BridgeActivity() {
          */
         bridge?.webView?.settings?.mediaPlaybackRequiresUserGesture = false
         maybeStartSmokeSkip(intent)
+        io.deepseekharness.mobile.companion.InterruptionBroker.noteOpened(this, intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         maybeStartSmokeSkip(intent)
+        io.deepseekharness.mobile.companion.InterruptionBroker.noteOpened(this, intent)
         if (intent.getBooleanExtra(EXTRA_SHOW_HARNESS, false)) {
             val sessionId = runCatching { HarnessPageUrl.requireValidSessionId(intent.getStringExtra(EXTRA_SESSION_ID)) }.getOrNull()
             if (sessionId == null || !openHarnessSurface(sessionId)) harnessSurface.showIfOwned()
@@ -156,6 +158,9 @@ class MainActivity : BridgeActivity() {
         AppThemePreference.applySafely(this)
         // 用户已经回到应用，界面本身就会显示运行时状态：任务通知在这里没有存在价值（登记册 §5.5）。
         io.deepseekharness.mobile.runtime.TaskNotification.clear(this)
+        io.deepseekharness.mobile.companion.InterruptionBroker.onAppForeground(this)
+        io.deepseekharness.mobile.companion.PendingRecovery.onAppForeground(this)
+        io.deepseekharness.mobile.companion.OfflineRequestQueue.onAppForeground(this)
     }
 
     override fun onConfigurationChanged(newConfig: Configuration) {

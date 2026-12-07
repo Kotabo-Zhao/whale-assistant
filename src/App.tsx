@@ -22,6 +22,7 @@ import { LanguageSettings } from './components/LanguageSettings'
 import { DiagnosticLogPanel, HarnessLogPanel } from './ui/logs'
 import type { FilesRoot } from './screens/FilesScreen'
 import { PermissionGuideDialog, ResetDialog, UpdateDialog } from './screens/Dialogs'
+import { QuietDayCard, type QuietOverview } from './components/QuietDayCard'
 import { keepAliveGuideResolved, overlayFailureGuide, overlayGuideResolved, type PermissionGuide } from './ui/permissionGuide'
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
@@ -1229,6 +1230,7 @@ interface SettingsHomeScreenProps {
   onLaunch: () => void
   onOpenPage: (page: SettingsPage) => void
   onOpenView: (view: AppView) => void
+  quietLoad?: () => Promise<QuietOverview | null>
 }
 
 /**
@@ -1236,7 +1238,7 @@ interface SettingsHomeScreenProps {
  *
  * 筛选只决定这一屏显示哪些入口，不改变任何行为：点下去走的是同一条路。
  */
-function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView }: SettingsHomeScreenProps) {
+function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView, quietLoad }: SettingsHomeScreenProps) {
   /** 过滤词只活在组件里：离开设置首页即清空，下次进来不该被上次的搜索框卡住。 */
   const [query, setQuery] = useState('')
   const [preference, setPreference] = useState<string | null>(null)
@@ -1302,6 +1304,7 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         <div>
           <h1>{t("设置")}</h1>
         </div>
+        {quietLoad && <QuietDayCard load={quietLoad} />}
         <div className="heading-actions account-heading-actions">
           {interfaceStyle === 'pixel'
             ? <img className="whale-signature is-maid-badge is-pixel-sprite" src={pixelWhaleAvatar} alt="" width={34} height={34} />
@@ -5527,7 +5530,16 @@ export function App() {
       case 'files':
         return <FilesScreen busy={busy} filesRoot={filesRoot} lastMailboxExport={lastMailboxExport} lastMailboxImport={lastMailboxImport} mailbox={mailbox} mailboxDirectory={mailboxDirectory} mailboxDirectoryReadFailed={mailboxDirectoryReadFailed} mailboxReadFailed={mailboxReadFailed} storageAccess={storageAccess} storageDirectory={storageDirectory} storageDirectoryReadFailed={storageDirectoryReadFailed} storageDirs={storageDirs} storageDirsReadFailed={storageDirsReadFailed} onAddStorageDirectory={addStorageDirectory} onBack={() => backToView('settings')} onCreateFilesFolder={createFilesFolder} onExternalFileAction={externalFileAction} onExportMailbox={exportMailbox} onImportMailbox={importMailbox} onOpenAllFilesAccess={openAllFilesAccessSettings} onOpenFilesDirectory={openFilesDirectory} onRefreshMailbox={refreshMailbox} onRemoveStorageDirectory={removeStorageDirectory} onSelectFilesRoot={selectFilesRoot} />
       case 'settings':
-        return <SettingsHomeScreen lastGroup={lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} />
+        return <SettingsHomeScreen lastGroup={lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} quietLoad={async () => {
+          const value = await runtimeBridge.companionDashboard({ operation: 'quietOverview' })
+          if (!value || typeof value !== 'object' || !('metrics' in value)) return { metrics: {}, activity: [] }
+          const metrics = value.metrics
+          const activity = value.activity
+          return {
+            metrics: metrics && typeof metrics === 'object' && !Array.isArray(metrics) ? metrics as QuietOverview['metrics'] : {},
+            activity: Array.isArray(activity) ? activity as NonNullable<QuietOverview['activity']> : [],
+          }
+        }} />
       default: {
         const page = settingsPageOf(activeView)
         if (page === null) return null
@@ -5599,6 +5611,7 @@ export function App() {
           onOpenNotificationSettings={() => { setPermissionGuide(null); openNotificationSettings() }}
           onOpenApplicationSettings={() => { setPermissionGuide(null); openApplicationSettings() }}
           onOpenShizuku={() => { setPermissionGuide(null); openShizuku() }}
+          manufacturer={keepAlive.manufacturer}
         />
       )}
       {pendingInstall !== null && <UpdateDialog busy={busy === 'install'} version={pendingInstall.version} onCancel={() => setPendingInstall(null)} onConfirm={confirmPendingInstall} />}

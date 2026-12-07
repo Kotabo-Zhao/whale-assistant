@@ -351,17 +351,27 @@ class HarnessKeepAliveService : Service() {
          * Harness 继续按原有方式运行，只是失去优先级提升。失败令牌留在
          * [lastStartFailure]，由界面状态查询读取后提示用户检查厂商后台设置。
          */
-        fun start(context: Context) {
+        fun start(context: Context): io.deepseekharness.mobile.companion.ForegroundStartPolicy.Outcome {
             val intent = Intent(context, HarnessKeepAliveService::class.java)
-            try {
+            return try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
+                lastStartFailure = null
+                io.deepseekharness.mobile.companion.ForegroundStartPolicy.Outcome.STARTED
             } catch (error: Throwable) {
-                // 降级：不提升优先级，也不影响已启动的 Harness。
-                lastStartFailure = FAILURE_START_DISALLOWED
+                val outcome = io.deepseekharness.mobile.companion.ForegroundStartPolicy.classify(error.javaClass.name)
+                lastStartFailure = if (outcome == io.deepseekharness.mobile.companion.ForegroundStartPolicy.Outcome.BLOCKED_FROM_BACKGROUND) {
+                    FAILURE_START_DISALLOWED
+                } else {
+                    FAILURE_FOREGROUND_DECLINED
+                }
                 android.util.Log.w(
                     "dsh-runtime",
-                    "keep-alive start disallowed: ${error.javaClass.simpleName}",
+                    "keep-alive start ${outcome.name}: ${error.javaClass.simpleName}",
                 )
+                if (outcome == io.deepseekharness.mobile.companion.ForegroundStartPolicy.Outcome.BLOCKED_FROM_BACKGROUND) {
+                    io.deepseekharness.mobile.companion.PendingRecovery.mark(context, error.javaClass.simpleName)
+                }
+                outcome
             }
         }
 
@@ -382,8 +392,14 @@ class HarnessKeepAliveService : Service() {
                 .setAction(ACTION_RECOVER_AFTER_BOOT)
             try {
                 ContextCompat.startForegroundService(context.applicationContext, intent)
-            } catch (_: Throwable) {
-                // 启动限制或厂商策略拒绝时保持静默，前端下次进入仍可手动启动。
+                lastStartFailure = null
+            } catch (error: Throwable) {
+                val outcome = io.deepseekharness.mobile.companion.ForegroundStartPolicy.classify(error.javaClass.name)
+                lastStartFailure = FAILURE_START_DISALLOWED
+                android.util.Log.w("dsh-runtime", "keep-alive boot start ${outcome.name}: ${error.javaClass.simpleName}")
+                if (outcome == io.deepseekharness.mobile.companion.ForegroundStartPolicy.Outcome.BLOCKED_FROM_BACKGROUND) {
+                    io.deepseekharness.mobile.companion.PendingRecovery.mark(context, error.javaClass.simpleName)
+                }
             }
         }
     }
