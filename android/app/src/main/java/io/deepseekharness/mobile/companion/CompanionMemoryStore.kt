@@ -321,11 +321,30 @@ class CompanionMemoryStore(context: Context) {
     }
 
     fun digestForAgent(): JSONObject = synchronized(lock) {
+        noteDigestUseLocked()
         val all = load()
         val list = buildList {
             for (i in 0 until all.length()) all.optJSONObject(i)?.let(::add)
         }
         WhaleMemoryTaxonomy.buildDigest(list)
+    }
+
+    private fun noteDigestUseLocked(nowMs: Long = System.currentTimeMillis()) {
+        val rows = load()
+        var bumped = 0
+        var changed = false
+        for (i in 0 until rows.length()) {
+            if (bumped >= 8) break
+            val row = rows.optJSONObject(i) ?: continue
+            if (MemoryProvenance.explain(row, nowMs).isExpired) continue
+            val last = row.optLong("lastUsedAt", 0L)
+            if (last > 0L && nowMs - last < 3_600_000L) continue
+            row.put("usedCount", row.optInt("usedCount", 0) + 1)
+            row.put("lastUsedAt", nowMs)
+            bumped += 1
+            changed = true
+        }
+        if (changed) write(rows)
     }
 
     fun thinIndexForAgent(wikiTitles: List<String> = emptyList(), maxChars: Int = 1_100): String = synchronized(lock) {
@@ -372,6 +391,42 @@ class CompanionMemoryStore(context: Context) {
         }
         if (changed > 0) write(rows)
         changed
+    }
+
+    fun forgetForUndo(id: String, nowMs: Long = System.currentTimeMillis()): JSONObject = synchronized(lock) {
+        if (!id.matches(Regex("[a-f0-9-]{36}"))) throw RuntimeFailure("MEMORY_INPUT_INVALID", "记忆参数无效")
+        val rows = load()
+        var removed: JSONObject? = null
+        val kept = JSONArray()
+        for (index in 0 until rows.length()) {
+            val row = rows.getJSONObject(index)
+            if (row.optString("id") == id && removed == null) removed = JSONObject(row.toString()) else kept.put(row)
+        }
+        val gone = removed ?: return@synchronized JSONObject().put("removed", false).put("id", id)
+        rememberDeleted(gone)
+        write(kept)
+        val entry = MemoryTrashPolicy.stash(gone.toString(), id, nowMs)
+        MemoryTrashStore.put(app, entry)
+        JSONObject().put("removed", true).put("id", id).put("undoToken", entry.token).put("text", gone.optString("text"))
+    }
+
+    fun restoreForgotten(token: String, nowMs: Long = System.currentTimeMillis()): JSONObject = synchronized(lock) {
+        val taken = MemoryTrashStore.take(app, token, nowMs)
+            ?: return@synchronized JSONObject().put("restored", false).put("reason", "expired")
+        val row = runCatching { JSONObject(taken.rowJson) }.getOrElse {
+            return@synchronized JSONObject().put("restored", false).put("reason", "corrupt")
+        }
+        val text = row.optString("text")
+        val eventId = row.optString("evidenceEventId").ifBlank { null }
+        allowExplicit(text, eventId)
+        val rows = load()
+        val id = row.optString("id")
+        val exists = (0 until rows.length()).any { rows.getJSONObject(it).optString("id") == id }
+        if (!exists && id.matches(Regex("[a-f0-9-]{36}"))) {
+            rows.put(row)
+            write(rows)
+        }
+        JSONObject().put("restored", true).put("id", id)
     }
 
     fun clearForUser() = synchronized(lock) {
