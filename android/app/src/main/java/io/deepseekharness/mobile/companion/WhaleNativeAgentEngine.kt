@@ -797,8 +797,11 @@ internal class WhaleNativeAgentEngine(
                             .toString(),
                     ) to 1L
                 }
+                val fullAccess = runCatching { CompanionStore(app).bubblePermissionPreset == "danger-full-access" }.getOrDefault(false)
                 val tier = WhaleConversationExperience.riskTier(p.fnName, p.fnArgs)
-                if (WhaleConversationExperience.requiresApproval(tier, p.fnName, p.fnArgs) &&
+                val requiresConfirm = WhaleConversationExperience.requiresApproval(tier, p.fnName, p.fnArgs) &&
+                    !(fullAccess && tier != WhaleConversationExperience.RiskTier.PAYMENT)
+                if (requiresConfirm &&
                     !WhaleApprovalGate.isApproved(app, sessionId, p.fnName, p.fnArgs)
                 ) {
                     val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)

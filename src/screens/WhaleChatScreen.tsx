@@ -493,6 +493,18 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }
 
   const resolveApproval = async (messageId: string, approvalId: string, accept: boolean) => {
+    const nextState = accept ? 'accepted' : 'declined'
+    setLiveParts(prev => prev.map(part => {
+      if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
+      return { ...part, card: { ...part.card, state: nextState } }
+    }))
+    setStreamingPhase(prev => {
+      const lower = prev.toLowerCase()
+      if (lower.startsWith('confirm') || prev.includes('确认')) {
+        return accept ? 'thinking' : 'synthesizing'
+      }
+      return prev
+    })
     try {
       await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept })
     } catch { /* 界面仍会记下选择 */ }
@@ -502,7 +514,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         ...item,
         parts: item.parts.map(part => {
           if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
-          return { ...part, card: { ...part.card, state: accept ? 'accepted' : 'declined' } }
+          return { ...part, card: { ...part.card, state: nextState } }
         }),
       }
     }))
