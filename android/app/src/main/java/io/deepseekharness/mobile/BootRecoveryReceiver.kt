@@ -34,6 +34,7 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         runCatching { io.deepseekharness.mobile.companion.CompanionReminder(appContext).restore() }
         runCatching { io.deepseekharness.mobile.companion.CompanionRecurringReminder(appContext).restore() }
         runCatching { io.deepseekharness.mobile.companion.WhaleScheduledTaskManager.rescheduleAll(appContext) }
+        runCatching { io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.kick(appContext, includeLongTasks = true) }
 
         val store = RuntimeStore(appContext)
 
