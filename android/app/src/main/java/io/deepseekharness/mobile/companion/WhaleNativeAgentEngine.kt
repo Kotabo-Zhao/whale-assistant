@@ -5,10 +5,8 @@ import io.deepseekharness.mobile.runtime.ModelProvider
 import io.deepseekharness.mobile.runtime.RuntimeStore
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.BufferedReader
-import java.io.InputStreamReader
+import java.io.File
 import java.net.HttpURLConnection
-import java.net.URL
 import java.util.UUID
 import java.util.concurrent.Callable
 import java.text.SimpleDateFormat
@@ -28,7 +26,12 @@ import java.util.concurrent.atomic.AtomicReference
  * - 429 / 5xx 瞬时故障自动退避重试一次；
  * - 写入/创作类工具调用写入 [UnifiedExecutionLedger]（SQLite WAL）追踪状态。
  */
-internal class WhaleNativeAgentEngine(private val context: Context) {
+internal class WhaleNativeAgentEngine(
+    private val context: Context,
+    private val transportOverride: ModelTransport? = null,
+    private val transcriptDirectory: File? = null,
+    private val nowMillis: () -> Long = { System.currentTimeMillis() },
+) {
     interface StreamListener {
         fun onDelta(chunk: String) {}
         fun onReasoning(chunk: String) {}
@@ -118,6 +121,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val compressionRatio: Double? = null,
         val savedChars: Int = 0,
         val cacheHitRatio: Double? = null,
+        val prefixFresh: Boolean = false,
     ) {
         fun json(): JSONObject {
             val stepsArr = JSONArray()
@@ -139,6 +143,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             if (cacheHitRatio != null && cacheHitRatio >= 0.0) {
                 out.put("cacheHitRatio", cacheHitRatio)
             }
+            if (prefixFresh) out.put("prefixFresh", true)
             return out
         }
     }
@@ -146,10 +151,11 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
     private class TurnUsageAcc {
         var reportedPromptTokens: Long = 0L
         var cacheHitTokens: Long = 0L
-        fun addReported(prompt: Long, cacheHit: Long) {
-            if (prompt > 0L) {
-                reportedPromptTokens += prompt
-                cacheHitTokens += cacheHit.coerceIn(0L, prompt)
+        fun addReported(prompt: Long, cacheHit: Long, cacheMiss: Long? = null) {
+            val (denom, hit, _) = WhaleUsageBuckets.normalize(prompt, cacheHit, cacheMiss)
+            if (denom > 0L) {
+                reportedPromptTokens += denom
+                cacheHitTokens += hit
             }
         }
         fun cacheHitRatioOrNull(): Double? =
@@ -165,8 +171,20 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
     private val app = context.applicationContext
     private val tools = WhaleNativeToolRegistry(app)
     private val ledger = UnifiedExecutionLedger(app)
+    private val httpTransport by lazy { HttpModelTransport() }
     @Volatile private var activeScene = "chat"
     @Volatile private var activeBudgetKey = ""
+    private var liveHashes: List<String> = emptyList()
+    private var livePrefixFresh: Boolean = false
+    private var pendingBreakReason: String = ""
+    private var activeToolsHash: String = ""
+    private var runSessionId: String = ""
+    private var requestRound: Int = 0
+
+    private fun transcripts(): WhaleSessionTranscript =
+        WhaleSessionTranscript(transcriptDirectory ?: File(app.noBackupFilesDir, "whale-transcripts"))
+
+    private fun transport(): ModelTransport = transportOverride ?: httpTransport
 
     fun send(
         userMessage: String,
@@ -176,6 +194,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         onProgress: ((round: Int, step: String, preview: String) -> Unit)? = null,
         control: RunControl? = null,
         images: List<String> = emptyList(),
+        clientTurnIndex: Int? = null,
+        lastAssistantTurnId: String? = null,
+        resetSession: Boolean = false,
+        assistantTurnId: String? = null,
     ): ChatResult {
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
@@ -346,81 +368,118 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val rawEndpoint = allEndpoints.first()
         val budgetProgress = runCatching { WhaleTokenMeter.snapshot(app).progress }.getOrDefault(0f)
         val effectiveBudget = budgetProgress
-        val routeDecision = WhaleModelRouter.routeWithPrefs(app, rawEndpoint.model, trimmed, images.isNotEmpty(), effectiveBudget)
-        val endpoint = rawEndpoint.copy(model = routeDecision.model)
-        // KV 锁死：记忆策略提示保持 100% 静态，不随 FAST/SMART 路由档位变化而击穿 messages[0] 前缀缓存
-        val memorySteeringHint = "\n[记忆策略] 记忆库用于跨会话保存重要事实、长期偏好与已验证规律；涉及主人偏好、过往项目或资料时先用 whale_recall 核对主题百科与已验证条目，避免凭空猜测。"
-        val fallbackEndpoints = allEndpoints.drop(1)
-        val expandedCategories = mutableSetOf<String>()
-        val expandedDynamicNames = mutableSetOf<String>()
-        var schemaBundle = tools.toolSchemaBundle(trimmed, expandedCategories, isWorker = isWorkerSession, explicitDynamicNames = expandedDynamicNames)
-        var toolSchemas = schemaBundle.schemas
-
-        // 全新对话（空历史）时自动清空该会话残留的旧压缩检查点、旧任务表与断点状态，彻底杜绝跨话题串号
-        if (history.isEmpty() && !isWorkerSession) {
+        val transcriptStore = transcripts()
+        val useTranscript = WhalePromptLayout.usesTranscript(sessionId) && !isWorkerSession
+        runSessionId = sessionId
+        requestRound = 0
+        livePrefixFresh = false
+        pendingBreakReason = ""
+        liveHashes = emptyList()
+        if (resetSession) {
+            transcriptStore.delete(sessionId)
             WhaleHarnessCore.PrefixCacheCompactor.clearCheckpoint(app, sessionId)
             WhaleHarnessCore.SessionTodoStore.clear(sessionId, app)
             WhaleAgentBrainEnhancer.DurableTaskCheckpoint.clearState(app, sessionId)
             WhaleContextLedger.clearSession(app, sessionId)
             WhaleKvPrefixCacheGuard.clearSession(sessionId)
         }
-        // 1. KV 锁死型 Append-Only 历史窗口（绝不因轮次推进二次改写历史消息，保跨轮 85%~95% 前缀缓存命中）
-        val rawHistoryChars = history.takeLast(16).sumOf { it.second.length }
-        val ledgerWindow = if (!isWorkerSession && history.size > WhaleContextLedger.BLOCK_SIZE + WhaleContextLedger.ACTIVE_TAIL_MESSAGES) {
-            WhaleContextLedger.assembleAndPersist(app, sessionId, history)
-        } else null
-        val foldedCards = ledgerWindow?.foldedCards.orEmpty()
-        val effectiveHistoryInput = ledgerWindow?.activeMessages ?: history
-        val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(effectiveHistoryInput, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
-        val compactHistoryChars = recentHistory.sumOf { it.second.length }
-        val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
-
-        // 2. System Prompt：100% 静态前缀，优先以当前激活角色人设领衔，保 KV Prompt Cache 高命中
-        val messages = JSONArray()
-        messages.put(
-            JSONObject()
-                .put("role", "system")
-                .put(
-                    "content",
-                    if (isWorkerSession) {
-                        "你是鲸鱼助手的独立后台执行子代理（Worker，Session=$sessionId），运行在与主对话完全隔离的后台线程中。\n" +
-                            "职责规范：\n" +
-                            "1. 专注独立完成分配的任务，优先使用原生文件/代码/Python PTC/检索工具真实落盘产物并验证结果；\n" +
-                            "2. 不要模仿主会话口吻闲聊，不要声称自己是主会话，也不要再次派发嵌套 Worker；\n" +
-                            "3. 调用工具前先核对用途与参数：查时间、数学计算、定时等待或文件处理直接用内置 Python `whale_code_run`（单次最高支持 180 秒），不要盲调网络抓取或无关工具；\n" +
-                            "4. 完成后输出简洁清晰的结构化交付报告（含产出文件路径、关键数据与校验结果）。"
-                    } else {
-                        buildStaticSystemPrompt(activePersona) + memorySteeringHint
-                    },
-                ),
-        )
-        if (foldedCards.isNotEmpty()) {
-            val cardsText = buildString {
-                append("以下是本会话已增量折叠的历史记忆块（不可变归档；如需逐字原文，可按需调用 whale_context_search 或 whale_context_expand）：\n")
-                foldedCards.forEach { card -> append("- ").append(card.renderCard()).append("\n") }
-            }.trim()
-            messages.put(JSONObject().put("role", "system").put("content", cardsText))
+        var transcriptState = if (useTranscript && !resetSession) transcriptStore.load(sessionId) else null
+        if (useTranscript) {
+            transcriptState?.deltaSignatures?.let { WhaleKvPrefixCacheGuard.importDeltaSignatures(sessionId, it) }
+            liveHashes = WhaleSessionTranscript.hashesOf(transcriptState?.lastRequestHashes ?: JSONArray())
         }
-        if (!isWorkerSession) {
-            val stableSessionCtx = WhaleKvPrefixCacheGuard.getOrFreezeSessionPrefix(sessionId) {
-                buildStableSessionContext(
+        val fingerprint = WhaleSessionModelPin.fingerprint(rawEndpoint.model, rawEndpoint.apiKey)
+        val routeDecision = WhaleModelRouter.routeWithPrefs(
+            app,
+            rawEndpoint.model,
+            trimmed,
+            images.isNotEmpty(),
+            effectiveBudget,
+            nowMillis(),
+        )
+        val pin = if (useTranscript) {
+            WhaleSessionModelPin.resolve(
+                storedModel = transcriptState?.sessionModel,
+                routedModel = routeDecision.model,
+                storedFingerprint = transcriptState?.modelFingerprint,
+                currentFingerprint = fingerprint,
+                forceNewSession = resetSession || transcriptState?.sessionModel.isNullOrBlank(),
+            )
+        } else {
+            WhaleSessionModelPin.Result(routeDecision.model, false, "oneshot")
+        }
+        if (pin.reason == "model_switch") pendingBreakReason = "model_switch"
+        val preferred = if (pin.reason == "pinned") allEndpoints.firstOrNull { it.url == transcriptState?.endpointUrl } else null
+        val orderedEndpoints = if (preferred != null) {
+            listOf(preferred) + allEndpoints.filter { it.url != preferred.url }
+        } else {
+            allEndpoints
+        }
+        var endpoint = orderedEndpoints.first().copy(model = pin.model)
+        // KV 锁死：记忆策略提示保持 100% 静态，不随 FAST/SMART 路由档位变化而击穿 messages[0] 前缀缓存
+        val memorySteeringHint = "\n[记忆策略] 记忆库用于跨会话保存重要事实、长期偏好与已验证规律；涉及主人偏好、过往项目或资料时先用 whale_recall 核对主题百科与已验证条目，避免凭空猜测。"
+        val fallbackEndpoints = orderedEndpoints.drop(1)
+        val expandedCategories = mutableSetOf<String>()
+        val expandedDynamicNames = mutableSetOf<String>()
+        var schemaBundle = tools.toolSchemaBundle(trimmed, expandedCategories, isWorker = isWorkerSession, explicitDynamicNames = expandedDynamicNames)
+        var toolSchemas = schemaBundle.schemas
+        activeToolsHash = WhalePrefixTrace.messageHashes(JSONArray().put(toolSchemas)).firstOrNull().orEmpty()
+        if (useTranscript && !transcriptState?.toolsHash.isNullOrBlank() && transcriptState?.toolsHash != activeToolsHash && pendingBreakReason.isEmpty()) {
+            pendingBreakReason = "tools_changed"
+        }
+
+        val rawHistoryChars = history.takeLast(16).sumOf { it.second.length }
+        val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
+        val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
+        val systemPrompt = if (isWorkerSession) {
+            WhalePromptLayout.workerSystemPrompt()
+        } else {
+            buildStaticSystemPrompt(activePersona) + memorySteeringHint
+        }
+        val personaHash = WhalePrefixTrace.messageHashes(
+            JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt)),
+        ).firstOrNull().orEmpty()
+        if (useTranscript && !transcriptState?.personaHash.isNullOrBlank() && transcriptState?.personaHash != personaHash && pendingBreakReason.isEmpty()) {
+            pendingBreakReason = "persona_change"
+        }
+        var frozen = ""
+        val priorMessages = JSONArray()
+        if (useTranscript) {
+            val storedFrozen = transcriptState?.frozenStablePrefix.orEmpty()
+            val dirty = transcriptState?.frozenDirty == true || storedFrozen.isEmpty()
+            if (transcriptState == null || dirty) {
+                val builtFrozen = buildStableSessionContext(
                     deferredCustomNames = schemaBundle.deferredCustomNames,
                     deferredMcpNames = schemaBundle.deferredMcpNames,
-                )
-            }
-            if (stableSessionCtx.isNotBlank()) {
-                messages.put(JSONObject().put("role", "system").put("content", stableSessionCtx))
-            }
-        }
-        var historyUserIdx = 0
-        recentHistory.forEach { (role, text) ->
-            val content = if (!isWorkerSession && role == "user") {
-                WhaleKvPrefixCacheGuard.resolveHistoryUserContent(sessionId, historyUserIdx++, text)
+                ).trim()
+                if (storedFrozen.isNotEmpty() && storedFrozen != builtFrozen && pendingBreakReason.isEmpty()) {
+                    pendingBreakReason = "frozen_prefix_rebuilt"
+                }
+                frozen = builtFrozen
             } else {
-                text
+                frozen = storedFrozen
             }
-            messages.put(JSONObject().put("role", role).put("content", content))
+            val rebuild = WhalePromptLayout.shouldRebuild(
+                hasTranscript = transcriptState != null && (transcriptState?.messages?.length() ?: 0) > 0,
+                transcriptUserTurns = transcriptState?.clientTurnIndex ?: 0,
+                transcriptAssistantId = transcriptState?.lastAssistantTurnId.orEmpty(),
+                clientTurnIndex = clientTurnIndex,
+                lastAssistantTurnId = lastAssistantTurnId,
+                historyCount = history.size,
+            )
+            val savedMessages = transcriptState?.messages
+            if (rebuild && history.isNotEmpty() && pendingBreakReason.isEmpty()) pendingBreakReason = "history_rebuild"
+            if (rebuild && history.isNotEmpty()) liveHashes = emptyList()
+            val adopted = WhalePromptLayout.adoptPrior(rebuild, history, savedMessages)
+            for (i in 0 until adopted.length()) priorMessages.put(adopted.get(i))
+        } else {
+            history.forEach { (role, text) ->
+                if (role == "user" || role == "assistant") {
+                    priorMessages.put(JSONObject().put("role", role).put("content", text))
+                }
+            }
         }
+        val compactHistoryChars = priorMessages.toString().length
 
         // 3. 分级硬预算动态上下文（P0/P1/P2 + 跨段去重 + RAG 语义门控 + 延迟工具单行索引），放在最新用户消息前，绝不污染静态 System Prompt 缓存前缀
         var rawDynamicCtxChars = 0
@@ -475,14 +534,16 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             toolPayloadCompactChars = 0,
             ragSkippedByGate = ragSkippedByGate,
         )
-        val userPayload = if (dynamicCtx.isNotBlank()) {
+        val userBody = if (isWorkerSession) {
+            WhalePromptLayout.workerUserContent(sessionId, dynamicCtx, trimmed.take(24_000))
+        } else if (dynamicCtx.isNotBlank()) {
             "$dynamicCtx\n\n用户消息：${trimmed.take(24_000)}"
         } else {
             trimmed.take(24_000)
         }
-        if (images.isNotEmpty()) {
+        val userContent: Any = if (!isWorkerSession && images.isNotEmpty()) {
             val parts = JSONArray()
-            parts.put(JSONObject().put("type", "text").put("text", userPayload))
+            parts.put(JSONObject().put("type", "text").put("text", userBody))
             images.take(3).forEach { dataUrl ->
                 if (dataUrl.startsWith("data:image/") || dataUrl.startsWith("https://")) {
                     parts.put(
@@ -492,13 +553,17 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     )
                 }
             }
-            messages.put(JSONObject().put("role", "user").put("content", parts))
+            WhalePromptLayout.capImageParts(WhalePromptLayout.countImages(priorMessages), parts)
         } else {
-            messages.put(JSONObject().put("role", "user").put("content", userPayload))
+            userBody
         }
-        if (!isWorkerSession) {
-            WhaleKvPrefixCacheGuard.recordSentUserPayload(sessionId, historyUserIdx, trimmed, userPayload)
-        }
+        val messages = WhalePromptLayout.assemble(
+            systemPrompt,
+            frozen.takeIf { it.isNotBlank() },
+            priorMessages,
+            userContent,
+        )
+        val headerCount = WhalePromptLayout.headerCount(frozen.takeIf { it.isNotBlank() })
 
         var emittedAck = false
         if (!isWorkerSession) {
@@ -515,7 +580,6 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         var finalReply = ""
         var hitRoundLimit = false
         var lastCompactedRound = -4
-        var maskedUpToRound = 0
 
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         for (round in 0 until maxRounds) {
@@ -552,65 +616,47 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     break
                 }
             }
-            // 4. KV Prefix Cache 优先策略：上下文未达 20k 高水位前严禁原地篡改历史 tool 消息（保 85%~95% 前缀缓存命中）；
-            //    仅超水位时对更早轮次（0 until round-1）做一次性批量观察掩码裁剪，兼顾缓存命中与极低内存/Token。
-            val currentMsgChars = WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages)
-            // ActKV 动作导向裁剪：上下文超过 10k 时，优先把 1 轮前的一次性探索输出折叠为 1 行摘要
-            if (round >= 2 && currentMsgChars > 10_000 && toolMsgIndicesByRound.size >= round - 1) {
-                val prevRoundIdx = round - 2
-                if (prevRoundIdx in toolMsgIndicesByRound.indices) {
-                    for (msgIdx in toolMsgIndicesByRound[prevRoundIdx]) {
-                        val m = messages.optJSONObject(msgIdx) ?: continue
-                        val c = m.optString("content", "")
-                        val toolGuess = steps.getOrNull(msgIdx)?.tool.orEmpty()
-                        val pruned = WhaleContextBudgeter.pruneExploratoryToolMessage(toolGuess, c)
-                        if (pruned != null) m.put("content", pruned)
-                    }
-                }
-            }
-            if (round >= 2 && currentMsgChars > WhaleContextBudgeter.KV_OBSERVATION_MASK_HIGH_WATER_CHARS) {
-                val maskEnd = (round - 1).coerceAtMost(toolMsgIndicesByRound.size)
-                for (rIdx in maskedUpToRound until maskEnd) {
-                    for (msgIdx in toolMsgIndicesByRound[rIdx]) {
-                        val m = messages.optJSONObject(msgIdx) ?: continue
-                        val raw = m.optString("content", "")
-                        if (raw.length > 480) {
-                            m.put("content", WhaleHarnessCore.SpillAndPruneManager.pruneOlderToolResult(raw, thresholdChars = 480, headPoints = 220, tailPoints = 180))
-                        }
-                    }
-                }
-                maskedUpToRound = maskEnd
-            }
-            WhaleHarnessCore.ImageOffloadPolicy.offloadOldestImages(messages, maxRetainedImages = 4)
-
-            // 4b. KV 缓存友好型结构化压缩：上下文超 24k 字符且距上次压缩 >= 4 轮时触发（支持超长任务多次无损续跑）
+            // 已发出的消息不再改写。工具结果在追加时截断一次；超阈值时只折叠最旧的完整轮，并保住 system 与冻结块。
             if (round - lastCompactedRound >= 4 && round >= 3 && WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages) > WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD) {
                 lastCompactedRound = round
-                maskedUpToRound = 0
                 runCatching {
                     val compactReq = JSONArray()
                     for (ci in 0 until messages.length()) compactReq.put(messages.get(ci))
                     compactReq.put(JSONObject().put("role", "user").put("content", WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_INSTRUCTION))
-                    val compactEp = endpoint.copy(model = WhaleModelRouter.routeForInternalTask(app, endpoint.model))
-                    val summaryTurn = callChatCompletionsWithRetry(endpoint = compactEp, messages = compactReq, toolsArray = null, listener = null, control = control, usageAcc = null)
-                    val summaryText = summaryTurn.content.trim()
-                    if (summaryText.length >= 40) {
-                        val sysMsg = messages.optJSONObject(0)
-                        val rebuilt = JSONArray()
-                        if (sysMsg != null) rebuilt.put(sysMsg)
-                        rebuilt.put(JSONObject().put("role", "user").put("content", WhaleHarnessCore.PrefixCacheCompactor.wrapCheckpoint(summaryText)))
-                        // 保留最近 2 条非工具调用的普通消息确保衔接自然，绝不留下无配对 tool 的 assistant(tool_calls)
-                        val tailStart = (messages.length() - 2).coerceAtLeast(1)
-                        for (ti in tailStart until messages.length()) {
-                            val item = messages.optJSONObject(ti) ?: continue
-                            val itemRole = item.optString("role", "")
-                            val hasToolCalls = (item.optJSONArray("tool_calls")?.length() ?: 0) > 0
-                            if (itemRole != "tool" && !hasToolCalls) rebuilt.put(item)
+                    val fastOverride = WhaleModelRouter.readSceneOverrides(app).first
+                    val compactModel = WhaleSessionModelPin.compactionModel(endpoint.model, fastOverride)
+                    val previousScene = activeScene
+                    val hashesBeforeCompact = liveHashes
+                    var foldedOk = false
+                    activeScene = "compaction"
+                    try {
+                        val summaryTurn = callChatCompletionsWithRetry(
+                            endpoint = endpoint.copy(model = compactModel),
+                            messages = compactReq,
+                            toolsArray = null,
+                            listener = null,
+                            control = control,
+                            usageAcc = null,
+                            onFallback = { target ->
+                                endpoint = target.copy(model = compactModel)
+                                pendingBreakReason = "model_switch"
+                            },
+                        )
+                        val summaryText = summaryTurn.content.trim()
+                        if (summaryText.length >= 40) {
+                            val folded = WhalePromptLayout.foldOldestTurns(messages, summaryText, headerCount, keepUserTurns = 2)
+                            if (folded != null) {
+                                WhalePromptLayout.replaceMessages(messages, folded)
+                                toolMsgIndicesByRound.clear()
+                                pendingBreakReason = "compaction"
+                                livePrefixFresh = true
+                                foldedOk = true
+                                WhaleHarnessCore.PrefixCacheCompactor.clearCheckpoint(app, sessionId)
+                            }
                         }
-                        while (messages.length() > 0) messages.remove(messages.length() - 1)
-                        for (ri in 0 until rebuilt.length()) messages.put(rebuilt.get(ri))
-                        toolMsgIndicesByRound.clear()
-                        WhaleHarnessCore.PrefixCacheCompactor.saveCheckpoint(app, sessionId, summaryText)
+                    } finally {
+                        activeScene = previousScene
+                        if (!foldedOk) liveHashes = hashesBeforeCompact
                     }
                 }
             }
@@ -674,6 +720,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                     control = control,
                     fallbacks = fallbackEndpoints,
                     usageAcc = turnUsage,
+                    onFallback = { target ->
+                        endpoint = target
+                        pendingBreakReason = "model_switch"
+                    },
                 )
             } catch (err: Throwable) {
                 if (control?.cancelled?.get() == true) {
@@ -928,13 +978,16 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 onProgress?.invoke(round + 1, "第 ${round + 1} 轮 · ${outcome.label}", "[${p.fnName}] ${outcome.label}（${dt}ms）")
                 roundToolIndices.add(messages.length())
                 val rawOut = outcome.payload
-                val compactedOut = WhaleContextBudgeter.compactToolPayload(rawOut)
                 val isLongOutputTool = p.fnName in setOf("whale_code_run", "whale_knowledge_read", "whale_knowledge_list") ||
                     (p.fnName == "whale_call" && (p.fnArgs.contains("whale_code_run") || p.fnArgs.contains("whale_knowledge_read")))
-                val boundedOut = WhaleHarnessCore.SpillAndPruneManager.boundToolOutput(
+                val prunedOnce = WhaleContextBudgeter.pruneExploratoryToolMessage(
+                    p.fnName,
+                    WhaleContextBudgeter.compactToolPayload(rawOut),
+                )
+                val boundedOut = prunedOnce ?: WhaleHarnessCore.SpillAndPruneManager.boundToolOutput(
                     context = app,
                     toolName = p.fnName,
-                    rawPayload = compactedOut,
+                    rawPayload = WhaleContextBudgeter.compactToolPayload(rawOut),
                     maxInlineChars = if (isLongOutputTool) 14_000 else WhaleContextBudgeter.TOOL_INLINE_MAX_CHARS,
                     headPoints = if (isLongOutputTool) 9_000 else WhaleContextBudgeter.TOOL_INLINE_HEAD_POINTS,
                     tailPoints = if (isLongOutputTool) 4_000 else WhaleContextBudgeter.TOOL_INLINE_TAIL_POINTS,
@@ -1007,6 +1060,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             }.getOrNull()
             finalReply = summaryTurn?.content?.trim().orEmpty()
         }
+        val modelTextForTranscript = if (!wasCancelled && finalReply.isNotBlank()) finalReply else ""
         if (finalReply.isBlank()) {
             finalReply = when {
                 wasCancelled -> "已停止生成。"
@@ -1060,6 +1114,29 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         if (finalStats.rawTotalChars > 0) {
             runCatching { WhaleTokenMeter.recordCompression(app, finalStats.rawTotalChars, finalStats.compactTotalChars) }
         }
+        if (useTranscript && !wasCancelled) {
+            if (modelTextForTranscript.isNotBlank()) {
+                messages.put(JSONObject().put("role", "assistant").put("content", modelTextForTranscript))
+            }
+            val committed = WhalePromptLayout.tailAfterHeader(messages, headerCount)
+            val hashArr = JSONArray()
+            liveHashes.forEach { hashArr.put(it) }
+            val state = transcriptState ?: WhaleSessionTranscript.State()
+            state.frozenStablePrefix = frozen
+            state.frozenDirty = false
+            state.personaHash = personaHash
+            state.sessionModel = endpoint.model
+            state.toolsHash = activeToolsHash
+            state.endpointUrl = endpoint.url
+            state.modelFingerprint = fingerprint
+            state.clientTurnIndex = clientTurnIndex ?: (state.clientTurnIndex + 1)
+            state.lastAssistantTurnId = assistantTurnId?.takeIf { it.isNotBlank() } ?: state.lastAssistantTurnId
+            state.deltaSignatures = WhaleKvPrefixCacheGuard.exportDeltaSignatures(sessionId)
+            state.messages = committed
+            state.lastRequestHashes = hashArr
+            state.hardErrorStreak = 0
+            transcriptStore.save(sessionId, state)
+        }
         return ChatResult(
             reply = cleanReply,
             steps = steps,
@@ -1071,6 +1148,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             compressionRatio = if (finalStats.rawTotalChars > 0) finalStats.compressionRatio.toDouble() else null,
             savedChars = finalStats.totalSavedChars,
             cacheHitRatio = turnUsage.cacheHitRatioOrNull(),
+            prefixFresh = livePrefixFresh,
         )
     }
 
@@ -1339,6 +1417,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         control: RunControl? = null,
         fallbacks: List<Endpoint> = emptyList(),
         usageAcc: TurnUsageAcc? = null,
+        onFallback: (Endpoint) -> Unit = {},
+        trackPrefix: Boolean = true,
     ): AssistantTurn {
         // 每次发起模型请求前执行全链路 tool_calls <-> tool 序列校验，杜绝 HTTP 400 协议错位
         WhaleHarnessCore.ToolCallRecovery.sanitizeMessageSequence(messages)
@@ -1349,7 +1429,8 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
             for (attempt in 0..maxAttempts) {
                 if (control?.cancelled?.get() == true) throw InterruptedException("cancelled")
                 try {
-                    return callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc)
+                    if (epIdx > 0) onFallback(target)
+                    return callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc, trackPrefix = trackPrefix)
                 } catch (error: Throwable) {
                     if (control?.cancelled?.get() == true || control?.steerInterrupt?.get() == true) throw error
                     val isTransient = error is TransientHttpException ||
@@ -1372,7 +1453,33 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         throw lastError ?: IllegalStateException("模型请求失败")
     }
 
-    private class TransientHttpException(message: String) : IllegalStateException(message)
+    private fun notePrefix(messages: JSONArray, model: String, prompt: Long, hit: Long, miss: Long) {
+        val hashes = WhalePrefixTrace.messageHashes(messages)
+        val breakAt = WhalePrefixTrace.prefixBreakAt(liveHashes, hashes)
+        val reason = when {
+            pendingBreakReason.isNotEmpty() -> pendingBreakReason
+            breakAt == 0 -> "persona_change"
+            breakAt > 0 -> "unknown"
+            else -> ""
+        }
+        if (liveHashes.isEmpty() || breakAt >= 0 || reason.isNotEmpty()) livePrefixFresh = true
+        WhalePrefixTrace.append(
+            context = app,
+            sessionId = runSessionId.ifBlank { "whale-main" },
+            scene = activeScene,
+            model = model,
+            round = requestRound,
+            promptTokens = prompt,
+            hitTokens = hit,
+            missTokens = miss,
+            messageCount = messages.length(),
+            prefixBreakAt = breakAt,
+            breakReason = reason,
+        )
+        liveHashes = hashes
+        requestRound += 1
+        if (reason.isNotEmpty()) pendingBreakReason = ""
+    }
 
     private fun callChatCompletions(
         endpoint: Endpoint,
@@ -1382,172 +1489,58 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         includeUsageOption: Boolean = true,
         control: RunControl? = null,
         usageAcc: TurnUsageAcc? = null,
+        trackPrefix: Boolean = true,
     ): AssistantTurn {
-        val wantStream = listener != null
-        val body = JSONObject()
-            .put("model", endpoint.model)
-            .put("messages", messages)
-            .put("stream", wantStream)
-        if (wantStream && includeUsageOption) {
-            body.put("stream_options", JSONObject().put("include_usage", true))
-        }
-        if (toolsArray != null && toolsArray.length() > 0) {
-            body.put("tools", toolsArray)
-            body.put("tool_choice", "auto")
-        }
-
-        val conn = (URL(endpoint.url).openConnection() as HttpURLConnection).apply {
-            requestMethod = "POST"
-            connectTimeout = 20_000
-            readTimeout = 180_000
-            doOutput = true
-            setRequestProperty("Authorization", "Bearer ${endpoint.apiKey}")
-            setRequestProperty("Content-Type", "application/json; charset=utf-8")
-            if (wantStream) setRequestProperty("Accept", "text/event-stream, application/json")
-        }
-        control?.attachConnection(conn)
-        try {
-            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
-            val code = conn.responseCode
-            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
-            if (code !in 200..299) {
-                val errText = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
-                if (code == 400 && wantStream && includeUsageOption && errText.contains("stream_options", ignoreCase = true)) {
-                    return callChatCompletions(endpoint, messages, toolsArray, listener, includeUsageOption = false, control = control, usageAcc = usageAcc)
-                }
-                val msg = "模型接口返回 HTTP $code：${errText.take(240)}"
-                if (WhaleSuperagentCore.isTransientFailure(statusCode = code, errorText = errText)) throw TransientHttpException(msg)
-                throw IllegalStateException(msg)
+        val reply = transport().complete(
+            ModelTransport.Call(
+                url = endpoint.url,
+                apiKey = endpoint.apiKey,
+                model = endpoint.model,
+                messages = messages,
+                tools = toolsArray,
+                stream = listener != null,
+                includeUsageOption = includeUsageOption,
+            ),
+            object : ModelTransport.Hooks {
+                override fun onDelta(text: String) { listener?.onDelta(text) }
+                override fun onReasoning(text: String) { listener?.onReasoning(text) }
+                override fun isCancelled(): Boolean = control?.cancelled?.get() == true
+                override fun attach(conn: HttpURLConnection) { control?.attachConnection(conn) }
+                override fun detach(conn: HttpURLConnection) { control?.clearConnection(conn) }
+            },
+        )
+        if (reply.reportedByApi && (reply.promptTokens > 0L || reply.completionTokens > 0L)) {
+            usageAcc?.addReported(reply.promptTokens, reply.cacheHitTokens, reply.cacheMissTokens)
+            runCatching {
+                WhaleTokenMeter.record(
+                    app,
+                    reply.promptTokens,
+                    reply.completionTokens,
+                    reply.cacheHitTokens,
+                    endpoint.model,
+                    activeScene,
+                    reportedByApi = true,
+                    taskKey = activeBudgetKey,
+                    cacheMissTokens = reply.cacheMissTokens,
+                )
             }
-            val contentType = conn.contentType.orEmpty().lowercase()
-            if (wantStream && contentType.contains("text/event-stream")) {
-                return parseSseResponse(BufferedReader(InputStreamReader(stream, Charsets.UTF_8)), listener, endpoint.model, messages.toString().length, usageAcc)
-            }
-            val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
-            val response = JSONObject(text)
-            val usageObj = response.optJSONObject("usage")
-            if (usageObj != null) {
-                val pTok = usageObj.optLong("prompt_tokens", 0L)
-                val cTok = usageObj.optLong("completion_tokens", 0L)
-                val cacheHit = WhaleTokenMeter.extractCacheHitTokens(usageObj)
-                if (pTok > 0L || cTok > 0L) {
-                    usageAcc?.addReported(pTok, cacheHit)
-                    runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, endpoint.model, activeScene, reportedByApi = true, taskKey = activeBudgetKey) }
-                }
-            } else {
-                runCatching { WhaleTokenMeter.record(app, messages.toString().length / 3L, text.length / 4L, 0L, endpoint.model, activeScene, reportedByApi = false, taskKey = activeBudgetKey) }
-            }
-            val choice = response.optJSONArray("choices")?.optJSONObject(0)
-                ?: throw IllegalStateException("模型服务未返回有效内容")
-            val message = choice.optJSONObject("message")
-                ?: throw IllegalStateException("模型响应缺少 message 字段")
-            val reasoning = message.optNonNullString("reasoning_content", "")
-            if (reasoning.isNotEmpty() && listener != null) {
-                listener.onReasoning(reasoning)
-            }
-            val content = message.optNonNullString("content", "")
-            if (content.isNotEmpty() && listener != null) {
-                listener.onDelta(content)
-            }
-            return AssistantTurn(content, message.optJSONArray("tool_calls"), reasoning)
-        } finally {
-            control?.clearConnection(conn)
-            conn.disconnect()
-        }
-    }
-
-    private fun parseSseResponse(
-        reader: BufferedReader,
-        listener: StreamListener?,
-        model: String,
-        promptCharsHint: Int,
-        usageAcc: TurnUsageAcc? = null,
-    ): AssistantTurn {
-        val contentBuilder = StringBuilder()
-        val reasoningBuilder = StringBuilder()
-        val toolAccumulators = linkedMapOf<Int, MutableToolCall>()
-        var recordedUsage = false
-
-        reader.useLines { lines ->
-            for (rawLine in lines) {
-                val line = rawLine.trim()
-                if (line.isEmpty() || !line.startsWith("data:")) continue
-                val payload = line.removePrefix("data:").trim()
-                if (payload == "[DONE]") break
-                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                val usageObj = chunk.optJSONObject("usage")
-                if (usageObj != null && !recordedUsage) {
-                    val pTok = usageObj.optLong("prompt_tokens", 0L)
-                    val cTok = usageObj.optLong("completion_tokens", 0L)
-                    val cacheHit = WhaleTokenMeter.extractCacheHitTokens(usageObj)
-                    if (pTok > 0L || cTok > 0L) {
-                        recordedUsage = true
-                        usageAcc?.addReported(pTok, cacheHit)
-                        runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, model, activeScene, reportedByApi = true, taskKey = activeBudgetKey) }
-                    }
-                }
-                val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
-
-                val deltaReasoning = delta.optNonNullString("reasoning_content", "")
-                if (deltaReasoning.isNotEmpty()) {
-                    reasoningBuilder.append(deltaReasoning)
-                    listener?.onReasoning(deltaReasoning)
-                }
-                val deltaText = delta.optNonNullString("content", "")
-                if (deltaText.isNotEmpty()) {
-                    contentBuilder.append(deltaText)
-                    listener?.onDelta(deltaText)
-                }
-
-                val deltaCalls = delta.optJSONArray("tool_calls")
-                if (deltaCalls != null) {
-                    for (i in 0 until deltaCalls.length()) {
-                        val tc = deltaCalls.optJSONObject(i) ?: continue
-                        val idx = tc.optInt("index", i)
-                        val acc = toolAccumulators.getOrPut(idx) { MutableToolCall() }
-                        val id = tc.optNonNullString("id", "")
-                        if (id.isNotEmpty()) acc.id = id
-                        val fn = tc.optJSONObject("function")
-                        if (fn != null) {
-                            val namePart = fn.optNonNullString("name", "")
-                            if (namePart.isNotEmpty()) acc.name.append(namePart)
-                            val argsPart = fn.optNonNullString("arguments", "")
-                            if (argsPart.isNotEmpty()) acc.arguments.append(argsPart)
-                        }
-                    }
-                }
+        } else if (!reply.reportedByApi) {
+            runCatching {
+                WhaleTokenMeter.record(
+                    app,
+                    reply.promptTokens,
+                    reply.completionTokens,
+                    0L,
+                    endpoint.model,
+                    activeScene,
+                    reportedByApi = false,
+                    taskKey = activeBudgetKey,
+                )
             }
         }
-
-        val toolCalls = if (toolAccumulators.isEmpty()) {
-            null
-        } else {
-            JSONArray().apply {
-                toolAccumulators.values.forEach { acc ->
-                    put(
-                        JSONObject()
-                            .put("id", acc.id.ifBlank { UUID.randomUUID().toString() })
-                            .put("type", "function")
-                            .put(
-                                "function",
-                                JSONObject()
-                                    .put("name", acc.name.toString())
-                                    .put("arguments", acc.arguments.toString().ifBlank { "{}" }),
-                            ),
-                    )
-                }
-            }
-        }
-        if (!recordedUsage) {
-            runCatching { WhaleTokenMeter.record(app, promptCharsHint / 3L, contentBuilder.length.coerceAtLeast(12) / 2L, 0L, model, activeScene, reportedByApi = false, taskKey = activeBudgetKey) }
-        }
-        return AssistantTurn(contentBuilder.toString(), toolCalls, reasoningBuilder.toString())
-    }
-
-    private class MutableToolCall {
-        var id: String = ""
-        val name = StringBuilder()
-        val arguments = StringBuilder()
+        val miss = reply.cacheMissTokens ?: (reply.promptTokens - reply.cacheHitTokens).coerceAtLeast(0L)
+        if (trackPrefix) notePrefix(messages, endpoint.model, reply.promptTokens, reply.cacheHitTokens, miss)
+        return AssistantTurn(reply.content, reply.toolCalls, reply.reasoning)
     }
 
     /** 提取当前工具调用的真实行为类别与具体参数描述，供 App 与桌宠实时展示。 */
@@ -1665,8 +1658,10 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val settings = store.settings()
         val rawEp = resolveEndpoints(store, settings).firstOrNull()
             ?: return "尚未配置可用模型密钥，请先在「设置 → 模型与密钥」中配置后再试。"
-        val fastModel = WhaleModelRouter.routeForInternalTask(app, rawEp.model)
+        val fastOverride = WhaleModelRouter.readSceneOverrides(app).first
+        val fastModel = WhaleSessionModelPin.compactionModel(rawEp.model, fastOverride)
         val ep = rawEp.copy(model = fastModel)
+        activeScene = "sidelane"
         val persona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
         val pName = persona?.optString("name")?.ifBlank { "鲸鱼助手" } ?: "鲸鱼助手"
         val pId = persona?.optString("id")?.ifBlank { "default" } ?: "default"
@@ -1678,7 +1673,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
         val msgs = JSONArray()
             .put(JSONObject().put("role", "system").put("content", sideSys))
             .put(JSONObject().put("role", "user").put("content", q))
-        val turn = callChatCompletionsWithRetry(ep, msgs, null, listener = null, control = null, fallbacks = emptyList(), usageAcc = null)
+        val turn = callChatCompletionsWithRetry(ep, msgs, null, listener = null, control = null, fallbacks = emptyList(), usageAcc = null, trackPrefix = false)
         return turn.content.trim()
     }
 
@@ -1699,7 +1694,7 @@ internal class WhaleNativeAgentEngine(private val context: Context) {
                 val ep = rawEp.copy(model = fastModel)
                 val prompt = WhaleEmotionEngine.buildReflectionPrompt(personaName, recentUserMessages, state)
                 val msgs = JSONArray().put(JSONObject().put("role", "user").put("content", prompt))
-                val turn = callChatCompletionsWithRetry(ep, msgs, null, listener = null, control = null, fallbacks = emptyList(), usageAcc = null)
+                val turn = callChatCompletionsWithRetry(ep, msgs, null, listener = null, control = null, fallbacks = emptyList(), usageAcc = null, trackPrefix = false)
                 val note = WhaleEmotionEngine.parseReflectionNote(turn.content)
                 if (!note.isNullOrBlank()) {
                     WhaleEmotionEngine.addGrowthNote(app, personaId, personaName, note)

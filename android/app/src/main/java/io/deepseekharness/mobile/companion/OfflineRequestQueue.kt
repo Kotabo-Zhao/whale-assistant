@@ -38,7 +38,9 @@ internal object OfflineRequestQueue {
                 if (item == null) return@Thread
                 write(app, rest)
                 val engine = WhaleNativeAgentEngine(app)
-                val result = runCatching { engine.send(item.text) }.getOrNull()
+                val result = runCatching {
+                    engine.send(item.text, sessionId = WhalePromptLayout.offlineSessionId(item.id))
+                }.getOrNull()
                 val ok = result != null && result.reply.isNotBlank() && !result.reply.startsWith("还没配好")
                 InterruptionBroker.submit(
                     app,

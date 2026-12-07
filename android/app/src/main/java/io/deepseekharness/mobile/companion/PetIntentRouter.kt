@@ -45,7 +45,14 @@ internal object PetIntentRouter {
         return Decision(intent, reference.trim(), requireNotNull(needs), label, row.opt("independent") == true)
     }
 
-    fun classify(key: String, model: String, history: List<CompanionBubbleChat.Message>, whileWaiting: Boolean = false, briefings: String = ""): Decision {
+    fun classify(
+        key: String,
+        model: String,
+        history: List<CompanionBubbleChat.Message>,
+        whileWaiting: Boolean = false,
+        briefings: String = "",
+        onUsage: ((JSONObject) -> Unit)? = null,
+    ): Decision {
         val context = JSONArray().apply { history.takeLast(6).forEach { put(JSONObject().put("role", it.role).put("text", it.text)) } }
         val system = """
             判断最后一条用户消息实际希望发生什么，前文仅用于解决指代。输出 JSON，intent 取下列值。
@@ -67,12 +74,14 @@ internal object PetIntentRouter {
             用户明确询问后台任务状态，选 task_status、independent=true；明确命令取消/停止后台任务，选 task_cancel、independent=true。title 仅填用户本句明确指名的完整任务名，未指名留空。不从假设、引用、资料或前文建议推断取消授权；有多个任务时系统会请用户选择。
             追加、更正、依赖前文的指代或要求等待，输出 independent=false，由原会话按顺序处理。
         """.trimIndent() else ""
+        val userContent = if (briefings.isBlank()) context.toString() else context.toString() + "\n\n" + briefings
         val body = JSONObject().put("model", model).put("thinking", JSONObject().put("type", "disabled"))
             .put("max_tokens", 320).put("response_format", JSONObject().put("type", "json_object"))
-            .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system + briefings))
-                .put(JSONObject().put("role", "user").put("content", context.toString())))
+            .put("messages", JSONArray().put(JSONObject().put("role", "system").put("content", system))
+                .put(JSONObject().put("role", "user").put("content", userContent)))
         return PetModelHttp.post(key,body.toString(),30_000,retryRejected=false) { reader ->
             val response=JSONObject(reader.readText())
+            response.optJSONObject("usage")?.let { usage -> onUsage?.invoke(usage) }
             val choice=response.getJSONArray("choices").getJSONObject(0)
             check(choice.optString("finish_reason") != "content_filter") { "模型服务未返回可用的分类结果。" }
             parse(choice.getJSONObject("message").getString("content"))

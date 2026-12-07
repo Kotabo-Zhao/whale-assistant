@@ -2375,10 +2375,16 @@ export interface WhaleNativeChatStep {
 
 export interface WhaleNativeChatRequest {
   message: string
-  history?: Array<{ role: 'user' | 'assistant'; text: string }>
+  history?: Array<{ role: 'user' | 'assistant'; text: string; modelText?: string; local?: boolean }>
   sessionId?: string
   requestId?: string
   images?: string[]
+  /** 当前这条用户消息是会话里的第几条（从 1 计）。旧客户端不传。 */
+  clientTurnIndex?: number
+  /** 上一条助手回合的 id，用来发现删除、编辑或重新生成。 */
+  lastAssistantTurnId?: string
+  /** 清空这个会话的原生转录，不发起对话。 */
+  resetSession?: boolean
 }
 
 export interface WhaleAppControlEvent {
@@ -2424,4 +2430,6 @@ export interface WhaleNativeChatResult {
   compressionRatio?: number
   savedChars?: number
   cacheHitRatio?: number
+  /** 这一轮相对上一轮不是纯追加。 */
+  prefixFresh?: boolean
 }

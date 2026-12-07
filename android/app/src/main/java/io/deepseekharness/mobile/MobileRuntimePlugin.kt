@@ -2515,6 +2515,8 @@ class MobileRuntimePlugin : Plugin() {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_STREAM, uri)
                 putExtra(Intent.EXTRA_SUBJECT, context.getString(R.string.diagnostic_share_subject))
+                val prefixTrace = io.deepseekharness.mobile.companion.WhalePrefixTrace.exportText(context)
+                if (prefixTrace.isNotBlank()) putExtra(Intent.EXTRA_TEXT, prefixTrace.take(80_000))
                 clipData = ClipData.newRawUri(export.fileName, uri)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
@@ -4877,19 +4879,33 @@ class MobileRuntimePlugin : Plugin() {
                 if (img.startsWith("data:image/") || img.startsWith("https://")) images += img
             }
         }
+        val sessionId = call.getString("sessionId")?.takeIf(String::isNotBlank) ?: "whale-main"
+        val resetSession = call.getBoolean("resetSession", false) == true
         if (message.isEmpty() && images.isEmpty()) {
+            if (resetSession) {
+                io.deepseekharness.mobile.companion.WhaleSessionTranscript.forContext(context).delete(sessionId)
+                io.deepseekharness.mobile.companion.WhaleKvPrefixCacheGuard.clearSession(sessionId)
+                call.resolve(JSObject().put("ok", true).put("reset", true))
+                return
+            }
             call.reject("请输入内容或选择图片后再发送")
             return
         }
-        val sessionId = call.getString("sessionId")?.takeIf(String::isNotBlank) ?: "whale-main"
         val requestId = call.getString("requestId")?.takeIf(String::isNotBlank) ?: java.util.UUID.randomUUID().toString()
+        val clientTurnIndex = if (call.data.has("clientTurnIndex") && !call.data.isNull("clientTurnIndex")) {
+            call.getInt("clientTurnIndex")
+        } else {
+            null
+        }
+        val lastAssistantTurnId = call.getString("lastAssistantTurnId")?.takeIf(String::isNotBlank)
         val rawHistory = call.getArray("history")
         val history = ArrayList<Pair<String, String>>()
         if (rawHistory != null) {
             for (i in 0 until rawHistory.length()) {
                 val item = rawHistory.optJSONObject(i) ?: continue
+                if (item.optBoolean("local", false)) continue
                 val role = item.optString("role", "")
-                val text = item.optString("text", "")
+                val text = item.optString("modelText", "").ifBlank { item.optString("text", "") }
                 if (role.isNotEmpty() && text.isNotEmpty()) history += role to text
             }
         }
@@ -5016,7 +5032,18 @@ class MobileRuntimePlugin : Plugin() {
                         listener.onDelta(queued.reply)
                         queued
                     } else {
-                        val sent = engine.send(message, history, sessionId, listener, control = control, images = images)
+                        val sent = engine.send(
+                            message,
+                            history,
+                            sessionId,
+                            listener,
+                            control = control,
+                            images = images,
+                            clientTurnIndex = clientTurnIndex,
+                            lastAssistantTurnId = lastAssistantTurnId,
+                            resetSession = resetSession,
+                            assistantTurnId = requestId,
+                        )
                         io.deepseekharness.mobile.companion.OfferRoutineStore.observe(context, message, sent)
                     }
                     if (!result.cancelled && result.reply.isNotBlank()) {

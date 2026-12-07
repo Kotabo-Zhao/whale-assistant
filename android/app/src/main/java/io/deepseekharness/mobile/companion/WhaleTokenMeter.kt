@@ -1,6 +1,7 @@
 package io.deepseekharness.mobile.companion
 
 import android.content.Context
+import org.json.JSONArray
 import org.json.JSONObject
 import java.text.SimpleDateFormat
 import java.util.Calendar
@@ -21,6 +22,8 @@ internal object WhaleTokenMeter {
     private const val KEY_DAY = "day"
     private const val KEY_PROMPT = "prompt_tokens"
     private const val KEY_CACHE_HIT = "prompt_cache_hit_tokens"
+    private const val KEY_CACHE_MISS = "prompt_cache_miss_tokens"
+    private const val KEY_SCENE_CACHE = "scene_cache_json"
     private const val KEY_COMPLETION = "completion_tokens"
     private const val KEY_COST_MICRO_YUAN = "cost_micro_yuan"
     private const val KEY_BUDGET = "daily_budget_tokens"
@@ -78,6 +81,12 @@ internal object WhaleTokenMeter {
         if (dow == Calendar.SATURDAY || dow == Calendar.SUNDAY) return false
         val hour = cal.get(Calendar.HOUR_OF_DAY)
         return hour in 1..3 || hour in 6..9
+    }
+
+    /** DeepSeek `prompt_cache_miss_tokens`。字段缺失时返回 null，调用方退回 prompt-hit。 */
+    fun extractCacheMissTokens(usageObj: JSONObject): Long? {
+        if (!usageObj.has("prompt_cache_miss_tokens") || usageObj.isNull("prompt_cache_miss_tokens")) return null
+        return usageObj.optLong("prompt_cache_miss_tokens", 0L).coerceAtLeast(0L)
     }
 
     /** 统一提取各厂商 API `usage` 中的缓存命中 Token 数。 */
@@ -161,6 +170,8 @@ internal object WhaleTokenMeter {
                 .putString(KEY_DAY, today)
                 .putLong(KEY_PROMPT, 0L)
                 .putLong(KEY_CACHE_HIT, 0L)
+                .putLong(KEY_CACHE_MISS, 0L)
+                .remove(KEY_SCENE_CACHE)
                 .putLong(KEY_COMPLETION, 0L)
                 .putLong(KEY_COST_MICRO_YUAN, 0L)
                 .putLong(KEY_SCENE_CHAT, 0L)
@@ -194,10 +205,13 @@ internal object WhaleTokenMeter {
         scene: String = "chat",
         reportedByApi: Boolean = true,
         taskKey: String = "",
+        cacheMissTokens: Long? = null,
     ): Snapshot {
-        val addPrompt = promptTokens.coerceAtLeast(0L)
+        val normalized = WhaleUsageBuckets.normalize(promptTokens, cacheHitTokens, cacheMissTokens)
+        val addPrompt = normalized.first
         val addCompletion = completionTokens.coerceAtLeast(0L)
-        val addCacheHit = cacheHitTokens.coerceIn(0L, addPrompt)
+        val addCacheHit = normalized.second
+        val addCacheMiss = normalized.third
         val current = snapshot(context)
         if (addPrompt == 0L && addCompletion == 0L) return current
         val addMicroYuan = estimateCostMicroYuan(addPrompt, addCompletion, addCacheHit, model)
@@ -217,10 +231,15 @@ internal object WhaleTokenMeter {
         val petBase = prefs.getLong(KEY_SCENE_PET, 0L).coerceAtLeast(0L)
         val bgBase = prefs.getLong(KEY_SCENE_BG, 0L).coerceAtLeast(0L)
         val reportedBase = prefs.getLong(KEY_REPORTED_PROMPT, 0L).coerceAtLeast(0L)
+        val missBase = prefs.getLong(KEY_CACHE_MISS, 0L).coerceAtLeast(0L)
+        val sceneJson = runCatching { JSONObject(prefs.getString(KEY_SCENE_CACHE, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        if (reportedByApi) WhaleUsageBuckets.add(sceneJson, scene, addCacheHit, addCacheMiss)
         prefs.edit()
             .putString(KEY_DAY, next.day)
             .putLong(KEY_PROMPT, next.promptTokens)
             .putLong(KEY_CACHE_HIT, next.cacheHitTokens)
+            .putLong(KEY_CACHE_MISS, missBase + if (reportedByApi) addCacheMiss else 0L)
+            .putString(KEY_SCENE_CACHE, sceneJson.toString())
             .putLong(KEY_COMPLETION, next.completionTokens)
             .putLong(KEY_COST_MICRO_YUAN, next.costMicroYuan)
             .putLong(KEY_SCENE_CHAT, chatBase + if (scene == "chat") addedTotal else 0L)
@@ -276,8 +295,16 @@ internal object WhaleTokenMeter {
         val snap = snapshot(context)
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
         val reportedPrompt = prefs.getLong(KEY_REPORTED_PROMPT, 0L).coerceAtLeast(0L)
-        val cacheDenom = if (reportedPrompt > 0L) reportedPrompt else snap.promptTokens
+        val reportedMiss = prefs.getLong(KEY_CACHE_MISS, 0L).coerceAtLeast(0L)
+        val sceneJson = runCatching { JSONObject(prefs.getString(KEY_SCENE_CACHE, "{}") ?: "{}") }.getOrDefault(JSONObject())
+        val cacheDenom = when {
+            reportedMiss > 0L || sceneJson.length() > 0 -> (snap.cacheHitTokens + reportedMiss).coerceAtLeast(reportedPrompt)
+            reportedPrompt > 0L -> reportedPrompt
+            else -> snap.promptTokens
+        }
         val accurateCacheRatio = if (cacheDenom <= 0L) 0.0 else (snap.cacheHitTokens.toDouble() / cacheDenom.toDouble()).coerceIn(0.0, 1.0)
+        val chatRatio = WhaleUsageBuckets.ratioOf(sceneJson, setOf("chat"))
+        val backgroundRatio = WhaleUsageBuckets.ratioOf(sceneJson, WhaleUsageBuckets.BACKGROUND_SCENES)
         val rawChars = prefs.getLong(KEY_COMP_RAW_CHARS, 0L).coerceAtLeast(0L)
         val compactChars = prefs.getLong(KEY_COMP_COMPACT_CHARS, 0L).coerceIn(0L, rawChars)
         val compressionRatio = if (rawChars <= 0L) 0.0 else ((rawChars - compactChars).toDouble() / rawChars.toDouble()).coerceIn(0.0, 1.0)
@@ -288,7 +315,11 @@ internal object WhaleTokenMeter {
             .put("reportedPromptTokens", reportedPrompt)
             .put("completionTokens", snap.completionTokens)
             .put("cacheHitTokens", snap.cacheHitTokens)
+            .put("cacheMissTokens", reportedMiss)
             .put("cacheHitRatio", accurateCacheRatio)
+            .put("chatCacheHitRatio", chatRatio)
+            .put("backgroundCacheHitRatio", backgroundRatio)
+            .put("byScene", WhaleUsageBuckets.bySceneArray(sceneJson))
             .put("compressionRatio", compressionRatio)
             .put("savedChars", (rawChars - compactChars).coerceAtLeast(0L))
             .put("estimatedYuan", snap.estimatedYuan)
@@ -298,5 +329,68 @@ internal object WhaleTokenMeter {
             .put("phoneTokens", prefs.getLong(KEY_SCENE_PHONE, 0L).coerceAtLeast(0L))
             .put("petTokens", prefs.getLong(KEY_SCENE_PET, 0L).coerceAtLeast(0L))
             .put("bgTokens", prefs.getLong(KEY_SCENE_BG, 0L).coerceAtLeast(0L))
+    }
+}
+
+/** 命中率分账。有 miss 字段时分母是 hit+miss；没有 miss 时退回 prompt，miss 记为 prompt-hit。 */
+internal object WhaleUsageBuckets {
+    val KNOWN_SCENES = listOf(
+        "chat",
+        "worker",
+        "pet",
+        "pet_router",
+        "background",
+        "compaction",
+        "sidelane",
+        "vision",
+        "phone",
+    )
+    val BACKGROUND_SCENES = KNOWN_SCENES.filter { it != "chat" }.toSet()
+
+    fun normalize(promptTokens: Long, cacheHitTokens: Long, cacheMissTokens: Long?): Triple<Long, Long, Long> {
+        val hit = cacheHitTokens.coerceAtLeast(0L)
+        if (cacheMissTokens != null) {
+            val miss = cacheMissTokens.coerceAtLeast(0L)
+            val denom = hit + miss
+            return Triple(denom, if (denom == 0L) 0L else hit.coerceAtMost(denom), miss)
+        }
+        val prompt = promptTokens.coerceAtLeast(0L)
+        val boundedHit = if (prompt == 0L) 0L else hit.coerceAtMost(prompt)
+        return Triple(prompt, boundedHit, (prompt - boundedHit).coerceAtLeast(0L))
+    }
+
+    fun add(existing: JSONObject, scene: String, hit: Long, miss: Long): JSONObject {
+        val key = if (scene in KNOWN_SCENES) scene else "background"
+        val bucket = existing.optJSONObject(key) ?: JSONObject()
+        bucket.put("hit", bucket.optLong("hit") + hit.coerceAtLeast(0L))
+        bucket.put("miss", bucket.optLong("miss") + miss.coerceAtLeast(0L))
+        existing.put(key, bucket)
+        return existing
+    }
+
+    fun bySceneArray(existing: JSONObject): JSONArray {
+        val arr = JSONArray()
+        for (scene in KNOWN_SCENES) {
+            val bucket = existing.optJSONObject(scene) ?: continue
+            val hit = bucket.optLong("hit").coerceAtLeast(0L)
+            val miss = bucket.optLong("miss").coerceAtLeast(0L)
+            if (hit == 0L && miss == 0L) continue
+            val denom = hit + miss
+            val ratio = if (denom <= 0L) 0.0 else (hit.toDouble() / denom.toDouble()).coerceIn(0.0, 1.0)
+            arr.put(JSONObject().put("scene", scene).put("hit", hit).put("miss", miss).put("ratio", ratio))
+        }
+        return arr
+    }
+
+    fun ratioOf(existing: JSONObject, scenes: Set<String>): Double {
+        var hit = 0L
+        var miss = 0L
+        for (scene in scenes) {
+            val bucket = existing.optJSONObject(scene) ?: continue
+            hit += bucket.optLong("hit").coerceAtLeast(0L)
+            miss += bucket.optLong("miss").coerceAtLeast(0L)
+        }
+        val denom = hit + miss
+        return if (denom <= 0L) 0.0 else (hit.toDouble() / denom.toDouble()).coerceIn(0.0, 1.0)
     }
 }
