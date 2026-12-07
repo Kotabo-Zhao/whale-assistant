@@ -1359,8 +1359,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 setPadding(dp(4), dp(6), dp(4), dp(4))
             } else null
             val vectorSpinner = if (root === panel) WhaleVectorStatusView(context) else null
-            val waitLabel = if (root === panel) ui.text("理解你的问题并规划步骤", 13f, if (ui.dark) Color.parseColor("#DBEAFE") else Color.parseColor("#17324D")).apply {
-                maxLines = 2
+            val waitLabel = if (root === panel) ui.text(WorkStatusPhrase.THINKING, 13f, if (ui.dark) Color.parseColor("#DBEAFE") else Color.parseColor("#17324D")).apply {
+                maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             } else null
             if (waitRow != null && vectorSpinner != null && waitLabel != null) {
@@ -1370,30 +1370,15 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             }
             val streamingBubble = parallelViews?.second ?: if (root === panel) bubble("", false).apply { visibility = android.view.View.GONE } else TextView(context)
             liveText = ""
-            val waitStartMs = android.os.SystemClock.uptimeMillis()
-            val petPhaseRef = java.util.concurrent.atomic.AtomicReference("thinking|理解你的问题并规划步骤")
+            val petPhaseRef = java.util.concurrent.atomic.AtomicReference("thinking|${WorkStatusPhrase.THINKING}")
             fun updatePetWaitBar() {
                 if (closed || !busy || liveText.isNotEmpty() || root !== panel) return
                 val raw = petPhaseRef.get().orEmpty()
-                val parts = raw.split('|', limit = 2)
-                val cat = if (parts.size == 2) parts[0] else "thinking"
-                val desc = when {
-                    parts.size == 2 && parts[1].isNotBlank() -> parts[1]
-                    raw.startsWith("step:") -> "已完成：${raw.removePrefix("step:").take(22)}"
-                    else -> "分析当前进展，准备下一步"
-                }
-                val sec = ((android.os.SystemClock.uptimeMillis() - waitStartMs) / 1000L).coerceAtLeast(0L)
+                val cat = raw.substringBefore('|', "thinking").ifBlank { "thinking" }
+                val desc = WorkStatusPhrase.forDisplay(raw)
                 vectorSpinner?.setCategoryColor(cat)
-                waitLabel?.text = if (sec > 0L) "$desc  ·  ${sec}s" else desc
+                if (waitLabel?.text?.toString() != desc) waitLabel?.text = desc
             }
-            val waitTicker = object : Runnable {
-                override fun run() {
-                    if (closed || !busy || liveText.isNotEmpty()) return
-                    updatePetWaitBar()
-                    handler.postDelayed(this, 1000L)
-                }
-            }
-            if (root === panel) handler.postDelayed(waitTicker, 1000L)
             val turnExportedFiles = java.util.Collections.synchronizedList(mutableListOf<String>())
             chat.onNativePhase = { phase ->
                 if (phase.startsWith("step:导出文件") || phase.startsWith("step:渲染 PDF")) {
@@ -1404,7 +1389,6 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 handler.post { updatePetWaitBar() }
             }
             if (root === panel) renderLive = { text ->
-                handler.removeCallbacks(waitTicker)
                 waitRow?.visibility = android.view.View.GONE
                 streamingBubble.visibility = android.view.View.VISIBLE
                 streamingBubble.text = text

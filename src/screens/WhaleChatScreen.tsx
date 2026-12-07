@@ -36,7 +36,8 @@ import whaleChanAvatar from '../assets/whale-chan-avatar.png'
 import usagiAvatar from '../assets/usagi-avatar.png'
 import pixelWhaleAvatar from '../assets/whale-pixel-avatar.png'
 import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
-import { AgentStatusIcon } from '../components/AgentStatusIcon'
+import { WorkingIndicator } from '../components/WorkingIndicator'
+import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusLabel } from '../chat/workingStatus'
 import { ChatMediaCard } from '../components/ChatMediaCard'
 import { ChatWidgetCard } from '../components/ChatWidgetCard'
 import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
@@ -155,6 +156,20 @@ const ACTIVE_SESSION_KEY = 'whale.nativeChatActiveSession.v2'
 const MAX_SESSIONS = 24
 const MAX_MESSAGES_PER_SESSION = 40
 
+function receiptTitle(label: string | undefined, fallback: string, tool: string): string {
+  const clean = (label || '').trim()
+  if (!clean) return fallback
+  if (/whale_|mcp__|[{[]/.test(clean)) return visibleStepLabel(clean, tool)
+  return clean
+}
+
+function formatApprovalSummary(summary: string): string {
+  const line = visibleApprovalSummary(summary)
+  if (line.startsWith('请确认：')) return t('请确认：{0}', line.slice('请确认：'.length))
+  if (line === '这项操作要等你点头才会执行。') return t('这项操作要等你点头才会执行。')
+  return line
+}
+
 function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
   if (!steps || steps.length === 0) return []
   const receipts: ActionReceipt[] = []
@@ -166,7 +181,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
       receipts.push({
         key: 'sec-add',
         kind: 'secretary',
-        title: step.label || '已记录新的待办事项',
+        title: receiptTitle(step.label, '已记录新的待办事项', step.tool),
         view: 'assistant-tasks',
         actionLabel: '查看事项',
         followUpLabel: '查看全部待办',
@@ -195,7 +210,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
       receipts.push({
         key: 'profile-edit',
         kind: 'memory',
-        title: step.label || '主人档案已更新',
+        title: receiptTitle(step.label, '主人档案已更新', step.tool),
         view: 'assistant-memory',
         actionLabel: '查看记忆',
       })
@@ -204,7 +219,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
       receipts.push({
         key: 'goal',
         kind: 'secretary',
-        title: step.label || '已更新持续目标图',
+        title: receiptTitle(step.label, '已更新持续目标图', step.tool),
         view: 'assistant-tasks',
         actionLabel: '查看事项',
       })
@@ -213,7 +228,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
       receipts.push({
         key: 'playbook',
         kind: 'memory',
-        title: step.label || '已沉淀个人习惯规则',
+        title: receiptTitle(step.label, '已沉淀个人习惯规则', step.tool),
         view: 'assistant-memory',
         actionLabel: '查看记忆',
       })
@@ -388,16 +403,15 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [pendingFiles, setPendingFiles] = useState<Array<{ fileName: string; absolutePath: string; bytes: number }>>([])
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
-  const [streamingReasoning, setStreamingReasoning] = useState('')
-  const streamingReasoningRef = useRef('')
-  const reasoningStartRef = useRef<number>(0)
+  const [debugReasoning, setDebugReasoning] = useState('')
+  const debugReasoningRef = useRef('')
   const [streamingSteps, setStreamingSteps] = useState<WhaleNativeChatStep[]>([])
   const [streamingPhase, setStreamingPhase] = useState('')
   const [liveParts, setLiveParts] = useState<WhaleMsgPart[]>([])
   const livePartsRef = useRef<WhaleMsgPart[]>([])
   const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
   const [showScrollBottom, setShowScrollBottom] = useState(false)
-  const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string }>>([])
+  const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string; step?: string }>>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
   const petSyncCursorRef = useRef<number>((() => {
     try {
@@ -508,7 +522,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const renderPartBody = (msg: WhaleChatMessage, part: WhaleMsgPart, index: number) => {
     const key = `${msg.id}-part-${index}`
     if (part.kind === 'progress') {
-      return <p key={key} className={`whale-progress is-${part.level}`}>{part.text}</p>
+      return <p key={key} className={`whale-progress is-${part.level}${msg.id === 'live' ? ' is-live' : ''}`}>{visibleStepLabel(part.text)}</p>
     }
     if (part.kind === 'task') {
       return <p key={key} className="whale-task-chip">后台任务 {part.taskId}</p>
@@ -529,8 +543,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       const approvalId = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
       return (
         <div key={key} className="whale-approval-card">
-          <strong>需要你确认</strong>
-          <p>{typeof part.card.summary === 'string' ? part.card.summary : '这项操作要等你点头才会执行。'}</p>
+          <strong>{t('需要你确认')}</strong>
+          <p>{formatApprovalSummary(typeof part.card.summary === 'string' ? part.card.summary : '')}</p>
           {state === 'pending' ? (
             <div className="whale-receipt-btns">
               <button type="button" className="whale-receipt-btn is-primary" onClick={() => { void resolveApproval(msg.id, approvalId, true) }}>批准</button>
@@ -584,7 +598,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       // 图片 Base64 仅保留在当前内存会话中，避免撑爆 WebView 5MB localStorage 配额导致后续会话丢失
       const compactSessions = list.slice(0, MAX_SESSIONS).map(s => ({
         ...s,
-        messages: s.messages.map(m => (m.images ? { ...m, images: undefined } : m)),
+        messages: s.messages.map(m => {
+          const next = { ...m, images: undefined, reasoning: undefined, reasoningMs: undefined }
+          return next
+        }),
       }))
       window.localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(compactSessions))
       window.localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId)
@@ -650,7 +667,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       }
       if (reasoningDirty) {
         reasoningDirty = false
-        setStreamingReasoning(streamingReasoningRef.current)
+        if (debugReasoningEnabled()) setDebugReasoning(debugReasoningRef.current)
       }
     }
     const scheduleStreamFlush = () => {
@@ -663,9 +680,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       if (event.type === 'delta' && event.text) {
         pendingDelta += event.text
         scheduleStreamFlush()
-      } else if (event.type === 'reasoning' && event.text) {
-        if (reasoningStartRef.current === 0) reasoningStartRef.current = Date.now()
-        streamingReasoningRef.current += event.text
+      } else if (event.type === 'reasoning' && event.text && debugReasoningEnabled()) {
+        debugReasoningRef.current += event.text
         reasoningDirty = true
         scheduleStreamFlush()
       } else if (event.type === 'step' && event.step) {
@@ -872,15 +888,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             const normalizedStatus = attention || rawStage === 'person/answer' || rawStage === 'person/blocked'
               ? 'attention'
               : rawStatus
+            const rawStep = typeof w.currentStep === 'string' ? w.currentStep : (typeof w.progress === 'string' ? w.progress : '')
             return {
               id: typeof w.id === 'string' ? w.id : '',
               title: (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26),
               status: normalizedStatus,
               attention,
+              step: visibleWorkerStep(rawStep),
             }
           })
           .filter(w => w.id && (Boolean(w.attention) || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(w.status)))
-        const sig = mapped.map(w => `${w.id}:${w.status}:${w.title}:${w.attention}`).join('|')
+        const sig = mapped.map(w => `${w.id}:${w.status}:${w.title}:${w.attention}:${w.step}`).join('|')
         if (sig !== lastWorkersSigRef.current) {
           lastWorkersSigRef.current = sig
           setActiveWorkers(mapped)
@@ -1080,9 +1098,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setSlashOpen(false)
     setSending(true)
     setStreamingText('')
-    streamingReasoningRef.current = ''
-    reasoningStartRef.current = 0
-    setStreamingReasoning('')
+    debugReasoningRef.current = ''
+    setDebugReasoning('')
     setStreamingSteps([])
     setStreamingPhase('thinking')
     livePartsRef.current = []
@@ -1127,8 +1144,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           savedChars: result.savedChars,
           cacheHitRatio: result.cacheHitRatio,
           prefixFresh: result.prefixFresh,
-          reasoning: streamingReasoningRef.current.trim() || undefined,
-          reasoningMs: reasoningStartRef.current > 0 ? Math.max(500, Date.now() - reasoningStartRef.current) : undefined,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
       ])
@@ -1158,9 +1173,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       livePartsRef.current = []
       setLiveParts([])
       setStreamingText('')
-      streamingReasoningRef.current = ''
-      reasoningStartRef.current = 0
-      setStreamingReasoning('')
+      debugReasoningRef.current = ''
+      setDebugReasoning('')
       setStreamingSteps([])
       setStreamingPhase('')
       setSending(false)
@@ -1236,21 +1250,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
   }, [sending])
 
-  const phaseMeta = useMemo(() => {
-    const raw = (streamingPhase || '').trim()
-    if (raw.includes('|')) {
-      const sep = raw.indexOf('|')
-      const category = raw.slice(0, sep) || 'thinking'
-      const text = raw.slice(sep + 1).trim()
-      if (text) return { category, text }
-    }
-    if (raw === 'steering' || raw === 'restarting') return { category: 'thinking', text: t('收到中途补充，正在调整当前方案') }
-    if (raw === 'cancelling') return { category: 'thinking', text: t('正在中止当前执行') }
-    const lastStep = streamingSteps[streamingSteps.length - 1]
-    if (lastStep) return { category: 'analyzing', text: t('分析「{0}」结果，判断下一步', lastStep.label.slice(0, 22)) }
-    return { category: 'thinking', text: t('理解你的问题并规划步骤') }
-  }, [streamingPhase, streamingSteps])
-  const phaseLabel = phaseMeta.text
+  const workLabel = useMemo(() => {
+    const approvalPending = liveParts.some(part =>
+      part.kind === 'card' && part.card.type === 'approval' && part.card.state !== 'accepted' && part.card.state !== 'declined',
+    )
+    const tool = streamingSteps[streamingSteps.length - 1]?.tool
+    return workStatusLabel({ phase: streamingPhase, tool, approvalPending })
+  }, [liveParts, streamingPhase, streamingSteps])
 
   const renderReceiptIcon = (kind: ActionReceipt['kind']) => {
     if (style !== 'simple') {
@@ -1322,6 +1328,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               <span className="whale-worker-capsule-dot" aria-hidden="true" />
               <span className="whale-worker-capsule-text">
                 {worker.attention ? `待确认：${worker.attention}` : worker.title}
+                {!worker.attention && worker.step ? <em className="whale-worker-status-line">{localizeWorkLine(worker.step)}</em> : null}
               </span>
               {worker.attention && (
                 <button
@@ -1523,7 +1530,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       {msg.steps.map((step, i) => (
                         <li key={`${step.tool}-${i}`}>
                           <CheckCircle2 size={13} aria-hidden="true" />
-                          <span>{step.label}</span>
+                          <span>{visibleStepLabel(step.label, step.tool)}</span>
                           <small>{step.durationMs}ms</small>
                         </li>
                       ))}
@@ -1534,14 +1541,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                   <div className="whale-msg-row">
                     <img src={activeAvatar} alt="" width={30} height={30} className="whale-msg-inline-avatar" />
                     <div className="whale-msg-col">
-                      {msg.reasoning && (
-                        <details className="whale-reasoning-box">
-                          <summary>
-                            {msg.reasoningMs ? `已深度思考 ${(msg.reasoningMs / 1000).toFixed(1)}s` : '查看深度思考过程'}
-                          </summary>
-                          <div className="whale-reasoning-body">{msg.reasoning}</div>
-                        </details>
-                      )}
                       {msg.parts && msg.parts.length > 0 ? (
                         <div className="whale-msg-bubble-stack">
                           {msg.parts.map((part, index) => renderPartBody(msg, part, index))}
@@ -1654,7 +1653,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       <div key={receipt.key} className="whale-receipt-card">
                         <span className="whale-receipt-title">
                           {renderReceiptIcon(receipt.kind)}
-                          {t(receipt.title)}
+                          {isWorkPhrase(receipt.title) ? localizeWorkLine(receipt.title) : t(receipt.title)}
                         </span>
                         <div className="whale-receipt-btns">
                           {receipt.undoId && (
@@ -1768,21 +1767,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           })
         )}
         {sending && (
-          <div className="whale-msg whale-msg-assistant" role="status">
-            {!streamingText && (
-              <div className="whale-live-presence-wrap">
-                <div className="whale-grok-status-row is-shimmering" title={phaseLabel}>
-                  <span className="whale-grok-status-icon" aria-hidden="true"><AgentStatusIcon style={style} category={streamingReasoning && !streamingText ? 'reasoning' : phaseMeta.category} /></span>
-                  <span className="whale-grok-status-label">{phaseLabel}</span>
-                  {waitElapsedSec > 0 && <span className="whale-grok-status-sec">{waitElapsedSec}s</span>}
-                </div>
-                {!streamingReasoning && (
-                  <div className="whale-typing-bubble-pill" aria-hidden="true">
-                    <span className="whale-typing-dots"><i /><i /><i /></span>
-                  </div>
-                )}
-              </div>
-            )}
+          <div className="whale-msg whale-msg-assistant">
+            <WorkingIndicator
+              label={workLabel}
+              active={!streamingText.trim()}
+              elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
+            />
             {liveParts.length > 0 && (
               <div className="whale-msg-bubble-stack">
                 {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
@@ -1795,17 +1785,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                   {streamingSteps.map((step, i) => (
                     <li key={`${step.tool}-${i}`}>
                       <CheckCircle2 size={13} aria-hidden="true" />
-                      <span>{step.label}</span>
+                      <span>{visibleStepLabel(step.label, step.tool)}</span>
                       <small>{step.durationMs}ms</small>
                     </li>
                   ))}
                 </ul>
               </details>
             )}
-            {streamingReasoning && (
-              <details className="whale-reasoning-box is-live" open={!streamingText}>
-                <summary>{streamingText ? '深度思考完成' : '深度思考中…'}</summary>
-                <div className="whale-reasoning-body">{streamingReasoning}</div>
+            {debugReasoningEnabled() && debugReasoning && (
+              <details className="whale-reasoning-box is-live">
+                <summary>调试</summary>
+                <div className="whale-reasoning-body">{debugReasoning}</div>
               </details>
             )}
             {streamingText && (

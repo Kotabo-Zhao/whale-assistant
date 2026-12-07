@@ -1,4 +1,5 @@
 import type { WhaleNativeChatStep } from '../platform/types'
+import { visibleStepLabel } from './workingStatus'
 
 /** 一轮回复里可单独渲染、单独持久化的片段。旧消息只有 text，读出时迁移成 parts。 */
 export type WhaleMsgPart =
@@ -123,6 +124,8 @@ export function migrateStoredMessage(raw: unknown): WhaleChatMessage | null {
     turnId: typeof row.turnId === 'string' && row.turnId ? row.turnId : id,
     parts,
     reactions,
+    reasoning: undefined,
+    reasoningMs: undefined,
     modelText,
     local: row.local === true ? true : undefined,
     prefixFresh: row.prefixFresh === true ? true : undefined,
@@ -188,7 +191,7 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
       ? event.level
       : 'result'
     const next = parts.filter(part => !(part.kind === 'progress' && part.level === level && part.text === text))
-    next.push({ kind: 'progress', text: text.slice(0, 80), level })
+    next.push({ kind: 'progress', text: visibleStepLabel(text).slice(0, 80), level })
     const progress = next.filter(part => part.kind === 'progress')
     if (progress.length <= MAX_PROGRESS) return next
     const drop = progress.length - MAX_PROGRESS
@@ -210,7 +213,7 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
         type: 'approval',
         approvalId,
         tool,
-        summary: (event.summary || `请确认是否执行 ${tool}`).slice(0, 160),
+        summary: (event.summary || '这项操作要等你点头才会执行。').slice(0, 160),
         state: 'pending',
       },
     }]

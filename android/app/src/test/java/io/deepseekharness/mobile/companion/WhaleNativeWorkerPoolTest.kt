@@ -32,7 +32,8 @@ class WhaleNativeWorkerPoolTest {
         assertNotNull(runningSnap)
         assertEquals("running", runningSnap!!.getString("state"))
         assertEquals(2, runningSnap.getInt("round"))
-        assertTrue(runningSnap.getString("currentStep").contains("whale_knowledge_save"))
+        assertEquals("正在查资料", runningSnap.getString("currentStep"))
+        assertFalse(runningSnap.getString("currentStep").contains("whale_"))
         assertTrue(runningSnap.getString("livePreview").contains("第 2 节"))
         assertTrue(id in WhaleNativeWorkerPool.activeIds())
 

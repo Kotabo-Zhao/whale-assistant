@@ -47,6 +47,10 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
     private var t = 0f
     private var category = "thinking"
 
+    private val motionReduced = runCatching {
+        android.provider.Settings.Global.getFloat(context.contentResolver, android.provider.Settings.Global.ANIMATOR_DURATION_SCALE, 1f) == 0f
+    }.getOrDefault(false)
+
     private val animator = ValueAnimator.ofFloat(0f, 1f).apply {
         duration = 1600L
         repeatCount = ValueAnimator.INFINITE
@@ -64,7 +68,7 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
-        if (!animator.isStarted) animator.start()
+        if (!motionReduced && !animator.isStarted) animator.start()
     }
 
     override fun onDetachedFromWindow() {

@@ -385,6 +385,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 val startedAt = System.currentTimeMillis()
                 var seq = 0L
                 fun emitHealth(stepText: String) {
+                    val shown = WorkStatusPhrase.forDisplay(stepText)
                     seq += 1L
                     val now = System.currentTimeMillis()
                     runCatching {
@@ -405,8 +406,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 .put("input", task.take(2000))
                                 .put("mode", mode)
                                 .put("state", "running")
-                                .put("progress", stepText.take(300))
-                                .put("summary", stepText.take(300))
+                                .put("progress", shown.take(80))
+                                .put("summary", shown.take(80))
                                 .put("writeSeq", seq + 1L)
                                 .put("createdAt", startedAt)
                                 .put("updatedAt", now)

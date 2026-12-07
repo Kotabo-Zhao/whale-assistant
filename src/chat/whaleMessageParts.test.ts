@@ -27,6 +27,21 @@ describe('message parts migration', () => {
     expect(message?.turnId).toBe('a-1')
   })
 
+  it('drops stored reasoning so old thinking text is not shown again', () => {
+    const message = migrateStoredMessage({
+      id: 'a-3',
+      role: 'assistant',
+      text: '结论在这里。',
+      reasoning: '这段思考不该再出现',
+      reasoningMs: 3200,
+      parts: [{ kind: 'final', text: '结论在这里。' }],
+    })
+    expect(message?.text).toBe('结论在这里。')
+    expect(message?.reasoning).toBeUndefined()
+    expect(message?.reasoningMs).toBeUndefined()
+    expect(JSON.stringify(message)).not.toContain('这段思考不该再出现')
+  })
+
   it('keeps already stored parts', () => {
     const message = migrateStoredMessage({
       id: 'a-2',
@@ -110,6 +125,12 @@ describe('progress events', () => {
     const progress = parts.filter(part => part.kind === 'progress')
     expect(progress).toHaveLength(3)
     expect(progress.map(part => part.kind === 'progress' ? part.level : '')).toEqual(['result', 'blocker', 'plan'])
+  })
+
+  it('stores a human phrase when a progress line names a tool', () => {
+    const parts = applyChatEvent([], { type: 'progress', text: '正在执行工具：whale_web_fetch', level: 'result' })
+    const progress = parts.find(part => part.kind === 'progress')
+    expect(progress && progress.kind === 'progress' ? progress.text : '').toBe('正在读网页')
   })
 })
 

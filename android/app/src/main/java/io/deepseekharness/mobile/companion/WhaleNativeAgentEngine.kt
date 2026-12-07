@@ -330,7 +330,7 @@ internal class WhaleNativeAgentEngine(
                                 sessionId = "whale-worker-$jobId",
                                 onProgress = { round, step, preview ->
                                     WhaleNativeWorkerPool.updateProgress(jobId, round = round, step = step, preview = preview)
-                                    WhaleNativeLiveNotification.update(app, title = title, subtitle = step.take(40), ongoing = true, indeterminate = true)
+                                    WhaleNativeLiveNotification.update(app, title = title, subtitle = WorkStatusPhrase.forDisplay(step).take(40), ongoing = true, indeterminate = true)
                                 },
                                 control = workerCtrl,
                             )
@@ -661,17 +661,13 @@ internal class WhaleNativeAgentEngine(
                 }
             }
 
-            val roundPhase = if (round == 0) {
-                "thinking|理解你的问题并规划步骤"
-            } else {
-                val lastLabel = steps.lastOrNull()?.label?.take(22).orEmpty()
-                if (lastLabel.isNotEmpty()) "analyzing|分析「$lastLabel」结果，决定下一步" else "analyzing|汇总当前进展，规划下一步"
-            }
+            val roundPhrase = if (round == 0) WorkStatusPhrase.THINKING else WorkStatusPhrase.SYNTHESIS
+            val roundPhase = if (round == 0) "thinking|$roundPhrase" else "analyzing|$roundPhrase"
             listener?.onPhase(roundPhase)
             if (!isWorkerSession) {
-                if (!isWorkerSession) WhaleLiveIslandBus.reportForeground("鲸鱼助手", roundPhase.substringAfter('|').take(22), trimmed.take(80))
+                WhaleLiveIslandBus.reportForeground("鲸鱼助手", roundPhrase, trimmed.take(80))
             }
-            onProgress?.invoke(round + 1, "第 ${round + 1} 轮推理中…", finalReply)
+            onProgress?.invoke(round + 1, roundPhrase, finalReply)
             val streamBridge = if (listener != null || onProgress != null) {
                 object : StreamListener {
                     private val liveBuf = StringBuilder()
@@ -680,7 +676,7 @@ internal class WhaleNativeAgentEngine(
                         if (onProgress != null) {
                             liveBuf.append(chunk)
                             if (liveBuf.length % 24 < chunk.length || liveBuf.length <= 24) {
-                                onProgress.invoke(round + 1, "第 ${round + 1} 轮生成回复中…", liveBuf.toString().takeLast(280))
+                                onProgress.invoke(round + 1, WorkStatusPhrase.SYNTHESIS, liveBuf.toString().takeLast(280))
                             }
                         }
                     }
@@ -760,14 +756,8 @@ internal class WhaleNativeAgentEngine(
             }
             if (content.isNotBlank()) listener?.onInterim(content)
 
-            val assistantMsg = JSONObject()
-                .put("role", "assistant")
-                .put("content", if (content.isEmpty()) JSONObject.NULL else content)
-                .put("tool_calls", toolCalls)
-            if (turn.reasoningContent.isNotBlank()) {
-                assistantMsg.put("reasoning_content", turn.reasoningContent)
-            }
-            messages.put(assistantMsg)
+            // 思考原文只在当轮流里出现，不能写回后续请求。DeepSeek 要求历史里不要带 reasoning_content，否则前缀缓存对不齐。
+            messages.put(HistoryPayload.assistantToolTurn(content, toolCalls))
 
             // 5. 解析本轮全部工具调用：若全部为只读工具且数量 >= 2，则 4 线程并行执行，速度提升 2~3 倍
             data class PlannedCall(val callId: String, val fnName: String, val fnArgs: String, val mutating: Boolean)
@@ -813,6 +803,7 @@ internal class WhaleNativeAgentEngine(
                 ) {
                     val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)
                     val approvalId = WhaleApprovalGate.park(app, sessionId, p.fnName, p.fnArgs, summary)
+                    listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
                     listener?.onApprovalNeeded(approvalId, p.fnName, summary)
                     return WhaleNativeToolRegistry.ToolOutcome(
                         p.fnName,
@@ -847,7 +838,7 @@ internal class WhaleNativeAgentEngine(
                     } catch (_: java.util.concurrent.TimeoutException) {
                         control?.untrackTool(future)
                         val jobId = "bg-${UUID.randomUUID().toString().take(8)}"
-                        val jobTitle = "后台执行 ${p.fnName}"
+                        val jobTitle = "后台继续处理"
                         WhaleSuperagentRelay.recordWorkerStarted(app, jobId, jobTitle, "继续完成已超时的 ${p.fnName}，参数：${p.fnArgs.take(500)}")
                         WhaleBackgroundRecovery.onWorkerArmed(app)
                         listener?.onTaskUpdate(jobId, "running", jobTitle)
@@ -889,9 +880,9 @@ internal class WhaleNativeAgentEngine(
                 for (group in groups) {
                     if (control?.cancelled?.get() == true) break
                     if (group.parallel) {
-                        val previewNames = group.items.take(2).joinToString("、") { describeRealAction(it.fnName, it.fnArgs).second }
-                        listener?.onPhase("worker|并行执行 ${group.items.size} 项：$previewNames")
-                        onProgress?.invoke(round + 1, "正在并行执行 ${group.items.size} 项只读工具…", finalReply)
+                        val phrase = WorkStatusPhrase.forTools(group.items.map { it.fnName })
+                        listener?.onPhase("worker|$phrase")
+                        onProgress?.invoke(round + 1, phrase, finalReply)
                         val futures = parallelToolPool.invokeAll(group.items.map { p -> Callable { runSingle(p) } })
                         futures.forEach { f ->
                             executed.add(
@@ -903,9 +894,10 @@ internal class WhaleNativeAgentEngine(
                     } else {
                         for (p in group.items) {
                             if (control?.cancelled?.get() == true) break
-                            val (cat, desc) = describeRealAction(p.fnName, p.fnArgs)
-                            listener?.onPhase("$cat|$desc")
-                            onProgress?.invoke(round + 1, "正在执行工具：${p.fnName}", finalReply)
+                            val (cat, _) = describeRealAction(p.fnName, p.fnArgs)
+                            val phrase = WorkStatusPhrase.forTool(p.fnName, p.fnArgs)
+                            listener?.onPhase("$cat|$phrase")
+                            onProgress?.invoke(round + 1, phrase, finalReply)
                             executed.add(runSingle(p))
                         }
                     }
@@ -972,10 +964,12 @@ internal class WhaleNativeAgentEngine(
                 listener?.onStep(step)
                 val milestone = WhaleConversationExperience.classifyMilestone(p.fnName, outcome.ok, outcome.label)
                 if (milestone != null) listener?.onProgress(milestone.text, milestone.level)
+                val stepPhrase = WorkStatusPhrase.forTool(p.fnName, p.fnArgs)
                 if (!isWorkerSession) {
-                    if (!isWorkerSession) WhaleLiveIslandBus.reportForeground("鲸鱼助手", outcome.label.take(22), "已完成 ${steps.size} 步 · ${p.fnName}（${dt}ms）")
+                    WhaleLiveIslandBus.reportForeground("鲸鱼助手", stepPhrase, "已完成 ${steps.size} 步")
                 }
-                onProgress?.invoke(round + 1, "第 ${round + 1} 轮 · ${outcome.label}", "[${p.fnName}] ${outcome.label}（${dt}ms）")
+                val previewLine = WorkStatusPhrase.milestoneText(outcome.label, p.fnName)
+                onProgress?.invoke(round + 1, stepPhrase, previewLine)
                 roundToolIndices.add(messages.length())
                 val rawOut = outcome.payload
                 val isLongOutputTool = p.fnName in setOf("whale_code_run", "whale_knowledge_read", "whale_knowledge_list") ||
@@ -1042,7 +1036,7 @@ internal class WhaleNativeAgentEngine(
                 )
             }
             // 达到最大工具轮数后，强制补发一轮无 tools 的收尾总结请求，确保模型自然汇报进展而非吐出机械报错
-            listener?.onPhase("synthesizing")
+            listener?.onPhase("synthesizing|${WorkStatusPhrase.SYNTHESIS}")
             messages.put(
                 JSONObject()
                     .put("role", "user")

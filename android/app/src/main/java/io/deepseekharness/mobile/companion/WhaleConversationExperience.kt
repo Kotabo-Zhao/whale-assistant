@@ -100,7 +100,7 @@ internal object WhaleConversationExperience {
     data class Milestone(val text: String, val level: String)
 
     fun classifyMilestone(tool: String, ok: Boolean, label: String): Milestone? {
-        val clean = label.trim().ifBlank { tool }.take(40)
+        val clean = WorkStatusPhrase.milestoneText(label, tool)
         if (!ok) return Milestone(clean, "blocker")
         if (tool == "whale_todo_write" || tool == "whale_worker_submit" || tool == "whale_execution_router") {
             return Milestone(clean, "plan")
@@ -176,7 +176,7 @@ internal object WhaleConversationExperience {
         val draft = listOf("text", "task", "title", "id", "name", "url")
             .firstNotNullOfOrNull { key -> args?.optString(key)?.trim()?.takeIf { it.isNotEmpty() } }
             .orEmpty()
-        val base = "请确认是否执行 $tool"
+        val base = "请确认这项操作"
         return if (draft.isEmpty()) base else "$base：$draft".take(120)
     }
 

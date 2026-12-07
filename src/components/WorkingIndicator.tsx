@@ -1,0 +1,53 @@
+import { useEffect, useState } from 'react'
+import { isWorkPhrase, localizeWorkLine, phraseCategory, type WorkPhrase } from '../chat/workingStatus'
+import { t } from '../i18n'
+import { useInterfaceStyle } from '../theme'
+import { AgentStatusIcon } from './AgentStatusIcon'
+
+function usePrefersReducedMotion(): boolean {
+  const [reduced, setReduced] = useState(() => {
+    if (typeof window.matchMedia !== 'function') return false
+    return window.matchMedia('(prefers-reduced-motion: reduce)').matches
+  })
+  useEffect(() => {
+    if (typeof window.matchMedia !== 'function') return
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)')
+    const sync = () => setReduced(query.matches)
+    sync()
+    query.addEventListener?.('change', sync)
+    return () => query.removeEventListener?.('change', sync)
+  }, [])
+  return reduced
+}
+
+/**
+ * 工作时只留一行状态。秒数不放进朗读区域，避免每一跳都被读出来。
+ * 正文一开始流式输出，这一行就收起来，只在旁边留一个不朗读的用时。
+ */
+export function WorkingIndicator({
+  label,
+  active,
+  elapsedSec = 0,
+}: {
+  label: string
+  active: boolean
+  elapsedSec?: number
+}) {
+  const style = useInterfaceStyle()
+  const reduced = usePrefersReducedMotion()
+  if (!active) {
+    if (elapsedSec <= 0) return null
+    return <p className="whale-work-elapsed" aria-hidden="true">{t('用时 {0}s', elapsedSec)}</p>
+  }
+  const phrase: WorkPhrase = isWorkPhrase(label) ? label : '正在想'
+  return (
+    <div className={`whale-live-presence-wrap${reduced ? ' is-reduced-motion' : ''}`}>
+      <div className={`whale-grok-status-row${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
+        <span className="whale-grok-status-icon" aria-hidden="true">
+          <AgentStatusIcon style={style} category={phraseCategory(phrase)} />
+        </span>
+        <span className="whale-grok-status-label" aria-live="polite">{localizeWorkLine(phrase)}</span>
+      </div>
+    </div>
+  )
+}
