@@ -1834,3 +1834,195 @@ body {
     padding-bottom: calc(68px + env(safe-area-inset-bottom, 10px)) !important;
   }
 }
+
+
+/* ============================================================================
+ * 14. TOP GRAPHICAL CACHE & BILLING HUD + CROSS-SCREEN COLOR CONTRAST POLISH
+ * ============================================================================ */
+
+/* A. Top Header Graphical Cache-Hit Ring + Cost HUD */
+.whale-header-hud-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  flex-shrink: 0;
+  margin-left: auto;
+  margin-right: 4px;
+}
+
+.whale-header-hud {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 28px;
+  padding: 0 9px 0 6px;
+  border-radius: 999px;
+  border: 1px solid var(--line-strong, var(--line));
+  background: var(--surface-muted, rgba(148, 163, 184, 0.14));
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 650;
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 120ms ease;
+}
+
+.whale-header-hud:active {
+  transform: scale(0.96);
+}
+
+.whale-hud-ring {
+  display: block;
+  flex-shrink: 0;
+  transform: rotate(-90deg);
+}
+
+.whale-hud-track {
+  stroke: var(--line-strong, rgba(148, 163, 184, 0.28));
+}
+
+.whale-hud-arc {
+  stroke: var(--ok, #10b981);
+  transition: stroke-dashoffset 280ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.whale-hud-pct {
+  color: var(--ink);
+}
+
+.whale-hud-sep {
+  width: 1px;
+  height: 10px;
+  background: var(--line-strong, var(--line));
+  opacity: 0.7;
+}
+
+.whale-hud-cost {
+  color: var(--accent, var(--blue));
+}
+
+.whale-hud-popover {
+  position: absolute;
+  top: calc(100% + 8px);
+  right: 0;
+  width: 214px;
+  padding: 12px 13px;
+  border-radius: 16px;
+  background: var(--surface-raised, var(--surface));
+  color: var(--ink);
+  border: 1px solid var(--line-strong, var(--line));
+  box-shadow: 0 14px 36px -10px rgba(0, 0, 0, 0.28);
+  z-index: 55;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.whale-hud-pop-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.3;
+}
+
+.whale-hud-pop-row span {
+  color: var(--muted);
+}
+
+.whale-hud-pop-row strong {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.whale-hud-pop-bar {
+  width: 100%;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+}
+
+.whale-hud-pop-bar i {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, var(--ok, #10b981), var(--accent, var(--blue)));
+}
+
+/* Theme overrides for Top HUD & Popover */
+:root[data-style='cute'] .whale-header-hud,
+:root[data-style='cute'] .whale-hud-popover {
+  background: var(--lg-surface) !important;
+  backdrop-filter: blur(26px) saturate(200%) !important;
+  -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
+  border: 1px solid var(--line-strong) !important;
+}
+
+:root[data-style='simple'] .whale-header-hud,
+:root[data-style='simple'] .whale-hud-popover,
+:root[data-style='simple'] .whale-hud-pop-bar,
+:root[data-style='simple'] .whale-hud-pop-bar i {
+  border-radius: 4px !important;
+}
+
+:root[data-style='usagi'] .whale-header-hud,
+:root[data-style='usagi'] .whale-hud-popover {
+  border: 1.6px solid var(--manga-ink) !important;
+  box-shadow: var(--manga-sh-sm) !important;
+}
+
+:root[data-style='pixel'] .whale-header-hud,
+:root[data-style='pixel'] .whale-hud-popover,
+:root[data-style='pixel'] .whale-hud-pop-bar,
+:root[data-style='pixel'] .whale-hud-pop-bar i {
+  border-radius: 0 !important;
+  border: 2px solid #f2c94c !important;
+  box-shadow: 2px 2px 0 #05040a !important;
+}
+
+/* Clean actions-only footer below messages (no model/cache/billing clutter) */
+.whale-msg-meta.is-actions-only {
+  justify-content: flex-start !important;
+  gap: 6px !important;
+  margin-top: 4px !important;
+  padding-top: 0 !important;
+}
+
+/* B. Cross-Screen Light & Dark Color Harmony (Chips, Telemetry Cells, Receipts, Companions) */
+.whale-next-chip {
+  background: var(--surface-raised, var(--surface)) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-strong, var(--line)) !important;
+}
+
+.whale-telemetry-cell {
+  background: var(--surface-muted) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line-faint, var(--line)) !important;
+}
+
+.whale-telemetry-cell strong {
+  color: var(--ink) !important;
+}
+
+.whale-telemetry-cell small {
+  color: var(--muted) !important;
+}
+
+.whale-receipt-card {
+  background: var(--surface-raised, var(--surface)) !important;
+  color: var(--ink) !important;
+  border: 1px solid var(--line) !important;
+}
+
+.whale-receipt-card strong {
+  color: var(--ink) !important;
+}
+
+.whale-receipt-card small {
+  color: var(--muted) !important;
+}
