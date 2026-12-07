@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   applyChatEvent,
+  buildNativeHistoryRequest,
   chipsOnDemand,
   finalizeTurn,
   friendlyError,
@@ -34,6 +35,45 @@ describe('message parts migration', () => {
       parts: [{ kind: 'ack', text: '我先查一下' }, { kind: 'final', text: '终稿' }],
     })
     expect(message?.parts?.map(part => part.kind)).toEqual(['ack', 'final'])
+  })
+})
+
+describe('native history replay', () => {
+  it('uses model text, drops local and steered turns, and does not keep only the last 14', () => {
+    const prior: Array<{
+      id: string
+      role: 'user' | 'assistant'
+      text: string
+      modelText?: string
+      turnId: string
+      local?: boolean
+      steered?: boolean
+    }> = Array.from({ length: 20 }, (_, index) => ({
+      id: `m-${index}`,
+      role: index % 2 === 0 ? 'user' : 'assistant',
+      text: index % 2 === 0 ? `界面文字${index}` : `拼接了开场白的界面文字${index}`,
+      modelText: index % 2 === 0 ? undefined : `模型原文${index}`,
+      turnId: `turn-${index}`,
+    }))
+    prior.push({ id: 'local-user', role: 'user', text: '好的', turnId: 'local', local: true })
+    prior.push({ id: 'steer', role: 'user', text: '插一句', turnId: 'steer', steered: true })
+    const rebuilt = buildNativeHistoryRequest(prior, null)
+    expect(rebuilt.sendHistory).toBe(true)
+    expect(rebuilt.history).toHaveLength(20)
+    expect(rebuilt.history?.some(item => item.text.includes('开场白'))).toBe(false)
+    expect(rebuilt.history?.some(item => item.text === '模型原文1')).toBe(true)
+    expect(rebuilt.history?.some(item => item.text === '好的' || item.text === '插一句')).toBe(false)
+    expect(rebuilt.clientTurnIndex).toBe(11)
+    const next = buildNativeHistoryRequest(prior, rebuilt.clientTurnIndex - 1)
+    expect(next.sendHistory).toBe(false)
+    expect(next.history).toBeUndefined()
+  })
+
+  it('falls back to text when an old stored message has no model text', () => {
+    const migrated = migrateStoredMessage({ id: 'old-1', role: 'assistant', text: '旧回复' })
+    expect(migrated?.modelText).toBeUndefined()
+    const request = buildNativeHistoryRequest(migrated ? [migrated] : [], null)
+    expect(request.history).toEqual([{ role: 'assistant', text: '旧回复' }])
   })
 })
 

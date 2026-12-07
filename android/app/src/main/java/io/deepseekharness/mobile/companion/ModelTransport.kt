@@ -1,0 +1,216 @@
+package io.deepseekharness.mobile.companion
+
+import org.json.JSONArray
+import org.json.JSONObject
+import java.io.BufferedReader
+import java.io.InputStreamReader
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.UUID
+
+internal class TransientHttpException(message: String) : IllegalStateException(message)
+
+/** 模型请求出口。生产环境走 HttpURLConnection，单测注入假实现以捕获请求体。 */
+internal interface ModelTransport {
+    data class Call(
+        val url: String,
+        val apiKey: String,
+        val model: String,
+        val messages: JSONArray,
+        val tools: JSONArray?,
+        val stream: Boolean,
+        val includeUsageOption: Boolean = true,
+    )
+
+    data class Reply(
+        val content: String,
+        val toolCalls: JSONArray?,
+        val reasoning: String = "",
+        val promptTokens: Long = 0,
+        val completionTokens: Long = 0,
+        val cacheHitTokens: Long = 0,
+        val cacheMissTokens: Long? = null,
+        val reportedByApi: Boolean = true,
+    )
+
+    interface Hooks {
+        fun onDelta(text: String) {}
+        fun onReasoning(text: String) {}
+        fun isCancelled(): Boolean = false
+        fun attach(conn: HttpURLConnection) {}
+        fun detach(conn: HttpURLConnection) {}
+    }
+
+    fun complete(call: Call, hooks: Hooks = object : Hooks {}): Reply
+}
+
+internal class HttpModelTransport : ModelTransport {
+    override fun complete(call: ModelTransport.Call, hooks: ModelTransport.Hooks): ModelTransport.Reply {
+        val body = JSONObject()
+            .put("model", call.model)
+            .put("messages", call.messages)
+            .put("stream", call.stream)
+        if (call.stream && call.includeUsageOption) {
+            body.put("stream_options", JSONObject().put("include_usage", true))
+        }
+        if (call.tools != null && call.tools.length() > 0) {
+            body.put("tools", call.tools)
+            body.put("tool_choice", "auto")
+        }
+        val conn = (URL(call.url).openConnection() as HttpURLConnection).apply {
+            requestMethod = "POST"
+            connectTimeout = 20_000
+            readTimeout = 180_000
+            doOutput = true
+            setRequestProperty("Authorization", "Bearer ${call.apiKey}")
+            setRequestProperty("Content-Type", "application/json; charset=utf-8")
+            if (call.stream) setRequestProperty("Accept", "text/event-stream, application/json")
+        }
+        hooks.attach(conn)
+        try {
+            conn.outputStream.use { it.write(body.toString().toByteArray(Charsets.UTF_8)) }
+            val code = conn.responseCode
+            val stream = if (code in 200..299) conn.inputStream else conn.errorStream
+            if (code !in 200..299) {
+                val errText = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+                if (code == 400 && call.stream && call.includeUsageOption && errText.contains("stream_options", ignoreCase = true)) {
+                    return complete(call.copy(includeUsageOption = false), hooks)
+                }
+                val msg = "模型接口返回 HTTP $code：${errText.take(240)}"
+                if (WhaleSuperagentCore.isTransientFailure(statusCode = code, errorText = errText)) throw TransientHttpException(msg)
+                throw IllegalStateException(msg)
+            }
+            val contentType = conn.contentType.orEmpty().lowercase()
+            if (call.stream && contentType.contains("text/event-stream")) {
+                return parseSse(BufferedReader(InputStreamReader(stream, Charsets.UTF_8)), hooks)
+            }
+            val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+            val response = JSONObject(text)
+            val usage = response.optJSONObject("usage")
+            val choice = response.optJSONArray("choices")?.optJSONObject(0)
+                ?: throw IllegalStateException("模型服务未返回有效内容")
+            val message = choice.optJSONObject("message")
+                ?: throw IllegalStateException("模型响应缺少 message 字段")
+            val reasoning = optString(message, "reasoning_content")
+            if (reasoning.isNotEmpty()) hooks.onReasoning(reasoning)
+            val content = optString(message, "content")
+            if (content.isNotEmpty()) hooks.onDelta(content)
+            return replyOf(content, message.optJSONArray("tool_calls"), reasoning, usage, fallbackPromptChars = call.messages.toString().length, fallbackCompletionChars = text.length)
+        } finally {
+            hooks.detach(conn)
+            conn.disconnect()
+        }
+    }
+
+    private fun parseSse(reader: BufferedReader, hooks: ModelTransport.Hooks): ModelTransport.Reply {
+        val contentBuilder = StringBuilder()
+        val reasoningBuilder = StringBuilder()
+        val toolAccumulators = linkedMapOf<Int, MutableToolCall>()
+        var usage: JSONObject? = null
+        reader.useLines { lines ->
+            for (rawLine in lines) {
+                if (hooks.isCancelled()) break
+                val line = rawLine.trim()
+                if (line.isEmpty() || !line.startsWith("data:")) continue
+                val payload = line.removePrefix("data:").trim()
+                if (payload == "[DONE]") break
+                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                if (usage == null) usage = chunk.optJSONObject("usage")
+                val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                val deltaReasoning = optString(delta, "reasoning_content")
+                if (deltaReasoning.isNotEmpty()) {
+                    reasoningBuilder.append(deltaReasoning)
+                    hooks.onReasoning(deltaReasoning)
+                }
+                val deltaText = optString(delta, "content")
+                if (deltaText.isNotEmpty()) {
+                    contentBuilder.append(deltaText)
+                    hooks.onDelta(deltaText)
+                }
+                val deltaCalls = delta.optJSONArray("tool_calls")
+                if (deltaCalls != null) {
+                    for (i in 0 until deltaCalls.length()) {
+                        val tc = deltaCalls.optJSONObject(i) ?: continue
+                        val idx = tc.optInt("index", i)
+                        val acc = toolAccumulators.getOrPut(idx) { MutableToolCall() }
+                        val id = optString(tc, "id")
+                        if (id.isNotEmpty()) acc.id = id
+                        val fn = tc.optJSONObject("function")
+                        if (fn != null) {
+                            val namePart = optString(fn, "name")
+                            if (namePart.isNotEmpty()) acc.name.append(namePart)
+                            val argsPart = optString(fn, "arguments")
+                            if (argsPart.isNotEmpty()) acc.arguments.append(argsPart)
+                        }
+                    }
+                }
+            }
+        }
+        val toolCalls = if (toolAccumulators.isEmpty()) {
+            null
+        } else {
+            JSONArray().apply {
+                toolAccumulators.values.forEach { acc ->
+                    put(
+                        JSONObject()
+                            .put("id", acc.id.ifBlank { UUID.randomUUID().toString() })
+                            .put("type", "function")
+                            .put(
+                                "function",
+                                JSONObject()
+                                    .put("name", acc.name.toString())
+                                    .put("arguments", acc.arguments.toString().ifBlank { "{}" }),
+                            ),
+                    )
+                }
+            }
+        }
+        return replyOf(
+            contentBuilder.toString(),
+            toolCalls,
+            reasoningBuilder.toString(),
+            usage,
+            fallbackPromptChars = 0,
+            fallbackCompletionChars = contentBuilder.length,
+        )
+    }
+
+    private fun replyOf(
+        content: String,
+        toolCalls: JSONArray?,
+        reasoning: String,
+        usage: JSONObject?,
+        fallbackPromptChars: Int,
+        fallbackCompletionChars: Int,
+    ): ModelTransport.Reply {
+        if (usage == null) {
+            return ModelTransport.Reply(
+                content = content,
+                toolCalls = toolCalls,
+                reasoning = reasoning,
+                promptTokens = (fallbackPromptChars / 3L).coerceAtLeast(0L),
+                completionTokens = (fallbackCompletionChars.coerceAtLeast(12) / 2L),
+                reportedByApi = false,
+            )
+        }
+        return ModelTransport.Reply(
+            content = content,
+            toolCalls = toolCalls,
+            reasoning = reasoning,
+            promptTokens = usage.optLong("prompt_tokens", 0L),
+            completionTokens = usage.optLong("completion_tokens", 0L),
+            cacheHitTokens = WhaleTokenMeter.extractCacheHitTokens(usage),
+            cacheMissTokens = WhaleTokenMeter.extractCacheMissTokens(usage),
+            reportedByApi = true,
+        )
+    }
+
+    private fun optString(obj: JSONObject, key: String): String =
+        if (!obj.has(key) || obj.isNull(key)) "" else obj.optString(key, "")
+
+    private class MutableToolCall {
+        var id: String = ""
+        val name = StringBuilder()
+        val arguments = StringBuilder()
+    }
+}

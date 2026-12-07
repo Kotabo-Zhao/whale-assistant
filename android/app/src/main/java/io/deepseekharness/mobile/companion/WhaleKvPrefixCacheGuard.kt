@@ -1,5 +1,6 @@
 package io.deepseekharness.mobile.companion
 
+import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -24,12 +25,37 @@ internal object WhaleKvPrefixCacheGuard {
     fun clearSession(sessionId: String) {
         frozenSessionPrefix.remove(sessionId)
         sentUserPayloads.remove(sessionId)
-        lastTurnDeltaSignature.remove(sessionId)
+        lastTurnDeltaSignature.keys.filter { it.startsWith("$sessionId::") }.forEach { lastTurnDeltaSignature.remove(it) }
+    }
+
+    /** 测试隔离：丢掉全部进程内守卫状态。磁盘上的转录不受影响。 */
+    fun resetForTest() {
+        frozenSessionPrefix.clear()
+        sentUserPayloads.clear()
+        lastTurnDeltaSignature.clear()
     }
 
     /** 结构性状态变更（清记忆、消解冲突、造工具、加 MCP、改档案）时失效冻结前缀，下轮自动刷新最新状态。 */
-    fun invalidateAllSessionPrefixes() {
+    fun invalidateAllSessionPrefixes(transcripts: WhaleSessionTranscript? = null) {
         frozenSessionPrefix.clear()
+        transcripts?.markAllFrozenDirty()
+    }
+
+    fun importDeltaSignatures(sessionId: String, raw: JSONObject) {
+        val keys = raw.keys()
+        while (keys.hasNext()) {
+            val key = keys.next()
+            lastTurnDeltaSignature["$sessionId::$key"] = raw.optString(key)
+        }
+    }
+
+    fun exportDeltaSignatures(sessionId: String): JSONObject {
+        val prefix = "$sessionId::"
+        val out = JSONObject()
+        lastTurnDeltaSignature.forEach { (key, value) ->
+            if (key.startsWith(prefix)) out.put(key.removePrefix(prefix), value)
+        }
+        return out
     }
 
     /**

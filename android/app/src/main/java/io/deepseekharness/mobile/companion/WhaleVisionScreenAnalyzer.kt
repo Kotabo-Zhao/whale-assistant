@@ -97,8 +97,14 @@ internal object WhaleVisionScreenAnalyzer {
                 val pTok = u.optLong("prompt_tokens", 0L)
                 val cTok = u.optLong("completion_tokens", 0L)
                 val cacheHit = WhaleTokenMeter.extractCacheHitTokens(u)
+                val cacheMiss = WhaleTokenMeter.extractCacheMissTokens(u)
                 if (pTok > 0L || cTok > 0L) {
-                    runCatching { WhaleTokenMeter.record(app, pTok, cTok, cacheHit, endpoint.model) }
+                    runCatching {
+                        WhaleTokenMeter.record(
+                            app, pTok, cTok, cacheHit, endpoint.model,
+                            scene = "vision", cacheMissTokens = cacheMiss,
+                        )
+                    }
                 }
             }
             val msg = resp.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("message")

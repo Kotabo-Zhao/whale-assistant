@@ -1178,7 +1178,7 @@ class OverlayBallService : Service() {
                         val res = engine.send(
                             userMessage = clean,
                             history = listOf("assistant" to question),
-                            sessionId = sessionId ?: "whale-main",
+                            sessionId = io.deepseekharness.mobile.companion.WhalePromptLayout.overlaySessionId(sessionId),
                         )
                         if (res.reply.isNotBlank()) {
                             io.deepseekharness.mobile.companion.WhaleSharedChatStore.appendTurn(appCtx, clean, res.reply, "pet")
