@@ -38,7 +38,7 @@
 - **Daily Nightly 构建（`.github/workflows/daily-release.yml`）**：
   - 每日北京时间 04:00（`0 20 * * *` UTC）或手动 `workflow_dispatch` 触发，使用 Node `22.19.0`、JDK `21`、Gradle `8.11.1`。
   - 使用固定 `android/app/whale-nightly-debug.keystore` 签名，发布 `whale-assistant-lite-YYYYMMDD-<short_sha>.apk` 与 `SHA256SUMS.txt` 至 `nightly-YYYYMMDD` prerelease。
-  - 自动运行 **Cloud Android Emulator Smoke Test**（Android 14 / API 34 Pixel 6，`scripts/ci-emulator-smoke.sh`），并将 `smoke-test-report.txt`、`smoke-home.png`、`smoke-after-tap.png` 附到 Release。
+  - 自动运行 **Cloud Android Emulator Smoke Test**（Android 14 / API 34 Pixel 6，`scripts/ci-emulator-smoke.sh`）。冒烟只在可调试包上请求跳过首次引导，确认引导层消失后再分别截聊天页和「我的」页；引导仍在、页面标记缺失，或两张截图相同，则判失败。进程退出、FATAL 与 ANR 的检查保持不变。产物 `smoke-test-report.txt`、`smoke-home.png`、`smoke-after-tap.png` 附到 Release。
 - **正式 Release 构建**：
   - 必须配置团队签名（本地 `android/keystore.properties` 或 CI 环境变量 `DSH_KEYSTORE_BASE64` + `DSH_KEYSTORE_PASSWORD`），严禁使用个人密钥分发。
   - 打包后执行 `python3 scripts/verify-apk-signature.py --apk <apk 路径>` 核对签名指纹，并生成 `SHA256SUMS.txt`。
