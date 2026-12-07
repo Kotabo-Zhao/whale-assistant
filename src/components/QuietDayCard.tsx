@@ -48,20 +48,20 @@ export function QuietDayCard({ load }: { load: () => Promise<QuietOverview | nul
 
   return (
     <section className="quiet-day-card" aria-labelledby="quiet-day-title">
-      <h2 id="quiet-day-title">{t('这周的安静程度')}</h2>
-      {failed ? <p>{t('无法读取本地记录。')}</p> : (
+      <h2 id="quiet-day-title" className="quiet-day-title">{t('这周的安静程度')}</h2>
+      {failed ? <p className="quiet-day-empty">{t('无法读取本地记录。')}</p> : (
         <>
-          <p>
+          <p className="quiet-day-metrics">
             {t('今天的通知')} {sent}
             {' · '}{t('划掉未点开')} {dismissed}
             {' · '}{t('点开')} {opened}
             {' · '}{t('主动开口')} {metrics?.unsolicitedMessages ?? 0}
             {ack > 0 ? ` · ${t('首个回应')} ${Math.round(ack / 1000)}s` : ''}
           </p>
-          <h3>{t('安静记录')}</h3>
-          {activity.length === 0 ? <p>{t('还没有记录。它安静做事时会出现在这里。')}</p> : (
-            <ul>
-              {activity.map(item => <li key={item.id ?? item.what}>{item.what}</li>)}
+          <h3 className="quiet-day-subhead">{t('安静记录')}</h3>
+          {activity.length === 0 ? <p className="quiet-day-empty">{t('还没有记录。它安静做事时会出现在这里。')}</p> : (
+            <ul className="quiet-day-list">
+              {activity.map(item => <li className="quiet-day-item" key={item.id ?? item.what}>{item.what}</li>)}
             </ul>
           )}
         </>

@@ -1305,7 +1305,6 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         <div>
           <h1>{t("设置")}</h1>
         </div>
-        {quietLoad && <QuietDayCard load={quietLoad} />}
         <div className="heading-actions account-heading-actions">
           {interfaceStyle === 'pixel'
             ? <img className="whale-signature is-maid-badge is-pixel-sprite" src={pixelWhaleAvatar} alt="" width={34} height={34} />
@@ -1415,6 +1414,7 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         </section>
       ))}
       </div>
+      {!searching && quietLoad && <QuietDayCard load={quietLoad} />}
       {!searching && (
         <div className="account-autonomy-dock">
           <WhaleAutonomyCard
