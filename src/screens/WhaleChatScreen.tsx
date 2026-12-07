@@ -44,6 +44,7 @@ import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
 import { AiWorkspaceModal } from '../components/AiWorkspaceModal'
 import {
   applyChatEvent,
+  buildNativeHistoryRequest,
   chipsOnDemand,
   finalizeTurn,
   friendlyError,
@@ -423,6 +424,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
   const activeRequestRef = useRef<string | null>(null)
+  const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
   const pendingFollowUpRef = useRef<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
@@ -781,6 +783,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
 
   const deleteSession = (id: string) => {
     if (sending) return
+    delete turnIndexRef.current[id]
+    void bridge.whaleNativeChat({ message: '', sessionId: id, resetSession: true }).catch(() => undefined)
     setSessions(prev => {
       const remaining = prev.filter(s => s.id !== id)
       if (remaining.length === 0) {
@@ -1030,6 +1034,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         role: 'user',
         text: displayText,
         turnId: `t-${now}`,
+        local: true,
         reactions: [{ by: 'assistant', emoji: quick.emoji }],
       }
       const replyMsg: WhaleChatMessage = {
@@ -1037,6 +1042,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         role: 'assistant',
         text: quick.reply,
         turnId: `t-${now}`,
+        local: true,
         parts: [{ kind: 'final', text: quick.reply }],
         reactions: [{ by: 'assistant', emoji: quick.emoji }],
       }
@@ -1053,6 +1059,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         role: 'user',
         text,
         steered: true,
+        local: true,
       }
       updateSessionMessages(targetSessionId, prev => [...prev, steerMsg], text)
       setInput('')
@@ -1082,7 +1089,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       text: displayText,
       images: attachedImages.length > 0 ? attachedImages : undefined,
     }
-    const nextHistory = [...messages, userMsg]
     autoFollowRef.current = true
     setShowScrollBottom(false)
     updateSessionMessages(targetSessionId, prev => [...prev, userMsg], baseText)
@@ -1100,14 +1106,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setLiveParts([])
     activeRequestRef.current = requestId
     try {
-      const historyPayload = nextHistory.slice(-14).map(m => ({ role: m.role, text: m.text }))
+      const nativeHistory = buildNativeHistoryRequest(messages, turnIndexRef.current[targetSessionId] ?? null)
       const result = await bridge.whaleNativeChat({
         message: text,
-        history: historyPayload.slice(0, -1),
+        history: nativeHistory.sendHistory ? nativeHistory.history : undefined,
         sessionId: targetSessionId,
         requestId,
         images: attachedImages.length > 0 ? attachedImages : undefined,
+        clientTurnIndex: nativeHistory.clientTurnIndex,
+        lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
       })
+      turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       const replyId = `a-${Date.now()}`
       const parts = finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`)
       const pagePart = parts.find(part => part.kind === 'page')
@@ -1125,6 +1134,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           id: replyId,
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
+          modelText: result.reply,
           turnId: requestId,
           parts,
           steps: result.steps,
@@ -1133,6 +1143,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           compressionRatio: result.compressionRatio,
           savedChars: result.savedChars,
           cacheHitRatio: result.cacheHitRatio,
+          prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
       ])
@@ -1707,6 +1718,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       {msg.model ?? 'whale'}
                       {msg.elapsedMs ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ''}
                       {typeof msg.compressionRatio === 'number' && msg.compressionRatio > 0 ? ` · ${t('压缩')} ${Math.round(msg.compressionRatio * 100)}%` : ''}
+                      {msg.prefixFresh ? ` · ${t('新前缀')}` : ''}
                       {typeof msg.cacheHitRatio === 'number' && msg.cacheHitRatio >= 0 ? ` · ${t('缓存')} ${Math.round(msg.cacheHitRatio * 100)}%` : ''}
                     </span>
                     <button

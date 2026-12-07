@@ -34,11 +34,17 @@ internal object WhaleModelRouter {
         return Tier.BALANCED
     }
 
-    fun route(configuredModel: String, query: String, hasImages: Boolean, dailyBudgetProgress: Float): Decision {
+    fun route(
+        configuredModel: String,
+        query: String,
+        hasImages: Boolean,
+        dailyBudgetProgress: Float,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Decision {
         val tier = classify(query, hasImages, dailyBudgetProgress)
         val m = configuredModel.trim()
         val lower = m.lowercase(Locale.US)
-        val peak = WhaleTokenMeter.isDeepSeekPeakUtc()
+        val peak = WhaleTokenMeter.isDeepSeekPeakUtc(nowMillis)
         // 在 DeepSeek 官方高价推理模型上：简短闲聊、预算超 85% 或工作日 2× 高峰期非深度任务自动切回 deepseek-chat 省钱
         if ((tier == Tier.FAST || (peak && tier == Tier.BALANCED)) && lower in setOf("deepseek-reasoner", "deepseek-v4-pro", "deepseek-r1")) {
             return Decision(
@@ -77,8 +83,9 @@ internal object WhaleModelRouter {
         query: String,
         hasImages: Boolean,
         dailyBudgetProgress: Float,
+        nowMillis: Long = System.currentTimeMillis(),
     ): Decision {
-        val base = route(configuredModel, query, hasImages, dailyBudgetProgress)
+        val base = route(configuredModel, query, hasImages, dailyBudgetProgress, nowMillis)
         val (fastOverride, deepOverride) = runCatching { readSceneOverrides(context) }.getOrDefault("" to "")
         return when {
             base.tier == Tier.FAST && fastOverride.isNotEmpty() -> base.copy(model = fastOverride, reason = "user_fast_scene")

@@ -348,7 +348,7 @@ internal class CompanionDashboard(private val context: Context) {
                     replacementId = text("replacementId"),
                 )
                 if (res.optBoolean("ok", false)) {
-                    WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes()
+                    WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(context))
                 }
                 res
             }

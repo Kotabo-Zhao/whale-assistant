@@ -8,6 +8,8 @@ type McpRow = { id: string; name: string; url: string; enabled: boolean; toolCou
 type UsageBreakdown = {
   totalTokens: number
   cacheHitRatio: number
+  chatCacheHitRatio?: number
+  backgroundCacheHitRatio?: number
   compressionRatio?: number
   savedChars?: number
   estimatedYuan: number
@@ -291,8 +293,8 @@ export function WhalePowerHub() {
                   <small>{t('累计 Token')}</small>
                 </div>
                 <div className="whale-telemetry-cell">
-                  <strong>{Math.round(usage.cacheHitRatio * 100)}%</strong>
-                  <small>{t('缓存命中')}</small>
+                  <strong>{Math.round((usage.chatCacheHitRatio ?? usage.cacheHitRatio) * 100)}%</strong>
+                  <small>{t('对话缓存命中率')}</small>
                 </div>
                 <div className="whale-telemetry-cell">
                   <strong>{typeof usage.compressionRatio === 'number' && usage.compressionRatio > 0 ? `${Math.round(usage.compressionRatio * 100)}%` : '—'}</strong>
@@ -303,6 +305,9 @@ export function WhalePowerHub() {
                 <span>{t('对话')} {fmtTok(usage.chatTokens)}</span>
                 {typeof usage.petTokens === 'number' && usage.petTokens > 0 && <span>{t('桌宠')} {fmtTok(usage.petTokens)}</span>}
                 <span>{t('后台')} {fmtTok(usage.workerTokens + (usage.bgTokens ?? 0))}</span>
+                {typeof usage.backgroundCacheHitRatio === 'number' && (
+                  <span>{t('后台缓存命中率')} {Math.round(usage.backgroundCacheHitRatio * 100)}%</span>
+                )}
                 <span>{t('屏控')} {fmtTok(usage.phoneTokens)}</span>
               </div>
             </>

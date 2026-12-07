@@ -1301,7 +1301,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         "需要提供有效 action (supersede/verify/refute) 与 targetId"
                     }
                     val res = WhaleDreamingEngine.resolveIssue(app, action, targetId, replacementId)
-                    if (res.optBoolean("ok", false)) WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes()
+                    if (res.optBoolean("ok", false)) {
+                        WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app))
+                    }
                     ToolOutcome(name, "记忆体检处置：$action", res.optBoolean("ok", true), res.toString(), mutating = true)
                 }
                 "whale_topic_wiki" -> {

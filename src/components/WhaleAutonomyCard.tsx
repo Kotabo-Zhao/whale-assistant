@@ -107,7 +107,7 @@ export function WhaleAutonomyCard({
   const [petSizeDp, setPetSizeDp] = useState(88)
   const [nativeNotifOn, setNativeNotifOn] = useState(true)
   const [floatingIslandOn, setFloatingIslandOn] = useState(false)
-  const [telemetry, setTelemetry] = useState<{ total: number; cachePct: number; compressPct: number } | null>(null)
+  const [telemetry, setTelemetry] = useState<{ total: number; cachePct: number; backgroundCachePct: number; compressPct: number } | null>(null)
 
   useEffect(() => {
     let active = true
@@ -143,11 +143,12 @@ export function WhaleAutonomyCard({
       void runtimeBridge.companionDashboard({ operation: 'usageSummary' })
         .then(res => {
           if (!active || !res || typeof res !== 'object') return
-          const u = res as { chatTokens?: number; petTokens?: number; workerTokens?: number; bgTokens?: number; phoneTokens?: number; cacheHitRatio?: number; compressionRatio?: number }
+          const u = res as { chatTokens?: number; petTokens?: number; workerTokens?: number; bgTokens?: number; phoneTokens?: number; cacheHitRatio?: number; chatCacheHitRatio?: number; backgroundCacheHitRatio?: number; compressionRatio?: number }
           const total = (u.chatTokens ?? 0) + (u.petTokens ?? 0) + (u.workerTokens ?? 0) + (u.bgTokens ?? 0) + (u.phoneTokens ?? 0)
-          const cachePct = Math.round((u.cacheHitRatio ?? 0) * 100)
+          const cachePct = Math.round((u.chatCacheHitRatio ?? u.cacheHitRatio ?? 0) * 100)
+          const backgroundCachePct = Math.round((u.backgroundCacheHitRatio ?? 0) * 100)
           const compressPct = Math.round((u.compressionRatio ?? 0) * 100)
-          setTelemetry({ total, cachePct, compressPct })
+          setTelemetry({ total, cachePct, backgroundCachePct, compressPct })
         })
         .catch(() => undefined)
     }
@@ -249,7 +250,8 @@ export function WhaleAutonomyCard({
           </div>
           <div className="whale-telemetry-cell">
             <strong>{telemetry.cachePct}%</strong>
-            <small>{t('缓存命中')}</small>
+            <small>{t('对话缓存命中率')}</small>
+            <small>{t('后台缓存命中率')} {telemetry.backgroundCachePct}%</small>
           </div>
           <div className="whale-telemetry-cell">
             <strong>{telemetry.compressPct > 0 ? `${telemetry.compressPct}%` : '—'}</strong>

@@ -30,6 +30,12 @@ export interface WhaleChatMessage {
   compressionRatio?: number
   savedChars?: number
   cacheHitRatio?: number
+  /** 模型原始输出。回放历史用它，不用界面上拼出来的 ack / 进度 / 摘要。 */
+  modelText?: string
+  /** 本地确认或插话，没有进过模型上下文。 */
+  local?: boolean
+  /** 这一轮相对上一轮不是纯追加（首轮或压缩后）。 */
+  prefixFresh?: boolean
   reasoning?: string
   reasoningMs?: number
   error?: boolean
@@ -109,6 +115,7 @@ export function migrateStoredMessage(raw: unknown): WhaleChatMessage | null {
       return []
     })
     : undefined
+  const modelText = typeof row.modelText === 'string' && row.modelText ? row.modelText : undefined
   return {
     ...(row as unknown as WhaleChatMessage),
     id,
@@ -119,7 +126,53 @@ export function migrateStoredMessage(raw: unknown): WhaleChatMessage | null {
     reactions,
     reasoning: undefined,
     reasoningMs: undefined,
+    modelText,
+    local: row.local === true ? true : undefined,
+    prefixFresh: row.prefixFresh === true ? true : undefined,
   }
+}
+
+export const NATIVE_HISTORY_LIMIT = 40
+
+export interface NativeHistoryItem {
+  role: 'user' | 'assistant'
+  text: string
+  modelText?: string
+  local?: boolean
+}
+
+/** 回放给原生的历史。连续轮次可以不带正文，由会话转录自己追加。 */
+export function buildNativeHistoryRequest(
+  prior: Array<Pick<WhaleChatMessage, 'role' | 'text' | 'modelText' | 'local' | 'steered' | 'turnId' | 'id'>>,
+  previousClientTurnIndex: number | null,
+): {
+  history?: NativeHistoryItem[]
+  clientTurnIndex: number
+  lastAssistantTurnId?: string
+  sendHistory: boolean
+} {
+  const countable = prior.filter(message => !message.local && !message.steered)
+  const clientTurnIndex = countable.filter(message => message.role === 'user').length + 1
+  let lastAssistantTurnId: string | undefined
+  for (let index = countable.length - 1; index >= 0; index -= 1) {
+    if (countable[index].role !== 'assistant') continue
+    lastAssistantTurnId = countable[index].turnId || countable[index].id
+    break
+  }
+  const continuous = previousClientTurnIndex != null && clientTurnIndex === previousClientTurnIndex + 1
+  if (continuous) {
+    return { clientTurnIndex, lastAssistantTurnId, sendHistory: false }
+  }
+  const history = countable.slice(-NATIVE_HISTORY_LIMIT).flatMap((message): NativeHistoryItem[] => {
+    const text = (message.modelText ?? message.text ?? '').trim()
+    if (!text) return []
+    return [{
+      role: message.role,
+      text,
+      ...(message.modelText ? { modelText: message.modelText } : {}),
+    }]
+  })
+  return { history, clientTurnIndex, lastAssistantTurnId, sendHistory: true }
 }
 
 export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): WhaleMsgPart[] {
