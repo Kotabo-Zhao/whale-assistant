@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ALWAYS_ALLOWED_ACCESSIBILITY_PACKAGES } from './platform/types'
 import type {
@@ -113,6 +113,31 @@ describe('无障碍白名单与验证密码', () => {
     fireEvent.click(screen.getByRole('button', { name: '保存白名单' }))
     await waitFor(() => expect(bridge.setAccessibilityAutomationPackages).toHaveBeenLastCalledWith(packages, undefined, true))
     expect(await screen.findByText('当前生效：白名单限制已开启')).toBeInTheDocument()
+  })
+
+  it('保存之后，更早发出的无障碍重读不能把限制打回去', async () => {
+    await openAccessibilityPage(false, ['com.example.reader'])
+    let releaseStaleRead: ((value: ReturnType<typeof accessibilityState>) => void) | undefined
+    bridge.getAccessibilityAutomationState.mockImplementationOnce(() => new Promise(resolve => {
+      releaseStaleRead = resolve
+    }))
+    document.dispatchEvent(new Event('visibilitychange'))
+    fireEvent.click(screen.getByRole('switch', { name: '启用无障碍白名单限制' }))
+    fireEvent.click(screen.getByRole('button', { name: '保存白名单' }))
+    expect(await screen.findByText('当前生效：白名单限制已关闭')).toBeInTheDocument()
+    await act(async () => {
+      releaseStaleRead?.(accessibilityState(false, ['com.example.reader'], true))
+      await Promise.resolve()
+    })
+    expect(screen.getByText('当前生效：白名单限制已关闭')).toBeInTheDocument()
+    const readsBeforeRefresh = bridge.getAccessibilityAutomationState.mock.calls.length
+    document.dispatchEvent(new Event('visibilitychange'))
+    await waitFor(() => expect(bridge.getAccessibilityAutomationState.mock.calls.length).toBeGreaterThan(readsBeforeRefresh))
+    await act(async () => {
+      await Promise.resolve()
+    })
+    expect(screen.getByText('当前生效：白名单限制已关闭')).toBeInTheDocument()
+    expect(screen.queryByText('当前生效：白名单限制已开启')).not.toBeInTheDocument()
   })
 
   it('关闭限制仍需密码；保存失败不改变当前生效状态', async () => {

@@ -369,15 +369,19 @@ export function beforeEachAppTest(): void {
     // 收下密码只为证明「带密码调用」也走同一条路径：夹具不校验它，也绝不回显它。
     const passwordIgnored = rest.length
     void passwordIgnored
-    return Promise.resolve({
+    const next = {
       enabled: false,
       whitelistEnabled: rest[1] ?? true,
       allowedPackages: [...new Set([...ALWAYS_ALLOWED_ACCESSIBILITY_PACKAGES, ...packages])],
       alwaysAllowedPackages: [...ALWAYS_ALLOWED_ACCESSIBILITY_PACKAGES],
       passwordConfigured: false,
-      automationRuntime: 'off',
-      serviceStatus: 'off',
-    })
+      automationRuntime: 'off' as const,
+      serviceStatus: 'off' as const,
+    }
+    // 前台每 5 秒重读无障碍状态。保存后的读必须看到刚写入的快照，
+    // 否则慢速 CI 上这一轮询会把「当前生效」打回保存前的值。
+    bridge.getAccessibilityAutomationState.mockResolvedValue(next)
+    return Promise.resolve(next)
   })
   // 三条密码桩的默认返回：形状必须过得了 validateAccessibilityAutomationState，
   // 否则界面侧的载荷校验会抛错（同上面 getStorageDirectory 那条注释）。

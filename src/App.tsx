@@ -726,6 +726,20 @@ const EMPTY_ACCESSIBILITY: AccessibilityAutomationState = {
   serviceStatus: 'off',
 }
 
+/**
+ * 后台重读无障碍状态时，这几项没变就沿用上一个对象，避免整页白刷。
+ * 总开关与服务状态不在这份比较里：它们只由对应的写操作整包替换。
+ */
+function retainAccessibilitySnapshot(previous: AccessibilityAutomationState, next: AccessibilityAutomationState): AccessibilityAutomationState {
+  return previous.enabled === next.enabled &&
+    previous.whitelistEnabled === next.whitelistEnabled &&
+    previous.passwordConfigured === next.passwordConfigured &&
+    previous.allowedPackages.length === next.allowedPackages.length &&
+    previous.allowedPackages.every((value, index) => value === next.allowedPackages[index])
+    ? previous
+    : next
+}
+
 /** 总开关三态 → 界面标签。未知取值不猜，按「关闭」显示（与原生 fail-closed 口径一致）。 */
 function automationRuntimeLabel(runtime: AccessibilityAutomationRuntime): string {
   if (runtime === 'running') return t("自动化运行中")
@@ -3519,6 +3533,15 @@ export function App() {
   const settingsDraftRevision = useRef(0)
   const [shizuku, setShizuku] = useState<ShizukuState>(EMPTY_SHIZUKU)
   const [accessibility, setAccessibility] = useState<AccessibilityAutomationState>(EMPTY_ACCESSIBILITY)
+  /**
+   * 无障碍快照的写入代次。
+   *
+   * 前台每 5 秒会重读 `getAccessibilityAutomationState`。读请求若在一次保存之前发出、
+   * 或在保存的桥调用返回之前发出，回来的仍是旧快照。若不丢弃，会把刚保存的
+   * 「白名单限制已关闭」盖回「已开启」。写操作开始和落定各加一代：开始时作废已在飞的读，
+   * 落定时作废写了一半才发出的读。
+   */
+  const accessibilityWriteGeneration = useRef(0)
   const [keepAlive, setKeepAlive] = useState<KeepAliveState>(EMPTY_KEEP_ALIVE)
   const [keepAliveKnown, setKeepAliveKnown] = useState(false)
   // 查询失败与「没有权限」分开记录，保留最近一次快照供开关关闭操作使用。
@@ -4147,17 +4170,11 @@ export function App() {
         // Shizuku 是可选能力，查不到状态绝不能阻塞 Harness 对话启动。
       })
 
+    const accessibilityReadGeneration = accessibilityWriteGeneration.current
     void runtimeBridge.getAccessibilityAutomationState()
       .then(next => {
-        if (!cancelled) setAccessibility(previous => (
-          previous.enabled === next.enabled &&
-          previous.whitelistEnabled === next.whitelistEnabled &&
-          previous.passwordConfigured === next.passwordConfigured &&
-          previous.allowedPackages.length === next.allowedPackages.length &&
-          previous.allowedPackages.every((value, index) => value === next.allowedPackages[index])
-            ? previous
-            : next
-        ))
+        if (cancelled || accessibilityReadGeneration !== accessibilityWriteGeneration.current) return
+        setAccessibility(previous => retainAccessibilitySnapshot(previous, next))
       })
       .catch(() => {
         // 无障碍是可选能力；读取失败时保持关闭且不阻塞 Harness。
@@ -4315,17 +4332,11 @@ export function App() {
     }
     const refreshAccessibility = (reportError = false): Promise<void> => {
       if (document.visibilityState === 'hidden') return Promise.resolve()
+      const generation = accessibilityWriteGeneration.current
       return runtimeBridge.getAccessibilityAutomationState()
         .then(next => {
-          if (!cancelled) setAccessibility(previous => (
-            previous.enabled === next.enabled &&
-            previous.whitelistEnabled === next.whitelistEnabled &&
-            previous.passwordConfigured === next.passwordConfigured &&
-            previous.allowedPackages.length === next.allowedPackages.length &&
-            previous.allowedPackages.every((value, index) => value === next.allowedPackages[index])
-              ? previous
-              : next
-          ))
+          if (cancelled || generation !== accessibilityWriteGeneration.current) return
+          setAccessibility(previous => retainAccessibilitySnapshot(previous, next))
         })
         .catch(error => { if (!cancelled && reportError) notify(errorMessage(error), 'error') })
     }
@@ -5165,8 +5176,11 @@ export function App() {
       return
     }
     void run('save-accessibility-packages', async isCurrent => {
+      const generation = ++accessibilityWriteGeneration.current
       const next = await runtimeBridge.setAccessibilityAutomationPackages(packages, password, whitelistEnabled)
-      if (isCurrent()) setAccessibility(next)
+      if (!isCurrent() || generation !== accessibilityWriteGeneration.current) return
+      accessibilityWriteGeneration.current += 1
+      setAccessibility(next)
     }, t("无障碍应用白名单已保存"))
   }, [accessibility.passwordConfigured, notify, run])
 
@@ -5179,24 +5193,33 @@ export function App() {
    */
   const setAccessibilityRuntime = useCallback(async (action: AccessibilityAutomationAction) => {
     await run('set-accessibility-runtime', async isCurrent => {
+      const generation = ++accessibilityWriteGeneration.current
       const next = await runtimeBridge.setAccessibilityAutomationRuntime(action)
-      if (isCurrent()) setAccessibility(next)
+      if (!isCurrent() || generation !== accessibilityWriteGeneration.current) return
+      accessibilityWriteGeneration.current += 1
+      setAccessibility(next)
     }, action === 'emergency_stop' ? t("已紧急停止自动化") : t("自动化总开关已更新"))
   }, [run])
 
   /** 设置（首次）或修改（已设置时）白名单验证密码；成功后原生返回最新状态。 */
   const saveAccessibilityPassword = useCallback((password: string, currentPassword?: string) => {
     void run('save-accessibility-password', async isCurrent => {
+      const generation = ++accessibilityWriteGeneration.current
       const next = await runtimeBridge.setAccessibilityPassword(password, currentPassword)
-      if (isCurrent()) setAccessibility(next)
+      if (!isCurrent() || generation !== accessibilityWriteGeneration.current) return
+      accessibilityWriteGeneration.current += 1
+      setAccessibility(next)
     }, t("验证密码已更新"))
   }, [run])
 
   /** 清除验证密码：必须带当前密码，白名单保持不变。 */
   const clearAccessibilityPassword = useCallback((currentPassword: string) => {
     void run('clear-accessibility-password', async isCurrent => {
+      const generation = ++accessibilityWriteGeneration.current
       const next = await runtimeBridge.clearAccessibilityPassword(currentPassword)
-      if (isCurrent()) setAccessibility(next)
+      if (!isCurrent() || generation !== accessibilityWriteGeneration.current) return
+      accessibilityWriteGeneration.current += 1
+      setAccessibility(next)
     }, t("验证密码已清除"))
   }, [run])
 
@@ -5207,8 +5230,11 @@ export function App() {
    */
   const resetAccessibilityPassword = useCallback(() => {
     void run('reset-accessibility-password', async isCurrent => {
+      const generation = ++accessibilityWriteGeneration.current
       const next = await runtimeBridge.resetAccessibilityPasswordWithBiometric()
-      if (isCurrent()) setAccessibility(next)
+      if (!isCurrent() || generation !== accessibilityWriteGeneration.current) return
+      accessibilityWriteGeneration.current += 1
+      setAccessibility(next)
     }, t("验证密码已重置"))
   }, [run])
 
