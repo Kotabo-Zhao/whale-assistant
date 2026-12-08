@@ -42,7 +42,21 @@ describe('WhaleChatScreen', () => {
     await waitFor(() => {
       expect(mockChat).toHaveBeenCalledTimes(1)
     })
+    expect(mockChat.mock.calls[0]?.[0]?.thinkingEffort).toBeUndefined()
     expect(await screen.findByText('已收到，正在为你处理。')).toBeTruthy()
+  })
+
+  it('sends the saved thinking intensity with the chat turn', async () => {
+    window.localStorage.setItem('whale.thinkingEffort.v1', 'max')
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '仔细想想' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => {
+      expect(mockChat).toHaveBeenCalledWith(expect.objectContaining({
+        message: '仔细想想',
+        thinkingEffort: 'max',
+      }))
+    })
   })
 
   it('opens the session drawer from the header button', () => {

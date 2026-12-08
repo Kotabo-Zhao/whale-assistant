@@ -35,6 +35,7 @@ import usagiAvatar from '../assets/usagi-avatar.png'
 import pixelWhaleAvatar from '../assets/whale-pixel-avatar.png'
 import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
+import { explicitThinkingEffort } from '../chat/thinkingIntensity'
 import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusCategory, workStatusDetail, workStatusLabel } from '../chat/workingStatus'
 import { ChatMediaCard } from '../components/ChatMediaCard'
 import { ChatWidgetCard } from '../components/ChatWidgetCard'
@@ -1170,6 +1171,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     activeRequestRef.current = requestId
     try {
       const nativeHistory = buildNativeHistoryRequest(messages, turnIndexRef.current[targetSessionId] ?? null)
+      const thinkingEffort = explicitThinkingEffort()
       const result = await bridge.whaleNativeChat({
         message: text,
         history: nativeHistory.sendHistory ? nativeHistory.history : undefined,
@@ -1178,6 +1180,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         images: attachedImages.length > 0 ? attachedImages : undefined,
         clientTurnIndex: nativeHistory.clientTurnIndex,
         lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
+        ...(thinkingEffort ? { thinkingEffort } : {}),
       })
       turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       const replyId = `a-${Date.now()}`

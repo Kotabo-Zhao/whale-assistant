@@ -122,7 +122,9 @@ import {
 } from './validation'
 
 interface NativeRuntimePlugin {
-  whaleNativeChat(request: { message: string; history?: Array<{ role: 'user' | 'assistant'; text: string; modelText?: string; local?: boolean }>; sessionId?: string; requestId?: string; images?: string[]; clientTurnIndex?: number; lastAssistantTurnId?: string; resetSession?: boolean }): Promise<{ reply: string; steps: Array<{ tool: string; label: string; ok: boolean; durationMs: number }>; model: string; elapsedMs: number; mode: string; suggestions?: string[]; cancelled?: boolean; compressionRatio?: number; savedChars?: number; cacheHitRatio?: number; prefixFresh?: boolean; ok?: boolean; reset?: boolean }>
+  whaleNativeChat(request: { message: string; history?: Array<{ role: 'user' | 'assistant'; text: string; modelText?: string; local?: boolean }>; sessionId?: string; requestId?: string; images?: string[]; clientTurnIndex?: number; lastAssistantTurnId?: string; resetSession?: boolean; thinkingEffort?: 'none' | 'low' | 'high' | 'max' }): Promise<{ reply: string; steps: Array<{ tool: string; label: string; ok: boolean; durationMs: number }>; model: string; elapsedMs: number; mode: string; suggestions?: string[]; cancelled?: boolean; compressionRatio?: number; savedChars?: number; cacheHitRatio?: number; prefixFresh?: boolean; ok?: boolean; reset?: boolean }>
+  getThinkingEffort(): Promise<{ effort: 'none' | 'low' | 'high' | 'max'; saved?: boolean }>
+  setThinkingEffort(options: { effort: 'none' | 'low' | 'high' | 'max' }): Promise<{ effort: 'none' | 'low' | 'high' | 'max' }>
   whaleNativeChatSteer(request: { requestId: string; message: string }): Promise<{ ok: boolean; steered: boolean }>
   whaleNativeChatCancel(request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }): Promise<{ ok: boolean }>
   setHarnessViewport(options: { view: string; visible: boolean; x: number; y: number; width: number; height: number; viewportWidth: number }): Promise<void>
@@ -751,6 +753,8 @@ function createNativeBridge(): RuntimeBridge {
     addTerminalExitListener: listener => NativeRuntime.addListener('terminalExit', validatedListener(validateTerminalExit, listener)),
     testModelConnectivity: options => NativeRuntime.testModelConnectivity(options).then(validateModelConnectivityResult),
     listModelCatalog: options => NativeRuntime.listModelCatalog(options).then(validateModelCatalogResult),
+    getThinkingEffort: () => NativeRuntime.getThinkingEffort(),
+    setThinkingEffort: effort => NativeRuntime.setThinkingEffort({ effort }),
     whaleNativeChat: request => NativeRuntime.whaleNativeChat(request),
     whaleNativeChatSteer: request => NativeRuntime.whaleNativeChatSteer(request),
     whaleNativeChatCancel: request => NativeRuntime.whaleNativeChatCancel(request),

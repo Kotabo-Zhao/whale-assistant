@@ -19,6 +19,7 @@ import { AutomationDisclaimer } from './components/AutomationDisclaimer'
 import { AutomationTaskCard } from './components/AutomationTaskCard'
 import { AppBackground } from './components/AppBackground'
 import { LanguageSettings } from './components/LanguageSettings'
+import { ThinkingIntensitySettings } from './components/ThinkingIntensitySettings'
 import { DiagnosticLogPanel, HarnessLogPanel } from './ui/logs'
 import type { FilesRoot } from './screens/FilesScreen'
 import { PermissionGuideDialog, ResetDialog, UpdateDialog } from './screens/Dialogs'
@@ -201,7 +202,7 @@ type SettingsPage = 'models' | 'runtime' | 'terminal' | 'device-shell' | 'automa
   | 'diagnostics-log' | 'diagnostics-capability' | 'diagnostics-feedback'
 
 const SETTINGS_PAGE_META: Record<SettingsPage, { title: string; hint: string; view: AppView; parent?: SettingsPage }> = {
-  models: { title: '模型与密钥', hint: '供应商、API Key 与自定义模型', view: 'settings-models' },
+  models: { title: '模型与密钥', hint: '供应商、API Key、思考强度与自定义模型', view: 'settings-models' },
   runtime: { title: '后台', hint: '保活、悬浮球、预启动与设备连接', view: 'settings-runtime' },
   terminal: { title: '主题', hint: '字号配色与背景', view: 'settings-terminal' },
   // 主题下的两个三级页：字号与配色、背景与卡片，两段各自立即生效。
@@ -314,8 +315,8 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     id: 'models',
     group: 'models',
     title: '模型与密钥',
-    hint: '供应商、API Key 与自定义模型',
-    keywords: ['模型', '密钥', 'key', 'api', 'apikey', 'api key', '供应商', 'provider', 'token', '凭据', '自定义模型', 'deepseek', 'openai', 'anthropic'],
+    hint: '供应商、API Key、思考强度与自定义模型',
+    keywords: ['模型', '密钥', 'key', 'api', 'apikey', 'api key', '供应商', 'provider', 'token', '凭据', '自定义模型', 'deepseek', 'openai', 'anthropic', '思考', '思考强度', '推理', 'reasoning'],
     target: { kind: 'page', page: 'models' },
     icon: <KeyRound size={20} />,
   },
@@ -2410,6 +2411,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
         if (target.tagName === 'TEXTAREA' || target.tagName === 'BUTTON') return
         event.preventDefault()
       }} onSubmit={event => { event.preventDefault() }}>
+        {page === 'models' && <ThinkingIntensitySettings />}
         {page === 'models' && (
         <fieldset className="settings-model-fieldset" disabled={inputLocked}>
         <section className="settings-section" aria-labelledby="model-settings">

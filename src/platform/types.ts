@@ -1663,6 +1663,9 @@ export interface CompanionQuickSettings {
 
 export interface RuntimeBridge {
   whaleNativeChat: (request: WhaleNativeChatRequest) => Promise<WhaleNativeChatResult>
+  /** 已保存的思考强度。旧桥接没有这条时，界面改用本机记录。 */
+  getThinkingEffort?: () => Promise<{ effort: 'none' | 'low' | 'high' | 'max'; saved?: boolean }>
+  setThinkingEffort?: (effort: 'none' | 'low' | 'high' | 'max') => Promise<{ effort: 'none' | 'low' | 'high' | 'max' }>
   whaleNativeChatSteer?: (request: { requestId: string; message: string }) => Promise<{ ok: boolean; steered: boolean }>
   whaleNativeChatCancel?: (request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }) => Promise<{ ok: boolean }>
   addWhaleChatListener?: (listener: (event: WhaleNativeChatStreamEvent) => void) => Promise<ListenerHandle>
@@ -2385,6 +2388,11 @@ export interface WhaleNativeChatRequest {
   lastAssistantTurnId?: string
   /** 清空这个会话的原生转录，不发起对话。 */
   resetSession?: boolean
+  /**
+   * 这一轮要使用的思考强度，对应 DeepSeek `reasoning_effort`。
+   * 缺省时原生侧按已保存的偏好；都没有时按 `high`（与官方默认一致）。
+   */
+  thinkingEffort?: 'none' | 'low' | 'high' | 'max'
 }
 
 export interface WhaleAppControlEvent {

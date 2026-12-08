@@ -4241,6 +4241,30 @@ class MobileRuntimePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun getThinkingEffort(call: PluginCall) {
+        execute(call) {
+            val store = io.deepseekharness.mobile.companion.ThinkingEffortStore.from(context)
+            JSObject()
+                .put("effort", store.read().wire)
+                .put("saved", store.readRaw() != null)
+        }
+    }
+
+    @PluginMethod
+    fun setThinkingEffort(call: PluginCall) {
+        val parsed = io.deepseekharness.mobile.companion.ThinkingEffort.parseOrNull(call.getString("effort"))
+        if (parsed == null) {
+            call.reject("不支持的思考强度", "THINKING_EFFORT_INVALID")
+            return
+        }
+        execute(call) {
+            val saved = io.deepseekharness.mobile.companion.ThinkingEffortStore.from(context).write(parsed)
+            if (!saved) throw RuntimeFailure("THINKING_EFFORT_SAVE_FAILED", "无法保存思考强度")
+            JSObject().put("effort", parsed.wire)
+        }
+    }
+
+    @PluginMethod
     fun getPetSize(call: PluginCall) {
         execute(call) {
             val size = io.deepseekharness.mobile.overlay.OverlayBallPreferences.from(context).readSizeDp()
@@ -4898,6 +4922,7 @@ class MobileRuntimePlugin : Plugin() {
             null
         }
         val lastAssistantTurnId = call.getString("lastAssistantTurnId")?.takeIf(String::isNotBlank)
+        val thinkingEffort = call.getString("thinkingEffort")?.takeIf(String::isNotBlank)
         val rawHistory = call.getArray("history")
         val history = ArrayList<Pair<String, String>>()
         if (rawHistory != null) {
@@ -5043,6 +5068,7 @@ class MobileRuntimePlugin : Plugin() {
                             lastAssistantTurnId = lastAssistantTurnId,
                             resetSession = resetSession,
                             assistantTurnId = requestId,
+                            thinkingEffort = thinkingEffort,
                         )
                         io.deepseekharness.mobile.companion.OfferRoutineStore.observe(context, message, sent)
                     }

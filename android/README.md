@@ -58,7 +58,7 @@ pnpm run android:build:lite
 
 ## 原生运行时与安全边界
 
-- **唯一 JS 桥接**：`MobileRuntimePlugin` 是前端访问原生能力的唯一入口（138 个 `@PluginMethod`），所有入参均在原生层二次校验。
+- **唯一 JS 桥接**：`MobileRuntimePlugin` 是前端访问原生能力的唯一入口（140 个 `@PluginMethod`），所有入参均在原生层二次校验。
 - **密钥加密存储**：`RuntimeCredentialCipher` 使用不可导出的 Android Keystore `AES/GCM/NoPadding`（256-bit + AAD）加密全部模型供应商密钥。
 - **内嵌 Python 隔离**：`WhaleCodeRunner` + `whale_runner.py` 以线程局部 `stdout`/`stderr` 与项目目录作用域 `open()` 隔离并发 Worker，PTC 子工具调用上限 16 次且禁止递归调用 `whale_code_run`。
 - **无障碍与控屏红线**：`AccessibilityAutomationPolicy` 永久排除系统设置、SystemUI、安装器与权限控制器包名；文本先去除零宽字符与全角空格再拦截密码、验证码、支付及生物识别界面；`WhaleAutoMemoryObserver` 同样跳过敏感包名与密码输入框。
