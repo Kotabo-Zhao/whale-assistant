@@ -80,6 +80,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
     private var draft = chat.pendingUser.orEmpty()
     private var lastError: String? = if (chat.pendingDirect || chat.pendingStopped) "上一条回复未完成，点此重试。" else null
     private var inFlightUser: String? = null
+    /** 本轮还没结束时用户插进来的话。重建面板时画在进行中的回复上面。 */
+    private val bargeInNotes = mutableListOf<String>()
     private var failedUser: String? = chat.pendingUser.takeIf { lastError != null }
     @Volatile private var lastProgressAt = 0L
     private val checkBacklog = object : Runnable {
@@ -271,7 +273,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 if (closed || request != generation) return@post
                 busy = false
                 result.onSuccess {
-                    history.clear(); draft = ""; PetInitiative.clearOpening(context); initiativeQuestion = null; lastError = null; failedUser = null
+                    history.clear(); bargeInNotes.clear(); draft = ""; PetInitiative.clearOpening(context); initiativeQuestion = null; lastError = null; failedUser = null
                     show("已接续主对话会话；主对话正文不会复制到桌宠。现在可以继续发送消息。")
                 }.onFailure {
                     lastError = "无法切换到主对话会话，原桌宠记录已保留。"
@@ -833,9 +835,26 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         if (showRecentBriefings && display.rows.isEmpty()) bubble("想了解哪件事的进展，直接告诉我。", false)
         showRecentBriefings = false
         liveMotion = true
+        val openReplyViews = mutableListOf<android.view.View>()
+        fun pinOpenRepliesBelow() {
+            val open = openReplyViews.filter { it.parent === content }.toSet()
+            if (open.isEmpty()) return
+            val current = (0 until content.childCount).map { content.getChildAt(it) }
+            val ordered = ChatTranscriptOrder.pinOpenAssistantsLast(current) { it in open }
+            if (ordered == current) return
+            val follow = atBottom()
+            content.removeAllViews()
+            ordered.forEach { content.addView(it) }
+            if (follow) scroll.post { scroll.fullScroll(android.view.View.FOCUS_DOWN) }
+        }
         if (busy) {
             (inFlightUser ?: chat.pendingUser)?.let { bubble(it, true) }
+            bargeInNotes.forEach { note ->
+                bubble(note, true).also { view -> renderCompleted(view, note, true) }
+            }
             val live = bubble(mainQuestion ?: liveText.ifBlank { "•••" }, false)
+            openReplyViews.clear()
+            openReplyViews.add(live)
             renderLive = { text -> live.text = text; panel.post { positionUpdater?.invoke() } }
         }
         val input = object : EditText(context) {
@@ -915,7 +934,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                         if (closed || request != generation) return@post
                         busy = false
                         result.onSuccess { retained ->
-                            history.clear(); draft = unsentDraft; lastError = null; failedUser = null; failedFollowup = null
+                            history.clear(); bargeInNotes.clear(); draft = unsentDraft; lastError = null; failedUser = null; failedFollowup = null
                             followups.clear(); recovered.clear(); recovered.addAll(retained)
                             PetInitiative.clearOpening(context); initiativeQuestion = null; pendingQuestion = null; mainQuestion = null
                         }
@@ -1243,9 +1262,14 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         renderParallel = { item ->
             val answer = item.receipt ?: item.live.ifBlank { "正在另行回复…" }
             val pair = parallelBubbles.getOrPut(item.id) {
-                bubble(item.text,true).also { renderCompleted(it,item.text,true) } to bubble(answer,false)
+                val userBubble = bubble(item.text, true).also { renderCompleted(it, item.text, true) }
+                pinOpenRepliesBelow()
+                val answerBubble = bubble(answer, false)
+                if (item.receipt == null) openReplyViews.add(answerBubble)
+                userBubble to answerBubble
             }
-            pair.second.text = if (item.receipt == null) answer else CompanionRichText.render(answer,ui)
+            if (item.receipt != null) openReplyViews.remove(pair.second)
+            pair.second.text = if (item.receipt == null) answer else CompanionRichText.render(answer, ui)
             panel.post { positionUpdater?.invoke(); if (atBottom()) scroll.fullScroll(android.view.View.FOCUS_DOWN) }
         }
         followups.filter { it.parallel }.forEach { renderParallel?.invoke(it) }
@@ -1295,7 +1319,11 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 val next = runCatching { CompanionBubbleChatPolicy.validateMessage(input.text.toString()) }.getOrNull() ?: return@setOnClickListener
                 // 无感中途补充：直接注入正在运行的原生会话，无需弹出额外排队或状态提醒。
                 if (busy && chat.steerNative(next)) {
-                    if (root === panel) bubble(next, true).also { renderCompleted(it, next, true) }
+                    bargeInNotes.add(next)
+                    if (root === panel) {
+                        bubble(next, true).also { renderCompleted(it, next, true) }
+                        pinOpenRepliesBelow()
+                    }
                     input.text.clear()
                     sendLabel()
                     return@setOnClickListener
@@ -1369,6 +1397,10 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 content.addView(waitRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }
             val streamingBubble = parallelViews?.second ?: if (root === panel) bubble("", false).apply { visibility = android.view.View.GONE } else TextView(context)
+            openReplyViews.clear()
+            bargeInNotes.clear()
+            if (waitRow != null) openReplyViews.add(waitRow)
+            if (streamingBubble.parent === content) openReplyViews.add(streamingBubble)
             liveText = ""
             val petPhaseRef = java.util.concurrent.atomic.AtomicReference("thinking|${WorkStatusPhrase.THINKING}")
             fun updatePetWaitBar() {
@@ -1486,7 +1518,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                     acceptingPartials.set(false); latestPartial.set(null)
                     flushPartial = null
                     val samePanel = root === panel
-                    mainQuestion = null; inFlightUser = null; busy = false; send.isEnabled = true; input.isEnabled = true
+                    mainQuestion = null; inFlightUser = null; busy = false; openReplyViews.clear(); bargeInNotes.clear(); send.isEnabled = true; input.isEnabled = true
                     result.onSuccess { answer ->
                         pendingQuestion = null; questionDialog?.dismiss(); questionDialog = null; answerQuestion.visibility = android.view.View.GONE
                         onState("reply")

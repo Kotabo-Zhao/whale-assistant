@@ -53,6 +53,7 @@ import {
   type WhaleChatMessage,
   type WhaleMsgPart,
 } from '../chat/whaleMessageParts'
+import { orderTranscript } from '../chat/transcriptOrder'
 import { t } from '../i18n'
 import { useInterfaceStyle } from '../theme'
 import type { RuntimeBridge, WhaleNativeChatStep } from '../platform/types'
@@ -636,6 +637,18 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     [sessions, activeId],
   )
   const messages = currentSession.messages
+  // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
+  // 避免流式气泡画在后发的用户消息上面。
+  const transcript = useMemo(() => orderTranscript([
+    ...messages.map(message => ({
+      id: message.id,
+      role: message.role,
+      message,
+    })),
+    ...(sending ? [{ id: 'live-assistant', role: 'assistant' as const, open: true }] : []),
+  ]), [messages, sending])
+  const settledMessages = transcript.flatMap(row => (row.message ? [row.message] : []))
+  const showLiveReply = transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
 
   const latestPersistRef = useRef({ sessions, activeSessionId: currentSession.id })
@@ -1100,7 +1113,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       return
     }
 
-    // 运行中允许随时插话、补充或修正：不锁输入框，立即实时注入正在运行的 Agent 引擎
+    // 运行中允许随时插话、补充或修正：不锁输入框，立即实时注入正在运行的 Agent 引擎。
+    // 插话按发送顺序留在消息列表里，进行中的回复画在它下面，不能再抽到列表末尾单独挂到助手气泡之后。
     if (sending && activeRequestRef.current) {
       const steerMsg: WhaleChatMessage = {
         id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
@@ -1582,7 +1596,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           }
         }}
       >
-        {messages.length === 0 ? (
+        {settledMessages.length === 0 ? (
           <div className="whale-chat-empty">
             <div className="whale-hero-stage">
               <img
@@ -1626,10 +1640,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             </div>
           </div>
         ) : (
-          messages.filter(m => !(sending && activeSteerIds.includes(m.id))).map((msg, msgIdx) => {
+          settledMessages.map(msg => {
+            const msgIdx = messages.findIndex(item => item.id === msg.id)
             const receipts = msg.role === 'assistant' && !msg.error ? extractActionReceipts(msg.steps) : []
             return (
-              <article key={msg.id} className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}`}>
+              <article key={msg.id} className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}${sending && activeSteerIds.includes(msg.id) ? ' is-steered-live' : ''}`}>
 
                 {msg.role === 'assistant' && !msg.error ? (
                   <div className="whale-msg-row">
@@ -1853,9 +1868,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             )
           })
         )}
-        {sending && (
-          <>
-            <div className="whale-msg whale-msg-assistant">
+        {showLiveReply && (
+            <div className="whale-msg whale-msg-assistant" data-live-reply="true">
               <WorkingIndicator
                 label={workStatus.label}
                 detail={workStatus.detail}
@@ -1881,16 +1895,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 />
               )}
             </div>
-            {messages
-              .filter(m => activeSteerIds.includes(m.id))
-              .map(steerMsg => (
-                <article key={steerMsg.id} className="whale-msg whale-msg-user is-steered-live">
-                  <div className="whale-msg-bubble">
-                    <span>{steerMsg.text}</span>
-                  </div>
-                </article>
-              ))}
-          </>
         )}
       </div>
 

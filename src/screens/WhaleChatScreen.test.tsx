@@ -145,4 +145,124 @@ describe('WhaleChatScreen', () => {
       window.cancelAnimationFrame = originalCancel
     }
   })
+
+  it('keeps a later user message above the agent reply that is still streaming', async () => {
+    const originalRaf = window.requestAnimationFrame
+    const originalCancel = window.cancelAnimationFrame
+    const frames = new Map<number, FrameRequestCallback>()
+    let frameId = 0
+    window.requestAnimationFrame = (cb: FrameRequestCallback) => {
+      frameId += 1
+      frames.set(frameId, cb)
+      return frameId
+    }
+    window.cancelAnimationFrame = (id: number) => {
+      frames.delete(id)
+    }
+    const flushFrames = () => {
+      const queued = [...frames.values()]
+      frames.clear()
+      queued.forEach(cb => cb(0))
+    }
+    let requestId = ''
+    let emit: ((event: { requestId: string; sessionId: string; type: string; text?: string; phase?: string; level?: 'result'; taskId?: string }) => void) | null = null
+    let finish: (result: { reply: string; steps: []; model: string; elapsedMs: number; mode: string }) => void = () => {}
+    const steer = vi.fn().mockResolvedValue({ ok: true, steered: true })
+    const cancel = vi.fn().mockResolvedValue({ ok: true })
+    const bridge = {
+      ...mockBridge,
+      companionDashboard: vi.fn((request: { operation?: string }) => {
+        if (request?.operation === 'workerList') {
+          return Promise.resolve({ workers: [{ id: 'w1', title: '整理周报', status: 'running', currentStep: '检索资料' }] })
+        }
+        return Promise.resolve({})
+      }),
+      whaleNativeChat: (req: Parameters<RuntimeBridge['whaleNativeChat']>[0]) => {
+        requestId = req.requestId || ''
+        return new Promise(resolve => { finish = resolve })
+      },
+      whaleNativeChatSteer: steer,
+      whaleNativeChatCancel: cancel,
+      addWhaleChatListener: (listener: NonNullable<typeof emit>) => {
+        emit = listener
+        return Promise.resolve({ remove: () => { emit = null; return Promise.resolve() } })
+      },
+    } as unknown as RuntimeBridge
+    const before = (earlier: Element, later: Element) => {
+      expect(earlier.compareDocumentPosition(later) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    }
+    try {
+      render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+      expect(await screen.findByText('整理周报')).toBeTruthy()
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '先查天气' } })
+      fireEvent.click(screen.getByRole('button', { name: '发送' }))
+      expect(await screen.findByText('正在想')).toBeTruthy()
+      act(() => {
+        emit?.({ requestId, sessionId: 's', type: 'delta', text: '正在查原来的问题' })
+        flushFrames()
+      })
+      const firstUser = screen.getByText('先查天气')
+      const earlyReply = screen.getByText(/正在查原来的问题/)
+      before(firstUser, earlyReply)
+
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '那明天呢' } })
+      fireEvent.click(screen.getByRole('button', { name: '发送' }))
+      const secondUser = await screen.findByText('那明天呢')
+      before(firstUser, secondUser)
+      before(secondUser, screen.getByText(/正在查原来的问题/))
+      expect(steer).toHaveBeenCalledTimes(1)
+
+      act(() => {
+        emit?.({ requestId, sessionId: 's', type: 'phase', phase: 'restarting' })
+        flushFrames()
+      })
+      expect(screen.queryByText(/正在查原来的问题/)).toBeNull()
+
+      act(() => {
+        emit?.({ requestId, sessionId: 's', type: 'delta', text: '后来补上的回复' })
+        emit?.({ requestId, sessionId: 's', type: 'ack', text: '我先确认明天' })
+        emit?.({ requestId, sessionId: 's', type: 'progress', text: '核对明天的安排', level: 'result' })
+        emit?.({ requestId, sessionId: 's', type: 'task_update', taskId: 'job-9' })
+        flushFrames()
+      })
+      const laterReply = screen.getByText(/后来补上的回复/)
+      before(secondUser, laterReply)
+      before(secondUser, screen.getByText('我先确认明天'))
+      before(secondUser, screen.getByText('核对明天的安排'))
+      before(secondUser, screen.getByText('后台任务 job-9'))
+      expect(screen.getByText('整理周报')).toBeTruthy()
+
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: '后天也看一下' } })
+      fireEvent.click(screen.getByRole('button', { name: '发送' }))
+      const thirdUser = await screen.findByText('后天也看一下')
+      before(secondUser, thirdUser)
+      before(thirdUser, screen.getByText(/后来补上的回复/))
+      before(thirdUser, screen.getByText('后台任务 job-9'))
+
+      fireEvent.click(screen.getByRole('button', { name: '停止生成' }))
+      expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ requestId }))
+      before(thirdUser, screen.getByText(/后来补上的回复/))
+
+      await act(async () => {
+        finish({
+          reply: '明天会下雨。',
+          steps: [],
+          model: 'deepseek-chat',
+          elapsedMs: 20,
+          mode: 'native_direct_sse',
+        })
+        await Promise.resolve()
+      })
+      const finalReply = await screen.findByText(/明天会下雨/)
+      before(screen.getByText('先查天气'), screen.getByText('那明天呢'))
+      before(screen.getByText('那明天呢'), screen.getByText('后天也看一下'))
+      before(screen.getByText('后天也看一下'), finalReply)
+      before(screen.getByText('后天也看一下'), screen.getByText('我先确认明天'))
+      expect(screen.getByText('整理周报')).toBeTruthy()
+      expect(screen.queryByText('正在想')).toBeNull()
+    } finally {
+      window.requestAnimationFrame = originalRaf
+      window.cancelAnimationFrame = originalCancel
+    }
+  })
 })
