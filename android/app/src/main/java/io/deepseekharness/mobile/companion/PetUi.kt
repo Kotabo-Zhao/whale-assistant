@@ -27,9 +27,9 @@ import kotlin.math.roundToInt
 internal class PetUi(private val context: Context) {
     val palette = AppThemePreference.palette(AppLanguage.localizedContext(context))
     val dark: Boolean = (palette.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    private val stylePref = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
-    val simple = stylePref == "simple"
-    val usagi = stylePref == "usagi"
+    val styleName = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+    val simple = styleName == "simple"
+    val usagi = styleName == "usagi"
 
     val surface: Int = when {
         usagi -> Color.parseColor(if (dark) "#1F1A15" else "#FFFDF9")
