@@ -426,7 +426,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   useEffect(() => {
     void refreshLiveMood()
     void refreshHeaderUsage()
-  }, [refreshLiveMood])
+  }, [refreshLiveMood, refreshHeaderUsage])
   useEffect(() => {
     void bridge.companionDashboard?.({ operation: 'chatPresence', visible: isVisible && document.visibilityState === 'visible' })
   }, [bridge, isVisible])
