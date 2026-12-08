@@ -42,6 +42,24 @@ internal object WhaleContextBudgeter {
         val compressionRatio: Float
             get() = if (rawTotalChars <= 0) 0f else (totalSavedChars.toFloat() / rawTotalChars.toFloat()).coerceIn(0f, 1f)
 
+        /**
+         * 设置里的「上下文压缩」。某一侧的 compact 大于 raw 时，说明那一项并没有被压短
+         * （连续对话不再上传界面历史，转录长度会落在 compact 而 raw 仍是 0），按未压缩计，避免把整天的比率夹成 0。
+         */
+        fun reportedRawAndCompact(): Pair<Int, Int> {
+            fun align(raw: Int, compact: Int): Pair<Int, Int> {
+                val safeRaw = raw.coerceAtLeast(0)
+                val safeCompact = compact.coerceAtLeast(0)
+                return if (safeCompact > safeRaw) safeCompact to safeCompact else safeRaw to safeCompact
+            }
+            val schema = align(rawSchemaChars, compactSchemaChars)
+            val dynamic = align(rawDynamicCtxChars, compactDynamicCtxChars)
+            val history = align(rawHistoryChars, compactHistoryChars)
+            val tool = align(toolPayloadRawChars, toolPayloadCompactChars)
+            return (schema.first + dynamic.first + history.first + tool.first) to
+                (schema.second + dynamic.second + history.second + tool.second)
+        }
+
         val estimatedSavedTokens: Int
             get() = (totalSavedChars / 2.2).toInt().coerceAtLeast(0)
 

@@ -42,7 +42,10 @@ import { ChatWidgetCard } from '../components/ChatWidgetCard'
 import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
 import { AiWorkspaceModal } from '../components/AiWorkspaceModal'
 import {
+  applyApprovalStates,
   applyChatEvent,
+  approvalCardCopy,
+  approvalStateFromResult,
   buildNativeHistoryRequest,
   chipsOnDemand,
   finalizeTurn,
@@ -68,6 +71,8 @@ export interface WhaleChatSession {
   title: string
   updatedAt: number
   messages: WhaleChatMessage[]
+  /** 已经交给模型的用户轮次。不随界面裁剪回退，用来保持转录只追加。 */
+  modelTurn?: number
 }
 
 interface ActionReceipt {
@@ -531,32 +536,31 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
   }
 
+  const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null)
   const resolveApproval = async (messageId: string, approvalId: string, accept: boolean) => {
-    const nextState = accept ? 'accepted' : 'declined'
-    setLiveParts(prev => prev.map(part => {
-      if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
-      return { ...part, card: { ...part.card, state: nextState } }
-    }))
-    setStreamingPhase(prev => {
-      const lower = prev.toLowerCase()
-      if (lower.startsWith('confirm') || prev.includes('确认')) {
-        return accept ? 'thinking' : 'synthesizing'
-      }
-      return prev
-    })
+    if (!approvalId || resolvingApprovalId) return
+    setResolvingApprovalId(approvalId)
     try {
-      await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept })
-    } catch { /* 界面仍会记下选择 */ }
-    updateSessionMessages(currentSession.id, prev => prev.map(item => {
-      if (item.id !== messageId || !item.parts) return item
-      return {
-        ...item,
-        parts: item.parts.map(part => {
-          if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
-          return { ...part, card: { ...part.card, state: nextState } }
-        }),
+      const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept })
+      const nextState = approvalStateFromResult(accept, res as { ok?: boolean; status?: string; executed?: boolean; already?: boolean } | undefined)
+      const stamp = (part: WhaleMsgPart): WhaleMsgPart => {
+        if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
+        return { ...part, card: { ...part.card, state: nextState } }
       }
-    }))
+      setLiveParts(prev => {
+        const next = prev.map(stamp)
+        livePartsRef.current = next
+        return next
+      })
+      updateSessionMessages(currentSession.id, prev => prev.map(item => {
+        if (item.id !== messageId || !item.parts) return item
+        return { ...item, parts: item.parts.map(stamp) }
+      }))
+    } catch {
+      // 请求失败时保持待确认，避免把没有执行的操作显示成已批准。
+    } finally {
+      setResolvingApprovalId(current => (current === approvalId ? null : current))
+    }
   }
 
   const undoMemory = async (id: string, kind: ActionReceipt['undoKind'] = 'delete') => {
@@ -591,17 +595,19 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (part.kind === 'card' && part.card.type === 'approval') {
       const state = typeof part.card.state === 'string' ? part.card.state : 'pending'
       const approvalId = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
+      const view = approvalCardCopy(state)
+      const busy = resolvingApprovalId === approvalId
       return (
         <div key={key} className="whale-approval-card">
           <strong>{t('需要你确认')}</strong>
           <p>{formatApprovalSummary(typeof part.card.summary === 'string' ? part.card.summary : '')}</p>
-          {state === 'pending' ? (
+          {view.actionable ? (
             <div className="whale-receipt-btns">
-              <button type="button" className="whale-receipt-btn is-primary" onClick={() => { void resolveApproval(msg.id, approvalId, true) }}>批准</button>
-              <button type="button" className="whale-receipt-btn" onClick={() => { void resolveApproval(msg.id, approvalId, false) }}>先不做</button>
+              <button type="button" className="whale-receipt-btn is-primary" disabled={busy} onClick={() => { void resolveApproval(msg.id, approvalId, true) }}>批准</button>
+              <button type="button" className="whale-receipt-btn" disabled={busy} onClick={() => { void resolveApproval(msg.id, approvalId, false) }}>先不做</button>
             </div>
           ) : (
-            <p className="whale-progress">{state === 'accepted' ? '已批准，正在执行。' : '已取消这次操作。'}</p>
+            <p className="whale-progress">{t(view.detail)}</p>
           )}
         </div>
       )
@@ -791,14 +797,20 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
   }, [bridge])
 
-  const updateSessionMessages = (sessionId: string, updater: (prev: WhaleChatMessage[]) => WhaleChatMessage[], autoTitle?: string) => {
+  const updateSessionMessages = (sessionId: string, updater: (prev: WhaleChatMessage[]) => WhaleChatMessage[], autoTitle?: string, modelTurn?: number) => {
     setSessions(prev => prev.map(session => {
       if (session.id !== sessionId) return session
       const nextMsgs = updater(session.messages).slice(-MAX_MESSAGES_PER_SESSION)
       const nextTitle = autoTitle && (session.title === '新对话' || session.title.trim() === '')
         ? autoTitle.slice(0, 18)
         : session.title
-      return { ...session, title: nextTitle, updatedAt: Date.now(), messages: nextMsgs }
+      return {
+        ...session,
+        title: nextTitle,
+        updatedAt: Date.now(),
+        messages: nextMsgs,
+        ...(typeof modelTurn === 'number' ? { modelTurn } : {}),
+      }
     }))
   }
 
@@ -819,6 +831,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         id: `push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
         text: reply,
+        local: true,
         model: detail?.source === 'side_lane' ? 'side-lane-fast' : 'coordinator',
       }
       updateSessionMessages(activeId, prev => [...prev, pushed])
@@ -1170,7 +1183,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setLiveParts([])
     activeRequestRef.current = requestId
     try {
-      const nativeHistory = buildNativeHistoryRequest(messages, turnIndexRef.current[targetSessionId] ?? null)
+      const previousTurn = turnIndexRef.current[targetSessionId] ?? currentSession.modelTurn ?? null
+      const nativeHistory = buildNativeHistoryRequest(messages, previousTurn)
       const thinkingEffort = explicitThinkingEffort()
       const result = await bridge.whaleNativeChat({
         message: text,
@@ -1184,7 +1198,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       })
       turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       const replyId = `a-${Date.now()}`
-      const parts = finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`)
+      const parts = applyApprovalStates(
+        finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`),
+        result.approvals ?? [],
+      )
       const pagePart = parts.find(part => part.kind === 'page')
       if (pagePart && pagePart.kind === 'page' && result.reply.trim().length >= 900) {
         try {
@@ -1212,7 +1229,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
-      ])
+      ], undefined, nativeHistory.clientTurnIndex)
       if (!result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  applyApprovalStates,
   applyChatEvent,
+  approvalCardCopy,
+  approvalStateFromResult,
   buildNativeHistoryRequest,
   chipsOnDemand,
   finalizeTurn,
@@ -82,6 +85,11 @@ describe('native history replay', () => {
     const next = buildNativeHistoryRequest(prior, rebuilt.clientTurnIndex - 1)
     expect(next.sendHistory).toBe(false)
     expect(next.history).toBeUndefined()
+    const windowed = prior.slice(-4)
+    const stalled = buildNativeHistoryRequest(windowed, 20)
+    expect(stalled.clientTurnIndex).toBe(21)
+    expect(stalled.sendHistory).toBe(false)
+    expect(stalled.history).toBeUndefined()
   })
 
   it('falls back to text when an old stored message has no model text', () => {
@@ -89,6 +97,39 @@ describe('native history replay', () => {
     expect(migrated?.modelText).toBeUndefined()
     const request = buildNativeHistoryRequest(migrated ? [migrated] : [], null)
     expect(request.history).toEqual([{ role: 'assistant', text: '旧回复' }])
+  })
+})
+
+describe('approval cards', () => {
+  it('moves a pending card through completed, cancelled, expired and a stale approve', () => {
+    let parts = applyChatEvent([], {
+      type: 'approval',
+      approvalId: 'ap-1',
+      tool: 'whale_share_text',
+      summary: '发给小王',
+    })
+    expect(approvalCardCopy('pending').actionable).toBe(true)
+    expect(parts[0]).toMatchObject({ kind: 'card', card: { state: 'pending', approvalId: 'ap-1' } })
+
+    parts = applyChatEvent(parts, { type: 'approval', approvalId: 'ap-1', tool: 'whale_share_text', state: 'cancelled' })
+    expect(parts[0]).toMatchObject({ card: { state: 'cancelled' } })
+    expect(approvalCardCopy('cancelled')).toEqual({
+      actionable: false,
+      detail: '任务已停止，这次确认不再执行。',
+    })
+
+    const expired = applyApprovalStates(parts, [{ id: 'ap-1', state: 'expired' }])
+    expect(expired[0]).toMatchObject({ card: { state: 'expired' } })
+    expect(approvalCardCopy('expired').actionable).toBe(false)
+
+    expect(approvalStateFromResult(true, { ok: false, status: 'completed', executed: false })).toBe('completed')
+    expect(approvalCardCopy('completed').detail).toBe('任务已经结束，这次点击没有再执行。')
+    expect(approvalStateFromResult(true, { ok: false, status: 'stale', executed: false })).toBe('stale')
+    expect(approvalStateFromResult(true, { ok: true, status: 'accepted', executed: true })).toBe('accepted')
+    expect(approvalStateFromResult(false, { ok: true, status: 'declined', executed: false })).toBe('declined')
+    expect(approvalStateFromResult(true, { ok: false, status: 'already', executed: false, already: true })).toBe('already')
+    expect(approvalCardCopy('already').detail).toBe('已经确认过了，没有再次执行。')
+    expect(approvalStateFromResult(true, undefined)).toBe('stale')
   })
 })
 

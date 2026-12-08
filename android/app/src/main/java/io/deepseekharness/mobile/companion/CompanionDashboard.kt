@@ -629,27 +629,53 @@ internal class CompanionDashboard(private val context: Context) {
             "resolveToolApproval" -> {
                 val id = text("id")
                 val accept = request.optBoolean("accept", true)
-                val pending = WhaleApprovalGate.take(context, id)
-                    ?: return JSONObject().put("ok", false).put("error", "找不到这条待确认操作")
-                if (!accept) {
-                    QuietMetricsStore.bumpApprovals(context, declined = 1)
-                    return JSONObject().put("ok", true).put("accepted", false).put("summary", pending.summary)
-                }
-                WhaleApprovalGate.markApproved(context, pending)
-                val outcome = WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
-                val reply = if (outcome.ok) {
-                    "已按你的确认完成：${outcome.label}"
+                val state = WhaleApprovalGate.stateOf(context, id)
+                val decision = ApprovalLifecycle.resolveTap(state, accept)
+                if (!decision.execute) {
+                    val status = when {
+                        decision.already -> "already"
+                        state == "pending" && !accept -> {
+                            WhaleApprovalGate.close(context, id, "declined")
+                            QuietMetricsStore.bumpApprovals(context, declined = 1)
+                            "declined"
+                        }
+                        else -> decision.next
+                    }
+                    JSONObject()
+                        .put("ok", status == "declined" || status == "already")
+                        .put("status", status)
+                        .put("executed", false)
+                        .put("accepted", false)
                 } else {
-                    WhaleConversationExperience.friendlyFailure(outcome.label)
+                    val pending = WhaleApprovalGate.take(context, id)
+                        ?: return JSONObject()
+                            .put("ok", false)
+                            .put("status", WhaleApprovalGate.stateOf(context, id))
+                            .put("executed", false)
+                            .put("accepted", false)
+                    WhaleApprovalGate.markApproved(context, pending)
+                    val outcome = WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
+                    WhaleApprovalGate.close(context, id, "accepted")
+                    val reply = if (outcome.ok) {
+                        "已按你的确认完成：${outcome.label}"
+                    } else {
+                        WhaleConversationExperience.friendlyFailure(outcome.label)
+                    }
+                    WhaleSuperagentRelay.enqueueRelay(
+                        context = context,
+                        key = "approval:$id",
+                        source = "tool_approval",
+                        title = pending.summary,
+                        reply = reply,
+                    )
+                    JSONObject()
+                        .put("ok", outcome.ok)
+                        .put("status", "accepted")
+                        .put("executed", true)
+                        .put("accepted", true)
+                        .put("label", outcome.label)
+                        .put("reply", reply)
                 }
-                WhaleSuperagentRelay.enqueueRelay(
-                    context = context,
-                    key = "approval:$id",
-                    source = "tool_approval",
-                    title = pending.summary,
-                    reply = reply,
-                )
-                JSONObject().put("ok", outcome.ok).put("accepted", true).put("label", outcome.label).put("reply", reply)
             }
             "pendingApprovals" -> JSONObject().put("ok", true).put("items", WhaleApprovalGate.list(context, request.optString("sessionId").ifBlank { "whale-main" }))
             "memoryUndo" -> {

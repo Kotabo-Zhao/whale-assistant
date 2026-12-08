@@ -122,6 +122,7 @@ internal class WhaleNativeAgentEngine(
         val savedChars: Int = 0,
         val cacheHitRatio: Double? = null,
         val prefixFresh: Boolean = false,
+        val approvals: List<Pair<String, String>> = emptyList(),
     ) {
         fun json(): JSONObject {
             val stepsArr = JSONArray()
@@ -144,6 +145,13 @@ internal class WhaleNativeAgentEngine(
                 out.put("cacheHitRatio", cacheHitRatio)
             }
             if (prefixFresh) out.put("prefixFresh", true)
+            if (approvals.isNotEmpty()) {
+                val approvalArr = JSONArray()
+                approvals.forEach { (id, state) ->
+                    approvalArr.put(JSONObject().put("id", id).put("state", state))
+                }
+                out.put("approvals", approvalArr)
+            }
             return out
         }
     }
@@ -432,7 +440,6 @@ internal class WhaleNativeAgentEngine(
             pendingBreakReason = "tools_changed"
         }
 
-        val rawHistoryChars = history.takeLast(16).sumOf { it.second.length }
         val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
         val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
         val systemPrompt = if (isWorkerSession) {
@@ -483,7 +490,9 @@ internal class WhaleNativeAgentEngine(
                 }
             }
         }
+        // 连续对话不再上传界面历史。压缩率的历史项以转录本身为基准，空的客户端历史不能当成「已经压完」。
         val compactHistoryChars = priorMessages.toString().length
+        val rawHistoryChars = compactHistoryChars
 
         // 3. 分级硬预算动态上下文（P0/P1/P2 + 跨段去重 + RAG 语义门控 + 延迟工具单行索引），放在最新用户消息前，绝不污染静态 System Prompt 缓存前缀
         var rawDynamicCtxChars = 0
@@ -583,7 +592,11 @@ internal class WhaleNativeAgentEngine(
         val toolMsgIndicesByRound = ArrayList<List<Int>>()
         var finalReply = ""
         var hitRoundLimit = false
-        var lastCompactedRound = -4
+        var lastCompactedRound = -1
+        var lastCompactedUserTurn = transcriptState?.lastCompactedTurn ?: -1
+        val compactUserTurn = clientTurnIndex ?: ((transcriptState?.clientTurnIndex ?: 0) + 1)
+        val parkedApprovals = ArrayList<String>()
+        var stopForApproval = false
 
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         for (round in 0 until maxRounds) {
@@ -621,7 +634,15 @@ internal class WhaleNativeAgentEngine(
                 }
             }
             // 已发出的消息不再改写。工具结果在追加时截断一次；超阈值时只折叠最旧的完整轮，并保住 system 与冻结块。
-            if (round - lastCompactedRound >= 4 && round >= 3 && WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages) > WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD) {
+            if (WhalePromptLayout.shouldCompact(
+                    WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages),
+                    WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD,
+                    round,
+                    lastCompactedRound,
+                    compactUserTurn,
+                    lastCompactedUserTurn,
+                )
+            ) {
                 lastCompactedRound = round
                 runCatching {
                     val compactReq = JSONArray()
@@ -650,11 +671,18 @@ internal class WhaleNativeAgentEngine(
                         if (summaryText.length >= 40) {
                             val folded = WhalePromptLayout.foldOldestTurns(messages, summaryText, headerCount, keepUserTurns = 2)
                             if (folded != null) {
+                                val beforeFoldChars = WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages)
                                 WhalePromptLayout.replaceMessages(messages, folded)
+                                val savedFold = (beforeFoldChars - WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages)).coerceAtLeast(0)
+                                val statsNow = WhaleContextBudgeter.lastTurnStats
+                                WhaleContextBudgeter.lastTurnStats = statsNow.copy(
+                                    compactHistoryChars = (statsNow.compactHistoryChars - savedFold).coerceAtLeast(0),
+                                )
                                 toolMsgIndicesByRound.clear()
                                 pendingBreakReason = "compaction"
                                 livePrefixFresh = true
                                 foldedOk = true
+                                lastCompactedUserTurn = compactUserTurn
                                 WhaleHarnessCore.PrefixCacheCompactor.clearCheckpoint(app, sessionId)
                             }
                         }
@@ -810,6 +838,12 @@ internal class WhaleNativeAgentEngine(
                 ) {
                     val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)
                     val approvalId = WhaleApprovalGate.park(app, sessionId, p.fnName, p.fnArgs, summary)
+                    if (listener != null) {
+                        synchronized(parkedApprovals) {
+                            parkedApprovals.add(approvalId)
+                            stopForApproval = true
+                        }
+                    }
                     listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
                     listener?.onApprovalNeeded(approvalId, p.fnName, summary)
                     return WhaleNativeToolRegistry.ToolOutcome(
@@ -830,7 +864,6 @@ internal class WhaleNativeAgentEngine(
                     ledger.transition(opId, UnifiedExecutionLedger.State.DISPATCHING)
                 }
                 val t0 = System.currentTimeMillis()
-                if (p.fnName.startsWith("whale_phone_") || p.fnName.startsWith("whale_virtual_screen_")) activeScene = "phone"
                 val isForegroundSlowTool = WhaleConversationExperience.shouldHandoffSlowTool(
                     p.fnName,
                     sessionId.startsWith("whale-worker-"),
@@ -1027,9 +1060,24 @@ internal class WhaleNativeAgentEngine(
                     listener?.onPhase("steering")
                 }
             }
+            if (stopForApproval) {
+                if (control?.cancelled?.get() == true) break
+                listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
+                if (finalReply.isBlank()) {
+                    finalReply = "前面的步骤先做到这里。下面这项要等你确认才会执行。"
+                }
+                break
+            }
         }
 
         val wasCancelled = control?.cancelled?.get() == true
+        val approvalResults = ArrayList<Pair<String, String>>()
+        if (wasCancelled) {
+            parkedApprovals.forEach { id ->
+                WhaleApprovalGate.close(app, id, "cancelled")
+                approvalResults.add(id to "cancelled")
+            }
+        }
         if (finalReply.isBlank() && !wasCancelled && steps.isNotEmpty()) {
             hitRoundLimit = true
             runCatching {
@@ -1112,8 +1160,9 @@ internal class WhaleNativeAgentEngine(
             }
         }
         val finalStats = WhaleContextBudgeter.lastTurnStats
-        if (finalStats.rawTotalChars > 0) {
-            runCatching { WhaleTokenMeter.recordCompression(app, finalStats.rawTotalChars, finalStats.compactTotalChars) }
+        val reportedCompression = finalStats.reportedRawAndCompact()
+        if (reportedCompression.first > 0) {
+            runCatching { WhaleTokenMeter.recordCompression(app, reportedCompression.first, reportedCompression.second) }
         }
         if (useTranscript && !wasCancelled) {
             if (modelTextForTranscript.isNotBlank()) {
@@ -1136,6 +1185,7 @@ internal class WhaleNativeAgentEngine(
             state.messages = committed
             state.lastRequestHashes = hashArr
             state.hardErrorStreak = 0
+            state.lastCompactedTurn = lastCompactedUserTurn
             transcriptStore.save(sessionId, state)
         }
         return ChatResult(
@@ -1146,10 +1196,15 @@ internal class WhaleNativeAgentEngine(
             suggestions = if (wasCancelled) emptyList() else suggestions,
             cancelled = wasCancelled,
             hitRoundLimit = hitRoundLimit,
-            compressionRatio = if (finalStats.rawTotalChars > 0) finalStats.compressionRatio.toDouble() else null,
-            savedChars = finalStats.totalSavedChars,
+            compressionRatio = if (reportedCompression.first > 0) {
+                ((reportedCompression.first - reportedCompression.second).toDouble() / reportedCompression.first.toDouble()).coerceIn(0.0, 1.0)
+            } else {
+                null
+            },
+            savedChars = (reportedCompression.first - reportedCompression.second).coerceAtLeast(0),
             cacheHitRatio = turnUsage.cacheHitRatioOrNull(),
             prefixFresh = livePrefixFresh,
+            approvals = approvalResults,
         )
     }
 

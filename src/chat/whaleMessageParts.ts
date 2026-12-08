@@ -53,6 +53,64 @@ export interface WhaleChatEvent {
   tool?: string
   summary?: string
   taskId?: string
+  state?: string
+}
+
+export interface ApprovalResolveResult {
+  ok?: boolean
+  status?: string
+  executed?: boolean
+  already?: boolean
+}
+
+/** 批准卡只在 pending 时可以点。其余状态都是终态，文案不能暗示这次点击还在推动任务。 */
+export function approvalCardCopy(state: string): { actionable: boolean; detail: string } {
+  switch (state) {
+    case 'pending':
+      return { actionable: true, detail: '' }
+    case 'accepted':
+      return { actionable: false, detail: '已批准，正在执行。' }
+    case 'declined':
+      return { actionable: false, detail: '已取消这次操作。' }
+    case 'cancelled':
+      return { actionable: false, detail: '任务已停止，这次确认不再执行。' }
+    case 'expired':
+      return { actionable: false, detail: '这条确认已过期，没有执行。' }
+    case 'already':
+      return { actionable: false, detail: '已经确认过了，没有再次执行。' }
+    default:
+      return { actionable: false, detail: '任务已经结束，这次点击没有再执行。' }
+  }
+}
+
+export function approvalStateFromResult(accept: boolean, res: ApprovalResolveResult | null | undefined): string {
+  if (!res || typeof res !== 'object') return 'stale'
+  if (res.already === true || res.status === 'already') return 'already'
+  if (typeof res.status === 'string' && res.status) return res.status
+  if (res.executed === true) return 'accepted'
+  if (res.ok === true && !accept) return 'declined'
+  return 'stale'
+}
+
+export function applyApprovalStates(
+  parts: WhaleMsgPart[],
+  updates: Array<{ id?: string; state?: string }>,
+): WhaleMsgPart[] {
+  if (!updates.length) return parts
+  const byId = new Map<string, string>()
+  updates.forEach(item => {
+    const id = (item.id || '').trim()
+    const state = (item.state || '').trim()
+    if (id && state) byId.set(id, state)
+  })
+  if (byId.size === 0) return parts
+  return parts.map(part => {
+    if (part.kind !== 'card' || part.card.type !== 'approval') return part
+    const id = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
+    const state = byId.get(id)
+    if (!state) return part
+    return { ...part, card: { ...part.card, state } }
+  })
 }
 
 export const REPORT_PAGE_CHARS = 900
@@ -127,7 +185,7 @@ export function migrateStoredMessage(raw: unknown): WhaleChatMessage | null {
     reasoning: undefined,
     reasoningMs: undefined,
     modelText,
-    local: row.local === true ? true : undefined,
+    local: row.local === true || row.model === 'coordinator' || row.model === 'side-lane-fast' ? true : undefined,
     prefixFresh: row.prefixFresh === true ? true : undefined,
   }
 }
@@ -152,7 +210,10 @@ export function buildNativeHistoryRequest(
   sendHistory: boolean
 } {
   const countable = prior.filter(message => !message.local && !message.steered)
-  const clientTurnIndex = countable.filter(message => message.role === 'user').length + 1
+  const countedTurns = countable.filter(message => message.role === 'user').length + 1
+  // 界面只保留最近几十条，按可见消息重数会卡住，引擎就会用界面文字重写转录。
+  // 已知上一轮序号时始终 +1，窗口滑走也不把前缀打断。
+  const clientTurnIndex = previousClientTurnIndex != null ? previousClientTurnIndex + 1 : countedTurns
   let lastAssistantTurnId: string | undefined
   for (let index = countable.length - 1; index >= 0; index -= 1) {
     if (countable[index].role !== 'assistant') continue
@@ -205,8 +266,17 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
   if (event.type === 'approval') {
     const approvalId = (event.approvalId || '').trim()
     const tool = (event.tool || '').trim()
+    const nextState = (event.state || '').trim()
+    const existing = parts.findIndex(part => part.kind === 'card' && part.card.approvalId === approvalId)
+    if (existing >= 0) {
+      if (!nextState || nextState === 'pending') return parts
+      const current = parts[existing]
+      if (current.kind !== 'card') return parts
+      const copy = parts.slice()
+      copy[existing] = { ...current, card: { ...current.card, state: nextState } }
+      return copy
+    }
     if (!approvalId || !tool) return parts
-    if (parts.some(part => part.kind === 'card' && part.card.approvalId === approvalId)) return parts
     return [...parts, {
       kind: 'card',
       card: {
@@ -214,7 +284,7 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
         approvalId,
         tool,
         summary: (event.summary || '这项操作要等你点头才会执行。').slice(0, 160),
-        state: 'pending',
+        state: nextState || 'pending',
       },
     }]
   }
