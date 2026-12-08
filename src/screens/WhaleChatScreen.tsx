@@ -365,7 +365,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const activeAvatar = isUsagi ? usagiAvatar : (isPixel ? pixelWhaleAvatar : whaleChanAvatar)
   const heroMark = style === 'simple' ? grokMark : activeAvatar
   const [sessions, setSessions] = useState<WhaleChatSession[]>(loadSessions)
-  const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(loadSessions()))
+  const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(sessions))
+  const resetStreamFrameRef = useRef<(() => void) | null>(null)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [liveMood, setLiveMood] = useState<{ mood: string; moodLabel: string; bondLevel: number; interactions: number } | null>(null)
@@ -727,7 +728,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     let flushRaf: number | null = null
     const flushStreamFrame = () => {
       flushRaf = null
-      if (disposed) return
+      if (disposed || !activeRequestRef.current) return
       if (pendingDelta) {
         const chunk = pendingDelta
         pendingDelta = ''
@@ -738,6 +739,15 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         if (debugReasoningEnabled()) setDebugReasoning(debugReasoningRef.current)
       }
     }
+    const resetStreamFrame = () => {
+      pendingDelta = ''
+      reasoningDirty = false
+      if (flushRaf !== null) {
+        window.cancelAnimationFrame(flushRaf)
+        flushRaf = null
+      }
+    }
+    resetStreamFrameRef.current = resetStreamFrame
     const scheduleStreamFlush = () => {
       if (flushRaf === null) {
         flushRaf = window.requestAnimationFrame(flushStreamFrame)
@@ -765,8 +775,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           void bridge.companionDashboard?.({ operation: 'quietMetricAck', latencyMs })
         }
         if (event.type === 'interim' && event.text) {
+          if (flushRaf !== null) {
+            window.cancelAnimationFrame(flushRaf)
+            flushStreamFrame()
+          }
           setStreamingText(prev => peelStreamedInterim(prev, event.text || ''))
-          pendingDelta = peelStreamedInterim(pendingDelta, event.text)
         }
         const next = applyChatEvent(livePartsRef.current, event)
         livePartsRef.current = next
@@ -845,6 +858,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (sending) {
       void cancelCurrentTurn()
     }
+    resetStreamFrameRef.current?.()
+    activeRequestRef.current = null
+    livePartsRef.current = []
+    setLiveParts([])
+    setStreamingText('')
+    debugReasoningRef.current = ''
+    setDebugReasoning('')
+    setStreamingSteps([])
+    setStreamingPhase('')
+    setSending(false)
+    setActiveSteerIds([])
     const now = Date.now()
     petSyncCursorRef.current = now
     try { window.localStorage.setItem('whale.petSyncCursor.v1', String(now)) } catch { /* ignore */ }
@@ -854,6 +878,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setSessionsOpen(false)
     setInput('')
     setPendingImages([])
+    setPendingFiles([])
   }
 
   const deleteSession = (id: string) => {
@@ -1252,6 +1277,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         },
       ])
     } finally {
+      resetStreamFrameRef.current?.()
       activeRequestRef.current = null
       livePartsRef.current = []
       setLiveParts([])
@@ -1267,7 +1293,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       if (pendingFollowUpRef.current.length > 0) {
         const queued = pendingFollowUpRef.current.join('\n')
         pendingFollowUpRef.current = []
-        window.setTimeout(() => { void sendText(queued) }, 40)
+        window.setTimeout(() => { void sendTextRef.current(queued) }, 40)
       }
     }
   }

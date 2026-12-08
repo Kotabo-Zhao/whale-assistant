@@ -70,10 +70,19 @@ internal object WhaleCustomToolEngine {
             if (a == 192 && b == 168) return true
             if (a == 100 && b in 64..127) return true
         }
-        // IPv6 private / link-local literals
+        // IPv6 private / link-local / IPv4-mapped literals
         val stripped = host.removePrefix("[").removeSuffix("]")
         if (stripped.contains(":")) {
-            if (stripped == "::1" || stripped.startsWith("fe80:") || stripped.startsWith("fc") || stripped.startsWith("fd") || stripped == "::") {
+            val mappedPrefix = "::ffff:"
+            if (stripped.startsWith(mappedPrefix)) {
+                val mapped = stripped.removePrefix(mappedPrefix)
+                if (isHostBlocked(mapped)) return true
+            }
+            val normalizedLoopback = stripped.split(":").all { it.isEmpty() || it == "0" || it == "0000" }
+            if (normalizedLoopback || stripped == "::1" || stripped == "0:0:0:0:0:0:0:1" ||
+                stripped.startsWith("fe8") || stripped.startsWith("fe9") || stripped.startsWith("fea") || stripped.startsWith("feb") ||
+                stripped.startsWith("fc") || stripped.startsWith("fd") || stripped == "::"
+            ) {
                 return true
             }
         }
@@ -405,14 +414,15 @@ internal object WhaleCustomToolEngine {
         val resolvedUrl = renderTemplate(urlTemplate, args, urlEncode = true)
         val uri = validateHttpsUrl(resolvedUrl)
 
-        // DNS-level SSRF check before opening socket
+        // DNS-level SSRF check before opening socket (fail-closed)
         val resolvedAddrs = runCatching { InetAddress.getAllByName(uri.host) }.getOrNull()
-        if (resolvedAddrs != null) {
-            for (addr in resolvedAddrs) {
-                val ip = addr.hostAddress.orEmpty()
-                if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress || isHostBlocked(ip)) {
-                    throw SecurityException("目标域名解析到受限内网地址，已拦截：$ip")
-                }
+        if (resolvedAddrs.isNullOrEmpty()) {
+            throw SecurityException("目标域名 DNS 解析失败，已拒绝访问：${uri.host}")
+        }
+        for (addr in resolvedAddrs) {
+            val ip = addr.hostAddress.orEmpty()
+            if (addr.isLoopbackAddress || addr.isSiteLocalAddress || addr.isLinkLocalAddress || addr.isAnyLocalAddress || isHostBlocked(ip)) {
+                throw SecurityException("目标域名解析到受限内网地址，已拦截：$ip")
             }
         }
 

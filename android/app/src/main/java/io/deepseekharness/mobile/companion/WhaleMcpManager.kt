@@ -25,12 +25,15 @@ internal object WhaleMcpManager {
     private const val KEY_SERVERS = "servers"
     private const val MAX_SERVERS = 16
     private const val MAX_DYNAMIC_TOOLS = 64
+    private const val MAX_RPC_BODY_BYTES = 2 * 1024 * 1024
     private val rpcId = AtomicInteger(1)
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
             .readTimeout(25, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
+            .followRedirects(false)
+            .followSslRedirects(false)
             .retryOnConnectionFailure(true)
             .build()
     }
@@ -57,20 +60,33 @@ internal object WhaleMcpManager {
     }
 
     /** 解析 JSON-RPC 2.0 响应体（兼容 application/json 与 text/event-stream SSE 帧）。 */
-    fun parseRpcBody(rawBody: String): JSONObject {
+    fun parseRpcBody(rawBody: String, expectedId: Int? = null): JSONObject {
         val trimmed = rawBody.trim()
         if (trimmed.startsWith("{")) return JSONObject(trimmed)
-        var lastJson: JSONObject? = null
-        for (line in trimmed.lines()) {
-            val clean = line.trim()
-            if (clean.startsWith("data:")) {
-                val payload = clean.removePrefix("data:").trim()
-                if (payload.startsWith("{")) {
-                    runCatching { JSONObject(payload) }.getOrNull()?.let { lastJson = it }
-                }
+        val candidates = ArrayList<JSONObject>()
+        val eventData = StringBuilder()
+        fun flushEvent() {
+            val payload = eventData.toString().trim()
+            eventData.setLength(0)
+            if (payload.startsWith("{")) {
+                runCatching { JSONObject(payload) }.getOrNull()?.let { candidates.add(it) }
             }
         }
-        return lastJson ?: throw IllegalStateException("MCP 返回了无法解析的响应：${trimmed.take(200)}")
+        for (line in trimmed.lines()) {
+            val clean = line.trimEnd('\r')
+            if (clean.isBlank()) {
+                flushEvent()
+            } else if (clean.startsWith("data:")) {
+                if (eventData.isNotEmpty()) eventData.append('\n')
+                eventData.append(clean.removePrefix("data:").trimStart())
+            }
+        }
+        flushEvent()
+        if (expectedId != null) {
+            candidates.lastOrNull { it.has("id") && it.optInt("id", Int.MIN_VALUE) == expectedId }?.let { return it }
+        }
+        candidates.lastOrNull { it.has("result") || it.has("error") }?.let { return it }
+        return candidates.lastOrNull() ?: throw IllegalStateException("MCP 返回了无法解析的响应：${trimmed.take(200)}")
     }
 
     private fun loadServers(context: Context): JSONArray {
@@ -96,13 +112,14 @@ internal object WhaleMcpManager {
             .put("jsonrpc", "2.0")
             .put("method", method)
             .put("params", params)
-        if (!isNotification) body.put("id", rpcId.getAndIncrement())
+        val reqId = if (!isNotification) rpcId.getAndIncrement() else null
+        if (reqId != null) body.put("id", reqId)
 
         val reqBuilder = Request.Builder()
             .url(url)
             .post(body.toString().toRequestBody("application/json; charset=utf-8".toMediaType()))
             .header("Accept", "application/json, text/event-stream")
-            .header("MCP-Protocol-Version", "2026-07-28")
+            .header("MCP-Protocol-Version", "2024-11-05")
             .header("User-Agent", "WhaleAssistant/0.5 (Android Native MCP OkHttp Client)")
         if (authHeader.isNotBlank()) reqBuilder.header("Authorization", authHeader)
         if (!sessionId.isNullOrBlank()) reqBuilder.header("Mcp-Session-Id", sessionId)
@@ -110,12 +127,29 @@ internal object WhaleMcpManager {
         httpClient.newCall(reqBuilder.build()).execute().use { resp ->
             val code = resp.code
             val newSession = resp.header("Mcp-Session-Id")?.takeIf(String::isNotBlank) ?: sessionId
-            val text = resp.body?.string().orEmpty()
+            val text = resp.body?.let { rb ->
+                val raw = rb.byteStream().use { input ->
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(8192)
+                    var total = 0
+                    while (true) {
+                        val n = input.read(buf)
+                        if (n < 0) break
+                        total += n
+                        if (total > MAX_RPC_BODY_BYTES) {
+                            throw IllegalStateException("MCP 响应体超过上限（2MB）")
+                        }
+                        out.write(buf, 0, n)
+                    }
+                    out.toByteArray()
+                }
+                String(raw, Charsets.UTF_8)
+            }.orEmpty()
             if (isNotification) return RpcResponse(JSONObject(), newSession)
             if (code !in 200..299) {
                 throw IllegalStateException("MCP HTTP $code：${text.take(240)}")
             }
-            val parsed = parseRpcBody(text)
+            val parsed = parseRpcBody(text, expectedId = reqId)
             parsed.optJSONObject("error")?.let { err ->
                 throw IllegalStateException("MCP 错误 ${err.optInt("code")}: ${err.optString("message")}")
             }

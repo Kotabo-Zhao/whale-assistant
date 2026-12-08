@@ -87,9 +87,12 @@ internal object WhaleNativeWorkerPool {
         }
     }
 
-    // 3 常规后台槽 + 1 人类交互专属抢占槽 = 4 线程
+    // 3 常规后台槽 + 1 人类交互专属抢占槽 = 4 线程；排队等待走独立调度器，不占用执行线程池
     private val executor = Executors.newFixedThreadPool(4) { runnable ->
         Thread(runnable, "whale-native-worker").apply { isDaemon = true }
+    }
+    private val queueScheduler = Executors.newSingleThreadScheduledExecutor { runnable ->
+        Thread(runnable, "whale-native-worker-queue").apply { isDaemon = true }
     }
     private val entries = ConcurrentHashMap<String, WorkerEntry>()
     internal val slots = WhaleSuperagentCore.WorkerSlots(
@@ -104,60 +107,96 @@ internal object WhaleNativeWorkerPool {
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
+        entries[id]?.let { existing ->
+            if (existing.state == "queued") {
+                existing.state = "cancelled"
+                existing.future?.cancel(true)
+                slots.free(id)
+            }
+        }
         val entry = WorkerEntry(id = id, title = title.take(120), state = "queued", currentStep = "排队等待槽位", updatedAtMs = now)
         entries[id] = entry
+
+        fun startExecution() {
+            entry.future = executor.submit {
+                if (entry.state == "cancelled") {
+                    slots.free(id)
+                    return@submit
+                }
+                entry.state = "running"
+                entry.currentStep = "准备执行"
+                entry.updatedAtMs = System.currentTimeMillis()
+                try {
+                    val result = block()
+                    if (entry.state == "running") {
+                        entry.state = "completed"
+                        entry.reportState = "ready"
+                        entry.currentStep = "已完成"
+                        entry.summary = result.take(24_000)
+                    }
+                } catch (error: Throwable) {
+                    if (entry.state != "cancelled") {
+                        entry.state = "failed"
+                        entry.reportState = "failed"
+                        entry.currentStep = "执行失败"
+                        entry.summary = (error.message ?: error.javaClass.simpleName).take(2000)
+                    }
+                } finally {
+                    slots.free(id)
+                    entry.control = null
+                    val doneAt = System.currentTimeMillis()
+                    entry.finishedAtMs = doneAt
+                    entry.updatedAtMs = doneAt
+                }
+            }
+        }
+
         val reserved = runCatching {
             slots.reserve(id, by = priorityBy)
             true
         }.getOrDefault(false)
-        entry.future = executor.submit {
-            if (!reserved) {
-                // 等待常规槽位释放（人类追问不受阻塞）
-                while (entry.state == "queued") {
-                    if (runCatching { slots.reserve(id, by = priorityBy); true }.getOrDefault(false)) break
-                    try {
-                        Thread.sleep(600L)
-                    } catch (_: InterruptedException) {
-                        entry.state = "cancelled"
-                        return@submit
-                    }
-                }
+        if (reserved) {
+            startExecution()
+        } else {
+            // 不占用 4 线程执行池，由单线程调度器定时重试抢槽，确保人类 +1 抢占槽永不被排队任务饿死
+            fun scheduleRetry() {
+                entry.future = queueScheduler.schedule(
+                    {
+                        if (entry.state != "queued") return@schedule
+                        val acquired = runCatching {
+                            slots.reserve(id, by = priorityBy)
+                            true
+                        }.getOrDefault(false)
+                        if (acquired) {
+                            startExecution()
+                        } else if (entry.state == "queued") {
+                            scheduleRetry()
+                        }
+                    },
+                    600L,
+                    java.util.concurrent.TimeUnit.MILLISECONDS,
+                )
             }
-            if (entry.state == "cancelled") {
-                slots.free(id)
-                return@submit
-            }
-            entry.state = "running"
-            entry.currentStep = "准备执行"
-            entry.updatedAtMs = System.currentTimeMillis()
-            try {
-                val result = block()
-                if (entry.state == "running") {
-                    entry.state = "completed"
-                    entry.reportState = "ready"
-                    entry.currentStep = "已完成"
-                    entry.summary = result.take(24_000)
-                }
-            } catch (error: Throwable) {
-                if (entry.state != "cancelled") {
-                    entry.state = "failed"
-                    entry.reportState = "failed"
-                    entry.currentStep = "执行失败"
-                    entry.summary = (error.message ?: error.javaClass.simpleName).take(2000)
-                }
-            } finally {
-                slots.free(id)
-                entry.control = null
-                val doneAt = System.currentTimeMillis()
-                entry.finishedAtMs = doneAt
-                entry.updatedAtMs = doneAt
-            }
+            scheduleRetry()
         }
         return id
     }
 
     fun attachControl(id: String, control: WhaleNativeAgentEngine.RunControl?) {
-        entries[id]?.control = control
+        val entry = entries[id] ?: return
+        entry.control = control
+        if (control != null) {
+            val pending = synchronized(entry.deliveredInputs) {
+                entry.deliveredInputs.filter { it.first !in entry.readInputIds }.map { it.second }
+            }
+            pending.forEach { msg -> control.steer(msg) }
+        }
+    }
+
+    /** 检查目标 Worker 当前是否仍处于可接收实时插话的运行状态。 */
+    fun isLiveRunning(id: String): Boolean {
+        val entry = entries[id] ?: return false
+        return entry.state == "running"
     }
 
     /** 追问透传（Pass-through）：直接将用户追加指令送达目标 Worker，绕过主对话重读上下文。 */

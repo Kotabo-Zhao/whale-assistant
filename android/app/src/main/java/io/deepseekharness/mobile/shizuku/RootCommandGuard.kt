@@ -54,7 +54,7 @@ object RootCommandGuard {
             ),
         ),
         Rule("关闭 SELinux 强制模式", Regex("""\bsetenforce\s+(0|permissive)\b""")),
-        Rule("写 SELinux 开关文件", Regex(""">\s*[^|;&]*/sys/fs/selinux/enforce""")),
+        Rule("写 SELinux 开关文件", Regex("""(>|of\s*=|tee\s+)[^|;&]*/sys/fs/selinux/enforce""")),
         Rule("用内核参数关 SELinux", Regex("""\b(androidboot\.)?selinux\s*=\s*permissive\b""")),
     )
 
@@ -120,8 +120,12 @@ object RootCommandGuard {
                 else -> out.append(char)
             }
         }
-        return out.toString().replace(WHITESPACE, " ").lowercase(Locale.ROOT)
+        return out.toString()
+            .replace(WHITESPACE, " ")
+            .replace(SLASHES, "/")
+            .lowercase(Locale.ROOT)
     }
 
     private val WHITESPACE = Regex("""\s+""")
+    private val SLASHES = Regex("""/{2,}""")
 }

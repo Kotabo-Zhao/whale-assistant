@@ -198,60 +198,86 @@ internal object WhaleSuperagentCore {
             val dueMs: Long,
         )
 
-        private val dbHelper = object : SQLiteOpenHelper(context.applicationContext, "whale_effects_v1.db", null, 1) {
-            override fun onCreate(db: SQLiteDatabase) {
-                db.execSQL(
-                    """
-                    CREATE TABLE IF NOT EXISTS whale_effect (
-                        kind TEXT NOT NULL,
-                        key TEXT NOT NULL,
-                        value TEXT NOT NULL,
-                        seq INTEGER NOT NULL,
-                        generation INTEGER NOT NULL DEFAULT 1,
-                        attempts INTEGER NOT NULL DEFAULT 0,
-                        error TEXT NOT NULL DEFAULT '',
-                        due_ms INTEGER NOT NULL,
-                        since_ms INTEGER NOT NULL,
-                        PRIMARY KEY (kind, key)
-                    )
-                    """.trimIndent(),
-                )
-                db.execSQL("CREATE INDEX IF NOT EXISTS idx_whale_effect_kind_due ON whale_effect(kind, due_ms, seq)")
-            }
+        companion object {
+            private val dbLock = Any()
+            private val helperCache = java.util.WeakHashMap<Context, SQLiteOpenHelper>()
 
-            override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
-        }
+            private fun helperFor(context: Context): SQLiteOpenHelper = synchronized(dbLock) {
+                val app = context.applicationContext ?: context
+                helperCache.getOrPut(app) {
+                    object : SQLiteOpenHelper(app, "whale_effects_v1.db", null, 1) {
+                        override fun onConfigure(db: SQLiteDatabase) {
+                            super.onConfigure(db)
+                            runCatching { db.enableWriteAheadLogging() }
+                        }
 
-        @Synchronized
-        fun enqueue(kind: String, key: String, payload: JSONObject, nowMs: Long = System.currentTimeMillis()) {
-            val db = dbHelper.writableDatabase
-            db.beginTransaction()
-            try {
-                val curSeq = db.rawQuery("SELECT IFNULL(MAX(seq), 0) FROM whale_effect", null).use { c ->
-                    if (c.moveToFirst()) c.getLong(0) else 0L
+                        override fun onCreate(db: SQLiteDatabase) {
+                            db.execSQL(
+                                """
+                                CREATE TABLE IF NOT EXISTS whale_effect (
+                                    kind TEXT NOT NULL,
+                                    key TEXT NOT NULL,
+                                    value TEXT NOT NULL,
+                                    seq INTEGER NOT NULL,
+                                    generation INTEGER NOT NULL DEFAULT 1,
+                                    attempts INTEGER NOT NULL DEFAULT 0,
+                                    error TEXT NOT NULL DEFAULT '',
+                                    due_ms INTEGER NOT NULL,
+                                    since_ms INTEGER NOT NULL,
+                                    PRIMARY KEY (kind, key)
+                                )
+                                """.trimIndent(),
+                            )
+                            db.execSQL("CREATE INDEX IF NOT EXISTS idx_whale_effect_kind_due ON whale_effect(kind, due_ms, seq)")
+                        }
+
+                        override fun onUpgrade(db: SQLiteDatabase, oldVersion: Int, newVersion: Int) = Unit
+                    }
                 }
-                val nextSeq = curSeq + 1L
-                db.execSQL(
-                    """
-                    INSERT INTO whale_effect (kind, key, value, seq, generation, attempts, error, due_ms, since_ms)
-                    VALUES (?, ?, ?, ?, 1, 0, '', ?, ?)
-                    ON CONFLICT(kind, key) DO UPDATE SET
-                        value = excluded.value,
-                        generation = generation + 1,
-                        attempts = 0,
-                        error = '',
-                        due_ms = excluded.due_ms
-                    """.trimIndent(),
-                    arrayOf(kind, key, payload.toString(), nextSeq, nowMs, nowMs),
-                )
-                db.setTransactionSuccessful()
-            } finally {
-                db.endTransaction()
             }
         }
 
-        @Synchronized
-        fun listDue(kind: String, nowMs: Long = System.currentTimeMillis(), limit: Int = 8): List<EffectRow> {
+        private val dbHelper: SQLiteOpenHelper = helperFor(context)
+
+        fun enqueue(kind: String, key: String, payload: JSONObject, nowMs: Long = System.currentTimeMillis()) {
+            synchronized(dbLock) {
+                val db = dbHelper.writableDatabase
+                db.beginTransaction()
+                try {
+                    val existingGen = db.rawQuery(
+                        "SELECT generation FROM whale_effect WHERE kind = ? AND key = ?",
+                        arrayOf(kind, key),
+                    ).use { c -> if (c.moveToFirst()) c.getInt(0) else null }
+                    if (existingGen != null) {
+                        val cv = ContentValues().apply {
+                            put("value", payload.toString())
+                            put("generation", existingGen + 1)
+                            put("attempts", 0)
+                            put("error", "")
+                            put("due_ms", nowMs)
+                        }
+                        db.update("whale_effect", cv, "kind = ? AND key = ?", arrayOf(kind, key))
+                    } else {
+                        val curSeq = db.rawQuery("SELECT IFNULL(MAX(seq), 0) FROM whale_effect", null).use { c ->
+                            if (c.moveToFirst()) c.getLong(0) else 0L
+                        }
+                        val nextSeq = curSeq + 1L
+                        db.execSQL(
+                            """
+                            INSERT INTO whale_effect (kind, key, value, seq, generation, attempts, error, due_ms, since_ms)
+                            VALUES (?, ?, ?, ?, 1, 0, '', ?, ?)
+                            """.trimIndent(),
+                            arrayOf(kind, key, payload.toString(), nextSeq, nowMs, nowMs),
+                        )
+                    }
+                    db.setTransactionSuccessful()
+                } finally {
+                    db.endTransaction()
+                }
+            }
+        }
+
+        fun listDue(kind: String, nowMs: Long = System.currentTimeMillis(), limit: Int = 8): List<EffectRow> = synchronized(dbLock) {
             val db = dbHelper.readableDatabase
             val out = ArrayList<EffectRow>()
             db.rawQuery(
@@ -272,47 +298,48 @@ internal object WhaleSuperagentCore {
                     )
                 }
             }
-            return out
+            out
         }
 
-        @Synchronized
-        fun complete(row: EffectRow): Boolean {
+        fun complete(row: EffectRow): Boolean = synchronized(dbLock) {
             val db = dbHelper.writableDatabase
             val deleted = db.delete(
                 "whale_effect",
                 "kind = ? AND key = ? AND seq = ? AND generation = ?",
                 arrayOf(row.kind, row.key, row.seq.toString(), row.generation.toString()),
             )
-            return deleted > 0
+            deleted > 0
         }
 
-        @Synchronized
         fun deferLater(row: EffectRow, delayMs: Long = 2000L, nowMs: Long = System.currentTimeMillis()) {
-            val db = dbHelper.writableDatabase
-            val cv = ContentValues().apply { put("due_ms", nowMs + delayMs) }
-            db.update(
-                "whale_effect",
-                cv,
-                "kind = ? AND key = ? AND seq = ? AND generation = ?",
-                arrayOf(row.kind, row.key, row.seq.toString(), row.generation.toString()),
-            )
+            synchronized(dbLock) {
+                val db = dbHelper.writableDatabase
+                val cv = ContentValues().apply { put("due_ms", nowMs + delayMs) }
+                db.update(
+                    "whale_effect",
+                    cv,
+                    "kind = ? AND key = ? AND seq = ? AND generation = ?",
+                    arrayOf(row.kind, row.key, row.seq.toString(), row.generation.toString()),
+                )
+            }
         }
 
-        @Synchronized
         fun recordFailure(row: EffectRow, error: String, nowMs: Long = System.currentTimeMillis()) {
-            val db = dbHelper.writableDatabase
-            val delay = backoffMs(row.attempts, baseMs = 2000L, maxMs = 60_000L)
-            val cv = ContentValues().apply {
-                put("attempts", row.attempts + 1)
-                put("error", error.take(600))
-                put("due_ms", nowMs + delay)
+            synchronized(dbLock) {
+                val db = dbHelper.writableDatabase
+                val delay = backoffMs(row.attempts, baseMs = 2000L, maxMs = 60_000L)
+                val cv = ContentValues().apply {
+                    put("attempts", row.attempts + 1)
+                    put("error", error.take(600))
+                    put("due_ms", nowMs + delay)
+                }
+                db.update(
+                    "whale_effect",
+                    cv,
+                    "kind = ? AND key = ? AND seq = ? AND generation = ?",
+                    arrayOf(row.kind, row.key, row.seq.toString(), row.generation.toString()),
+                )
             }
-            db.update(
-                "whale_effect",
-                cv,
-                "kind = ? AND key = ? AND seq = ? AND generation = ?",
-                arrayOf(row.kind, row.key, row.seq.toString(), row.generation.toString()),
-            )
         }
     }
 

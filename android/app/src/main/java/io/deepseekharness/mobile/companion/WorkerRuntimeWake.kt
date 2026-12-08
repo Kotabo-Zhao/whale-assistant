@@ -178,7 +178,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             if (delivered) {
                 WhaleLongTaskStore.appendDeliveredInput(app, id, detail, cleanMsg)
             }
-            if (existingState == "running") {
+            if (existingState == "running" && WhaleNativeWorkerPool.isLiveRunning(id)) {
                 return JSONObject()
                     .put("id", id)
                     .put("delivered", true)

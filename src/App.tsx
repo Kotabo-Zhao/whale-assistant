@@ -432,6 +432,7 @@ function matchesSettingsHomeQuery(entry: SettingsHomeEntry, query: string): bool
 
 /** 外壳视图的全部取值：历史状态与地址片段只接受这里的值，其余一律回落到主视图。 */
 const APP_VIEWS: AppView[] = [
+  'whale-chat',
   'conversation',
   'harness',
   'assistant-memory',
@@ -442,9 +443,17 @@ const APP_VIEWS: AppView[] = [
   'settings-models',
   'settings-runtime',
   'settings-terminal',
+  'settings-terminal-typography',
+  'settings-terminal-background',
   'settings-device-shell',
   'settings-diagnostics',
+  'settings-diagnostics-log',
+  'settings-diagnostics-capability',
+  'settings-diagnostics-feedback',
   'settings-automation',
+  'settings-automation-accessibility',
+  'settings-automation-subscreen',
+  'settings-automation-params',
   'environment',
   'plugins',
   'tools',
@@ -755,6 +764,8 @@ const EMPTY_ACCESSIBILITY: AccessibilityAutomationState = {
  */
 function retainAccessibilitySnapshot(previous: AccessibilityAutomationState, next: AccessibilityAutomationState): AccessibilityAutomationState {
   return previous.enabled === next.enabled &&
+    previous.serviceStatus === next.serviceStatus &&
+    previous.automationRuntime === next.automationRuntime &&
     previous.whitelistEnabled === next.whitelistEnabled &&
     previous.passwordConfigured === next.passwordConfigured &&
     previous.allowedPackages.length === next.allowedPackages.length &&

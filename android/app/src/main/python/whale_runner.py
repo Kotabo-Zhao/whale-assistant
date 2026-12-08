@@ -219,28 +219,36 @@ class _WhaleToolsProxy:
     """Programmatic Tool Calling (PTC) bridge from embedded Python to Kotlin WhaleNativeToolRegistry."""
 
     def __init__(self, bridge):
-        self._bridge = bridge
-        self.calls = []
+        self.__bridge = bridge
+        self.__calls = []
+
+    @property
+    def calls(self):
+        return list(self.__calls)
 
     def call(self, tool_name: str, args=None):
-        if self._bridge is None:
+        if self.__bridge is None:
             raise RuntimeError("当前 Python 运行模式未挂载工具桥接")
         clean_name = str(tool_name or "").strip()
         if not clean_name:
             raise ValueError("tool_name 不能为空")
         if clean_name == "whale_code_run":
             raise RuntimeError("禁止在 Python PTC 中递归调用 whale_code_run")
-        if len(self.calls) >= MAX_PTC_SUB_CALLS:
-            raise RuntimeError(f"单次 Python PTC 最多允许调用 {MAX_PTC_SUB_CALLS} 次子工具，请汇总已有结果")
         payload_args = args if isinstance(args, dict) else {}
+        if clean_name == "whale_call":
+            target = str(payload_args.get("tool") or "").strip()
+            if target in ("whale_code_run", "whale_call"):
+                raise RuntimeError(f"禁止通过 whale_call 递归调用 {target}")
+        if len(self.__calls) >= MAX_PTC_SUB_CALLS:
+            raise RuntimeError(f"单次 Python PTC 最多允许调用 {MAX_PTC_SUB_CALLS} 次子工具，请汇总已有结果")
         args_json = json.dumps(payload_args, ensure_ascii=False)
-        raw_res = str(self._bridge.call(clean_name, args_json))
+        raw_res = str(self.__bridge.call(clean_name, args_json))
         try:
             parsed = json.loads(raw_res)
         except Exception:
             parsed = {"ok": True, "payload": raw_res}
         ok = bool(parsed.get("ok", True)) if isinstance(parsed, dict) else True
-        self.calls.append({"tool": clean_name, "ok": ok})
+        self.__calls.append({"tool": clean_name, "ok": ok})
         return parsed
 
     def __getattr__(self, tool_name: str):
@@ -335,8 +343,9 @@ def run_code(
     if not site_dir_resolved:
         site_dir_resolved = os.path.join(resolved_dir, ".site-packages")
     os.makedirs(site_dir_resolved, exist_ok=True)
-    if site_dir_resolved not in sys.path:
-        sys.path.insert(0, site_dir_resolved)
+    with _HOOK_LOCK:
+        if site_dir_resolved not in sys.path:
+            sys.path.insert(0, site_dir_resolved)
 
     _install_virtual_pip_module(site_dir_resolved)
     _ensure_auto_install_hook(site_dir_resolved)
@@ -376,8 +385,9 @@ def run_code(
     _TL.stderr = stderr_buf
     _TL.work_dir = resolved_dir
     try:
-        if resolved_dir not in sys.path:
-            sys.path.insert(0, resolved_dir)
+        with _HOOK_LOCK:
+            if resolved_dir not in sys.path:
+                sys.path.insert(0, resolved_dir)
         namespace = _acquire_namespace(session_id, reset_session)
         namespace.update(
             {

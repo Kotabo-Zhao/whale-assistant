@@ -272,6 +272,7 @@ internal class CompanionDashboard(private val context: Context) {
                 }
                 JSONObject().put("ok", true).put("scanned", all.length()).put("removed", removed)
             }
+            "usageSummary" -> WhaleTokenMeter.breakdownJson(context).put("ok", true)
             "usageAndRouterGet" -> {
                 val (fast, deep) = WhaleModelRouter.readSceneOverrides(context)
                 JSONObject()

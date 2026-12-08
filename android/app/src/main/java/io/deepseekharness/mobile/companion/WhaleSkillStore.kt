@@ -123,8 +123,19 @@ internal object WhaleSkillStore {
                 try {
                     val code = conn.responseCode
                     if (code in 200..299) {
-                        val bytes = conn.inputStream.use { it.readBytes() }
-                        require(bytes.size <= MAX_SKILL_BYTES) { "Skill 文件过大（上限 128KB）" }
+                        val bytes = conn.inputStream.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(8192)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n < 0) break
+                                total += n
+                                require(total <= MAX_SKILL_BYTES) { "Skill 文件过大（上限 128KB）" }
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
                         val body = String(bytes, Charsets.UTF_8).trim()
                         if (body.isNotEmpty() && !body.startsWith("<!DOCTYPE html", ignoreCase = true)) {
                             downloaded = body
@@ -203,8 +214,24 @@ internal object WhaleSkillStore {
                 runCatching {
                     try {
                         if (fileConn.responseCode in 200..299) {
-                            val bytes = fileConn.inputStream.use { it.readBytes() }
-                            if (bytes.size <= MAX_SKILL_BYTES) {
+                            val bytes = fileConn.inputStream.use { input ->
+                                val out = java.io.ByteArrayOutputStream()
+                                val buf = ByteArray(8192)
+                                var total = 0
+                                var overflow = false
+                                while (true) {
+                                    val n = input.read(buf)
+                                    if (n < 0) break
+                                    total += n
+                                    if (total > MAX_SKILL_BYTES) {
+                                        overflow = true
+                                        break
+                                    }
+                                    out.write(buf, 0, n)
+                                }
+                                if (overflow) null else out.toByteArray()
+                            }
+                            if (bytes != null) {
                                 File(localSub, fileName).writeBytes(bytes)
                                 downloaded.add("$subDir/$fileName")
                             }

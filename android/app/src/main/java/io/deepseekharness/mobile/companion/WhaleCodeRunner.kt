@@ -59,6 +59,25 @@ internal object WhaleCodeRunner {
             put(sitePackagesDir(app).absolutePath)
             WhaleSkillStore.skillScriptDirs(app).forEach { put(it) }
         }.toString()
+        val guardedBridge = toolBridge?.let { inner ->
+            val callCount = java.util.concurrent.atomic.AtomicInteger(0)
+            ToolBridge { toolName, argsJson ->
+                val cleanTool = toolName.trim()
+                if (cleanTool == "whale_code_run") {
+                    throw SecurityException("禁止在 Python PTC 中递归调用 whale_code_run")
+                }
+                if (cleanTool == "whale_call") {
+                    val target = runCatching { JSONObject(argsJson).optString("tool", "").trim() }.getOrDefault("")
+                    if (target == "whale_code_run" || target == "whale_call") {
+                        throw SecurityException("禁止通过 whale_call 递归调用 $target")
+                    }
+                }
+                if (callCount.incrementAndGet() > 48) {
+                    throw IllegalStateException("单次 Python PTC 最多允许调用 48 次子工具")
+                }
+                inner.call(cleanTool, argsJson)
+            }
+        }
         val future = runnerPool.submit<JSONObject> {
             runCatching {
                 val py = ensurePython(app)
@@ -67,7 +86,7 @@ internal object WhaleCodeRunner {
                     "run_code",
                     code,
                     projectDir.absolutePath,
-                    toolBridge,
+                    guardedBridge,
                     sessionId,
                     resetSession,
                     extraPaths,
@@ -218,13 +237,33 @@ internal object WhaleCodeRunner {
                 .directory(projectDir)
                 .redirectErrorStream(false)
                 .start()
+            fun drainBounded(stream: java.io.InputStream, maxChars: Int): java.util.concurrent.Future<String> =
+                runnerPool.submit(java.util.concurrent.Callable {
+                    val sb = StringBuilder(maxChars.coerceAtMost(4096))
+                    stream.bufferedReader(Charsets.UTF_8).use { reader ->
+                        val buf = CharArray(4096)
+                        while (true) {
+                            val n = reader.read(buf)
+                            if (n < 0) break
+                            val remaining = maxChars - sb.length
+                            if (remaining > 0) {
+                                sb.append(buf, 0, n.coerceAtMost(remaining))
+                            }
+                        }
+                    }
+                    sb.toString()
+                })
+            val stdoutFuture = drainBounded(proc.inputStream, 12_000)
+            val stderrFuture = drainBounded(proc.errorStream, 4_000)
             val finished = proc.waitFor(timeoutSec.coerceIn(3L, 120L), TimeUnit.SECONDS)
             if (!finished) {
                 proc.destroyForcibly()
+                stdoutFuture.cancel(true)
+                stderrFuture.cancel(true)
                 return JSONObject().put("ok", false).put("error", "Shell 命令超时（>${timeoutSec}s）已中止。")
             }
-            val stdout = proc.inputStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.take(12_000)
-            val stderr = proc.errorStream.bufferedReader(Charsets.UTF_8).use { it.readText() }.take(4_000)
+            val stdout = runCatching { stdoutFuture.get(2L, TimeUnit.SECONDS) }.getOrDefault("")
+            val stderr = runCatching { stderrFuture.get(2L, TimeUnit.SECONDS) }.getOrDefault("")
             val exitCode = proc.exitValue()
             JSONObject()
                 .put("ok", exitCode == 0)
@@ -326,7 +365,16 @@ internal object WhaleCodeRunner {
         val collected = ArrayList<Triple<Long, String, JSONObject>>()
         var totalBytes = 0L
 
-        val dirs = if (filter.isNotEmpty()) listOf(File(root, filter)).filter { it.isDirectory } else root.listFiles()?.filter { it.isDirectory }.orEmpty()
+        val dirs = if (filter.isNotEmpty()) {
+            val candidate = File(root, filter).canonicalFile
+            if (candidate.isDirectory && candidate.path.startsWith(root.path + File.separator)) {
+                listOf(candidate)
+            } else {
+                emptyList()
+            }
+        } else {
+            root.listFiles()?.filter { it.isDirectory }.orEmpty()
+        }
         for (projDir in dirs) {
             val projName = projDir.name
             val projCanon = projDir.canonicalFile

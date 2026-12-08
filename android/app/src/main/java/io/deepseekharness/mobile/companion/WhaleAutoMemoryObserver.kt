@@ -108,7 +108,7 @@ internal object WhaleAutoMemoryObserver {
         val fragments = ArrayList<String>(40)
         var hasSensitiveField = false
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || depth > 14 || fragments.size >= 48 || hasSensitiveField) return
+            if (node == null || depth > 14 || hasSensitiveField) return
             val vid = node.viewIdResourceName?.lowercase().orEmpty()
             val variation = node.inputType and android.text.InputType.TYPE_MASK_VARIATION
             val isPwdInput = variation == android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD ||
@@ -119,10 +119,13 @@ internal object WhaleAutoMemoryObserver {
                 hasSensitiveField = true
                 return
             }
-            node.text?.toString()?.takeIf { it.isNotBlank() }?.let { fragments.add(it) }
-            node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { fragments.add(it) }
+            if (fragments.size < 48) {
+                node.text?.toString()?.takeIf { it.isNotBlank() }?.let { fragments.add(it) }
+                node.contentDescription?.toString()?.takeIf { it.isNotBlank() }?.let { fragments.add(it) }
+            }
             for (i in 0 until node.childCount) {
                 walk(runCatching { node.getChild(i) }.getOrNull(), depth + 1)
+                if (hasSensitiveField) return
             }
         }
         runCatching { walk(root, 0) }

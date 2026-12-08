@@ -58,19 +58,19 @@ internal object WhaleApprovalGate {
         return id
     }
 
-    fun take(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): Pending? {
+    private val stateLock = Any()
+
+    fun take(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): Pending? = synchronized(stateLock) {
         load(context)
         val key = id.trim()
-        val row = pending[key] ?: return null
+        val row = pending.remove(key) ?: return@synchronized null
         if (ApprovalLifecycle.pendingState(row.createdAtMs, nowMs) == "expired") {
-            pending.remove(key)
             rememberClosed(key, "expired")
             save(context)
-            return null
+            return@synchronized null
         }
-        pending.remove(key)
         save(context)
-        return row
+        row
     }
 
     /** pending / accepted / declined / cancelled / expired / completed / stale。过期的待确认会当场改记为 expired。 */
@@ -142,45 +142,49 @@ internal object WhaleApprovalGate {
     }
 
     private fun load(context: Context) {
-        if (!loaded.compareAndSet(false, true)) return
-        val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
-        val raw = prefs.getString(KEY_PENDING, "[]") ?: "[]"
-        val arr = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
-        for (i in 0 until arr.length()) {
-            val o = arr.optJSONObject(i) ?: continue
-            val id = o.optString("id").trim()
-            if (id.isEmpty()) continue
-            pending[id] = Pending(
-                id = id,
-                sessionId = o.optString("sessionId"),
-                tool = o.optString("tool"),
-                argsJson = o.optString("argsJson"),
-                summary = o.optString("summary"),
-                createdAtMs = o.optLong("createdAtMs"),
-            )
-        }
-        val closedRaw = prefs.getString(KEY_CLOSED, "[]") ?: "[]"
-        val closedArr = runCatching { JSONArray(closedRaw) }.getOrElse { JSONArray() }
-        for (i in 0 until closedArr.length()) {
-            val o = closedArr.optJSONObject(i) ?: continue
-            val id = o.optString("id").trim()
-            val state = o.optString("state").trim()
-            if (id.isNotEmpty() && state.isNotEmpty()) closed[id] = state
-        }
-        val timed = prefs.getString(KEY_APPROVED_TIMED, null)
-        if (timed != null) {
-            val stored = runCatching { JSONArray(timed) }.getOrElse { JSONArray() }
-            for (i in 0 until stored.length()) {
-                val o = stored.optJSONObject(i) ?: continue
-                val fp = o.optString("fp").trim()
-                if (fp.isNotEmpty()) approvedUntil[fp] = o.optLong("expiresAtMs", 0L)
+        if (loaded.get()) return
+        synchronized(stateLock) {
+            if (loaded.get()) return
+            val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            val raw = prefs.getString(KEY_PENDING, "[]") ?: "[]"
+            val arr = runCatching { JSONArray(raw) }.getOrElse { JSONArray() }
+            for (i in 0 until arr.length()) {
+                val o = arr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                if (id.isEmpty()) continue
+                pending[id] = Pending(
+                    id = id,
+                    sessionId = o.optString("sessionId"),
+                    tool = o.optString("tool"),
+                    argsJson = o.optString("argsJson"),
+                    summary = o.optString("summary"),
+                    createdAtMs = o.optLong("createdAtMs"),
+                )
             }
-        } else if (!prefs.getBoolean(KEY_MIGRATED, false)) {
-            val legacy = prefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty()
-            ApprovalCache.migrateLegacy(legacy, System.currentTimeMillis()).forEach { entry ->
-                approvedUntil[entry.fingerprint] = entry.expiresAtMs
+            val closedRaw = prefs.getString(KEY_CLOSED, "[]") ?: "[]"
+            val closedArr = runCatching { JSONArray(closedRaw) }.getOrElse { JSONArray() }
+            for (i in 0 until closedArr.length()) {
+                val o = closedArr.optJSONObject(i) ?: continue
+                val id = o.optString("id").trim()
+                val state = o.optString("state").trim()
+                if (id.isNotEmpty() && state.isNotEmpty()) closed[id] = state
             }
-            save(context)
+            val timed = prefs.getString(KEY_APPROVED_TIMED, null)
+            if (timed != null) {
+                val stored = runCatching { JSONArray(timed) }.getOrElse { JSONArray() }
+                for (i in 0 until stored.length()) {
+                    val o = stored.optJSONObject(i) ?: continue
+                    val fp = o.optString("fp").trim()
+                    if (fp.isNotEmpty()) approvedUntil[fp] = o.optLong("expiresAtMs", 0L)
+                }
+            } else if (!prefs.getBoolean(KEY_MIGRATED, false)) {
+                val legacy = prefs.getStringSet(KEY_APPROVED, emptySet()).orEmpty()
+                ApprovalCache.migrateLegacy(legacy, System.currentTimeMillis()).forEach { entry ->
+                    approvedUntil[entry.fingerprint] = entry.expiresAtMs
+                }
+                save(context)
+            }
+            loaded.set(true)
         }
     }
 
@@ -193,7 +197,7 @@ internal object WhaleApprovalGate {
         }
     }
 
-    private fun save(context: Context) {
+    private fun save(context: Context) = synchronized(stateLock) {
         val arr = JSONArray()
         pending.values.forEach { row ->
             arr.put(

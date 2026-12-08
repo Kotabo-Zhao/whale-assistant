@@ -771,9 +771,10 @@ internal class WhaleNativeAgentEngine(
                 finalReply = turn.content.trim().ifBlank { partialStream.trim() }
                 break
             }
-            if (control?.steerInterrupt?.getAndSet(false) == true || control?.hasPendingSteer() == true) {
+            val hasToolCalls = turn.toolCalls != null && turn.toolCalls.length() > 0
+            if (!hasToolCalls && (control?.steerInterrupt?.getAndSet(false) == true || control?.hasPendingSteer() == true)) {
                 val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(sessionId.removePrefix("whale-worker-")) }
-                if (notes.isNotEmpty() && (turn.toolCalls == null || turn.toolCalls.length() == 0)) {
+                if (notes.isNotEmpty()) {
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
                     listener?.onPhase("restarting")
                     continue
@@ -869,7 +870,7 @@ internal class WhaleNativeAgentEngine(
                     sessionId.startsWith("whale-worker-"),
                 )
                 val outcome = if (isForegroundSlowTool) {
-                    val future = parallelToolPool.submit(Callable { tools.execute(p.fnName, p.fnArgs, sessionId) })
+                    val future = slowToolExecPool.submit(Callable { tools.execute(p.fnName, p.fnArgs, sessionId) })
                     control?.trackTool(future)
                     try {
                         future.get(WhaleConversationExperience.SLOW_TOOL_HANDOFF_MS, java.util.concurrent.TimeUnit.MILLISECONDS).also {
@@ -1718,7 +1719,12 @@ internal class WhaleNativeAgentEngine(
         }
         private const val MAX_TOOL_ROUNDS = 64
         private const val MAX_WORKER_TOOL_ROUNDS = 96
-        private val parallelToolPool = Executors.newFixedThreadPool(4)
+        private val parallelToolPool = Executors.newFixedThreadPool(4) { runnable ->
+            Thread(runnable, "whale-parallel-tool").apply { isDaemon = true }
+        }
+        private val slowToolExecPool = Executors.newCachedThreadPool { runnable ->
+            Thread(runnable, "whale-slow-tool").apply { isDaemon = true }
+        }
     }
 
     /** 只读旁路快答通道：前台正在执行长任务时，并行用极速模型秒回无关小问题，完全不打断主任务。 */
