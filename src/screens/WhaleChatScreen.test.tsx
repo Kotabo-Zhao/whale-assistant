@@ -279,4 +279,91 @@ describe('WhaleChatScreen', () => {
       window.cancelAnimationFrame = originalCancel
     }
   })
+
+  it('does not keep an approval card actionable after the task already finished', async () => {
+    const session = {
+      id: 's-approval',
+      title: '确认',
+      updatedAt: Date.now(),
+      modelTurn: 2,
+      messages: [
+        {
+          id: 'a-1',
+          role: 'assistant',
+          text: '需要确认',
+          parts: [{
+            kind: 'card',
+            card: {
+              type: 'approval',
+              approvalId: 'ap-1',
+              tool: 'whale_share_text',
+              summary: '发给小王',
+              state: 'pending',
+            },
+          }],
+        },
+      ],
+    }
+    window.localStorage.setItem('whale.nativeChatSessions.v2', JSON.stringify([session]))
+    window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-approval')
+    const dashboard = vi.fn((req: { operation?: string }) => {
+      if (req.operation === 'resolveToolApproval') {
+        return { ok: false, status: 'completed', executed: false }
+      }
+      return {}
+    })
+    render(
+      <WhaleChatScreen
+        bridge={{ ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge}
+        onNavigate={vi.fn()}
+      />,
+    )
+    expect(await screen.findByRole('button', { name: '批准' })).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '批准' }))
+    expect(await screen.findByText('任务已经结束，这次点击没有再执行。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
+    expect(screen.queryByText('已批准，正在执行。')).toBeNull()
+    expect(dashboard).toHaveBeenCalledWith(expect.objectContaining({
+      operation: 'resolveToolApproval',
+      id: 'ap-1',
+      accept: true,
+    }))
+  })
+
+  it('closes a live approval card when the turn is cancelled', async () => {
+    let requestId = ''
+    let emit: ((event: { requestId: string; sessionId: string; type: string; approvalId?: string; tool?: string; summary?: string; state?: string }) => void) | null = null
+    const bridge = {
+      ...mockBridge,
+      whaleNativeChat: (req: Parameters<RuntimeBridge['whaleNativeChat']>[0]) => {
+        requestId = req.requestId || ''
+        emit?.({
+          requestId,
+          sessionId: 's',
+          type: 'approval',
+          approvalId: 'ap-9',
+          tool: 'whale_share_text',
+          summary: '发出去',
+        })
+        return Promise.resolve({
+          reply: '已停止生成。',
+          steps: [],
+          model: 'deepseek-chat',
+          elapsedMs: 20,
+          mode: 'native_direct_sse',
+          cancelled: true,
+          approvals: [{ id: 'ap-9', state: 'cancelled' }],
+        })
+      },
+      addWhaleChatListener: (listener: NonNullable<typeof emit>) => {
+        emit = listener
+        return Promise.resolve({ remove: () => { emit = null; return Promise.resolve() } })
+      },
+    } as unknown as RuntimeBridge
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '发给小王' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(await screen.findByText('任务已停止，这次确认不再执行。')).toBeTruthy()
+    expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
+  })
 })

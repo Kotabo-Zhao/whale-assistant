@@ -2440,4 +2440,5 @@ export interface WhaleNativeChatResult {
   cacheHitRatio?: number
   /** 这一轮相对上一轮不是纯追加。 */
   prefixFresh?: boolean
+  approvals?: Array<{ id: string; state: string }>
 }

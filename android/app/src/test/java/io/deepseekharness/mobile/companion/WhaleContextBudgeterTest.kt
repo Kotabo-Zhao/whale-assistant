@@ -171,6 +171,37 @@ class WhaleContextBudgeterTest {
     }
 
     @Test
+    fun emptyClientHistoryDoesNotZeroReportedCompression() {
+        val stats = WhaleContextBudgeter.TurnCompressionStats(
+            rawSchemaChars = 12_500,
+            compactSchemaChars = 6_000,
+            rawDynamicCtxChars = 800,
+            compactDynamicCtxChars = 500,
+            rawHistoryChars = 0,
+            compactHistoryChars = 40_000,
+            toolPayloadRawChars = 9_000,
+            toolPayloadCompactChars = 3_000,
+        )
+        val (raw, compact) = stats.reportedRawAndCompact()
+        assertTrue(compact <= raw)
+        assertTrue(raw - compact >= (12_500 - 6_000) + (800 - 500) + (9_000 - 3_000))
+        assertTrue((raw - compact).toFloat() / raw > 0.05f)
+    }
+
+    @Test
+    fun foldSavingsIncreaseReportedCompression() {
+        val stats = WhaleContextBudgeter.TurnCompressionStats(
+            rawSchemaChars = 1_000,
+            compactSchemaChars = 1_000,
+            rawHistoryChars = 40_000,
+            compactHistoryChars = 10_000,
+        )
+        val (raw, compact) = stats.reportedRawAndCompact()
+        assertEquals(41_000, raw)
+        assertEquals(11_000, compact)
+    }
+
+    @Test
     fun normalizeHistoryImmutablePreservesByteIdenticalPrefixAcrossTurns() {
         val turn1 = listOf(
             "user" to "帮我写一个快速排序",

@@ -14,6 +14,8 @@ internal object WhaleApprovalGate {
     private const val KEY_APPROVED = "approved"
     private const val KEY_APPROVED_TIMED = "approved_timed"
     private const val KEY_MIGRATED = "approved_migrated_v2"
+    private const val KEY_CLOSED = "closed"
+    private const val CLOSED_LIMIT = 80
 
     data class Pending(
         val id: String,
@@ -26,6 +28,7 @@ internal object WhaleApprovalGate {
 
     private val pending = ConcurrentHashMap<String, Pending>()
     private val approvedUntil = ConcurrentHashMap<String, Long>()
+    private val closed = ConcurrentHashMap<String, String>()
     private val loaded = AtomicBoolean(false)
 
     fun fingerprint(sessionId: String, tool: String, argsJson: String): String =
@@ -55,11 +58,49 @@ internal object WhaleApprovalGate {
         return id
     }
 
-    fun take(context: Context, id: String): Pending? {
+    fun take(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): Pending? {
         load(context)
-        val row = pending.remove(id.trim()) ?: return null
+        val key = id.trim()
+        val row = pending[key] ?: return null
+        if (ApprovalLifecycle.pendingState(row.createdAtMs, nowMs) == "expired") {
+            pending.remove(key)
+            rememberClosed(key, "expired")
+            save(context)
+            return null
+        }
+        pending.remove(key)
         save(context)
         return row
+    }
+
+    /** pending / accepted / declined / cancelled / expired / completed / stale。过期的待确认会当场改记为 expired。 */
+    fun stateOf(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): String {
+        load(context)
+        val key = id.trim()
+        val row = pending[key]
+        if (row != null) {
+            if (ApprovalLifecycle.pendingState(row.createdAtMs, nowMs) == "expired") {
+                pending.remove(key)
+                rememberClosed(key, "expired")
+                save(context)
+                return "expired"
+            }
+            return "pending"
+        }
+        return closed[key] ?: "stale"
+    }
+
+    /** 任务取消或已经结束时关掉待确认。已经记下的终态不再被覆盖。 */
+    fun close(context: Context, id: String, state: String): String {
+        load(context)
+        val key = id.trim()
+        if (key.isEmpty()) return "stale"
+        val existing = closed[key]
+        if (existing != null) return existing
+        pending.remove(key)
+        rememberClosed(key, state)
+        save(context)
+        return closed[key] ?: state
     }
 
     fun markApproved(context: Context, row: Pending, nowMs: Long = System.currentTimeMillis()) {
@@ -71,18 +112,31 @@ internal object WhaleApprovalGate {
         save(context)
     }
 
-    fun list(context: Context, sessionId: String): JSONArray {
+    fun list(context: Context, sessionId: String, nowMs: Long = System.currentTimeMillis()): JSONArray {
         load(context)
         val arr = JSONArray()
+        val expired = ArrayList<String>()
         pending.values.filter { it.sessionId == sessionId }.sortedBy { it.createdAtMs }.forEach { row ->
+            if (ApprovalLifecycle.pendingState(row.createdAtMs, nowMs) == "expired") {
+                expired.add(row.id)
+                return@forEach
+            }
             arr.put(
                 JSONObject()
                     .put("id", row.id)
                     .put("tool", row.tool)
                     .put("summary", row.summary)
                     .put("argsJson", row.argsJson)
-                    .put("createdAtMs", row.createdAtMs),
+                    .put("createdAtMs", row.createdAtMs)
+                    .put("state", "pending"),
             )
+        }
+        if (expired.isNotEmpty()) {
+            expired.forEach { id ->
+                pending.remove(id)
+                rememberClosed(id, "expired")
+            }
+            save(context)
         }
         return arr
     }
@@ -105,6 +159,14 @@ internal object WhaleApprovalGate {
                 createdAtMs = o.optLong("createdAtMs"),
             )
         }
+        val closedRaw = prefs.getString(KEY_CLOSED, "[]") ?: "[]"
+        val closedArr = runCatching { JSONArray(closedRaw) }.getOrElse { JSONArray() }
+        for (i in 0 until closedArr.length()) {
+            val o = closedArr.optJSONObject(i) ?: continue
+            val id = o.optString("id").trim()
+            val state = o.optString("state").trim()
+            if (id.isNotEmpty() && state.isNotEmpty()) closed[id] = state
+        }
         val timed = prefs.getString(KEY_APPROVED_TIMED, null)
         if (timed != null) {
             val stored = runCatching { JSONArray(timed) }.getOrElse { JSONArray() }
@@ -118,8 +180,16 @@ internal object WhaleApprovalGate {
             ApprovalCache.migrateLegacy(legacy, System.currentTimeMillis()).forEach { entry ->
                 approvedUntil[entry.fingerprint] = entry.expiresAtMs
             }
-            prefs.edit().putBoolean(KEY_MIGRATED, true).apply()
             save(context)
+        }
+    }
+
+    private fun rememberClosed(id: String, state: String) {
+        if (id.isEmpty() || state.isEmpty()) return
+        closed[id] = state
+        while (closed.size > CLOSED_LIMIT) {
+            val drop = closed.keys.firstOrNull() ?: break
+            closed.remove(drop)
         }
     }
 
@@ -140,10 +210,15 @@ internal object WhaleApprovalGate {
         approvedUntil.forEach { (fp, expires) ->
             timed.put(JSONObject().put("fp", fp).put("expiresAtMs", expires))
         }
+        val closedArr = JSONArray()
+        closed.forEach { (id, state) ->
+            closedArr.put(JSONObject().put("id", id).put("state", state))
+        }
         context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
             .edit()
             .putString(KEY_PENDING, arr.toString())
             .putString(KEY_APPROVED_TIMED, timed.toString())
+            .putString(KEY_CLOSED, closedArr.toString())
             .putBoolean(KEY_MIGRATED, true)
             .apply()
     }

@@ -68,6 +68,53 @@ class PrefixStabilityTest {
     }
 
     @Test
+    fun stalledVisibleWindowDoesNotReplaceTheTranscript() {
+        val sim = sim()
+        repeat(8) { n -> sim.turn("第${n + 1}轮", "答${n + 1}", clientTurnIndex = n + 1) }
+        val before = sim.lastRequest
+        sim.turn(
+            user = "窗口滑走之后",
+            assistant = "仍接在转录后面",
+            historyWindow = listOf("user" to "界面旧句", "assistant" to "界面旧答"),
+            clientTurnIndex = 4,
+        )
+        assertEquals(-1, sim.breaks.last())
+        assertTrue(WhalePromptLayout.isJsonArrayBytePrefix(before, sim.lastRequest))
+        assertFalse(sim.lastRequest.contains("界面旧句"))
+        assertFalse(WhalePromptLayout.shouldRebuild(true, 8, "a-8", 9, "push-id", 0))
+        assertFalse(WhalePromptLayout.shouldRebuild(true, 8, "a-8", 4, "a-8", 20))
+        assertTrue(WhalePromptLayout.shouldRebuild(true, 8, "a-8", 4, "other", 20))
+        assertFalse(WhalePromptLayout.shouldRebuild(true, 8, "a-8", 4, "other", 0))
+    }
+
+    @Test
+    fun divergentAssistantAndStalledIndexRebuildsFromTheWindow() {
+        val sim = sim()
+        repeat(8) { n -> sim.turn("第${n + 1}轮", "答${n + 1}", clientTurnIndex = n + 1) }
+        sim.turn(
+            user = "窗口滑走之后",
+            assistant = "按界面重写",
+            historyWindow = listOf("user" to "界面旧句", "assistant" to "界面旧答"),
+            clientTurnIndex = 4,
+            clientAssistantTurnId = "other",
+        )
+        assertTrue(sim.breaks.last() >= 0)
+        assertTrue(sim.lastRequest.contains("界面旧句"))
+    }
+
+    @Test
+    fun compactionCanStartOnTheFirstRoundOnceTheTranscriptIsLong() {
+        assertTrue(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 0, -1))
+        assertFalse(WhalePromptLayout.shouldCompact(10_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 0, -1))
+        assertFalse(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 1, 0))
+        assertTrue(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 4, 0))
+        assertFalse(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 0, -1, userTurn = 11, lastCompactedUserTurn = 10))
+        assertTrue(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 0, -1, userTurn = 14, lastCompactedUserTurn = 10))
+        assertFalse(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 0, -1, userTurn = 10, lastCompactedUserTurn = 10))
+        assertTrue(WhalePromptLayout.shouldCompact(50_000, WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD, 4, 0, userTurn = 10, lastCompactedUserTurn = 10))
+    }
+
+    @Test
     fun restartKeepsFrozenPrefixAndAppends() {
         val dir = folder.newFolder("restart")
         val first = sim(dir)
@@ -341,6 +388,7 @@ class PrefixStabilityTest {
             historyWindow: List<Pair<String, String>>? = null,
             clientTurnIndex: Int? = null,
             replacePrior: JSONArray? = null,
+            clientAssistantTurnId: String? = null,
         ) {
             val state = store.load(sessionId)
             if (replacePrior != null && state != null) {
@@ -365,7 +413,7 @@ class PrefixStabilityTest {
                 transcriptUserTurns = state?.clientTurnIndex ?: 0,
                 transcriptAssistantId = state?.lastAssistantTurnId.orEmpty(),
                 clientTurnIndex = clientTurnIndex,
-                lastAssistantTurnId = state?.lastAssistantTurnId,
+                lastAssistantTurnId = clientAssistantTurnId ?: state?.lastAssistantTurnId,
                 historyCount = historyWindow?.size ?: 0,
             )
             val prior = if (replacePrior != null) replacePrior else WhalePromptLayout.adoptPrior(rebuild, historyWindow.orEmpty(), state?.messages)

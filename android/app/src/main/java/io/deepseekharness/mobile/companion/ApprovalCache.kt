@@ -33,3 +33,28 @@ internal object ApprovalCache {
 
     fun isLive(expiresAtMs: Long, nowMs: Long): Boolean = expiresAtMs > nowMs
 }
+
+/**
+ * 批准卡和引擎状态的对应关系。
+ * 待确认只在一段时间内有效；点一张已经结束、过期、取消或执行过的卡不会再跑一遍工具。
+ */
+internal object ApprovalLifecycle {
+    const val PENDING_TTL_MS = 30L * 60L * 1000L
+
+    data class Tap(val execute: Boolean, val next: String, val already: Boolean)
+
+    fun pendingState(createdAtMs: Long, nowMs: Long, ttlMs: Long = PENDING_TTL_MS): String {
+        if (createdAtMs <= 0L) return "pending"
+        return if (nowMs - createdAtMs >= ttlMs) "expired" else "pending"
+    }
+
+    fun resolveTap(current: String, accept: Boolean): Tap = when (current) {
+        "pending" -> if (accept) {
+            Tap(execute = true, next = "accepted", already = false)
+        } else {
+            Tap(execute = false, next = "declined", already = false)
+        }
+        "accepted" -> Tap(execute = false, next = "accepted", already = true)
+        else -> Tap(execute = false, next = current, already = false)
+    }
+}

@@ -26,6 +26,11 @@ internal object WhalePromptLayout {
         return "whale-overlay-$slug"
     }
 
+    /**
+     * 只有「轮次对不上」并且「最后一条模型回复也不是转录里的那条」时才允许用界面历史重写转录。
+     * 界面只留最近 40 条时，按可见消息重数会卡住；中继插进来的本地回复也会让助手 id 对不上。
+     * 这两种情况都不是另一支对话，重写会把已经发出去的前缀换成界面文字。
+     */
     fun shouldRebuild(
         hasTranscript: Boolean,
         transcriptUserTurns: Int,
@@ -36,14 +41,32 @@ internal object WhalePromptLayout {
     ): Boolean {
         if (!hasTranscript) return historyCount > 0
         if (clientTurnIndex == null) return false
-        if (clientTurnIndex != transcriptUserTurns + 1) return true
-        if (!lastAssistantTurnId.isNullOrEmpty() &&
+        if (clientTurnIndex == transcriptUserTurns + 1) return false
+        val assistantMatches = !lastAssistantTurnId.isNullOrEmpty() &&
             transcriptAssistantId.isNotEmpty() &&
-            lastAssistantTurnId != transcriptAssistantId
-        ) {
-            return true
-        }
-        return false
+            lastAssistantTurnId == transcriptAssistantId
+        if (assistantMatches) return false
+        return historyCount > 0
+    }
+
+    /**
+     * 超长上下文在本轮第一次请求前就折叠，不必再等同一轮里凑满 3 次工具调用。
+     * 折过一次之后至少隔 4 轮再折，避免连续击穿前缀。
+     */
+    fun shouldCompact(
+        messageChars: Int,
+        threshold: Int,
+        round: Int,
+        lastCompactedRound: Int,
+        userTurn: Int = 0,
+        lastCompactedUserTurn: Int = -1,
+    ): Boolean {
+        if (messageChars <= threshold) return false
+        if (lastCompactedRound >= 0 && round < lastCompactedRound + 4) return false
+        if (lastCompactedUserTurn < 0) return true
+        // 同一轮里折过之后，至少再过 4 次工具调用才允许再折。下一轮用户消息则要隔开，避免每次开口都击穿前缀。
+        if (userTurn <= lastCompactedUserTurn) return lastCompactedRound >= 0 && round >= lastCompactedRound + 4
+        return userTurn >= lastCompactedUserTurn + 4
     }
 
     fun workerSystemPrompt(): String = """

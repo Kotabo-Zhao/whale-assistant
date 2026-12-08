@@ -24,6 +24,7 @@ internal class WhaleSessionTranscript(private val root: File) {
         var lastRequestHashes: JSONArray = JSONArray(),
         var frozenDirty: Boolean = false,
         var hardErrorStreak: Int = 0,
+        var lastCompactedTurn: Int = -1,
     )
 
     fun load(sessionId: String): State? {
@@ -44,6 +45,7 @@ internal class WhaleSessionTranscript(private val root: File) {
             lastRequestHashes = obj.optJSONArray("lastRequestHashes") ?: JSONArray(),
             frozenDirty = obj.optBoolean("frozenDirty"),
             hardErrorStreak = obj.optInt("hardErrorStreak"),
+            lastCompactedTurn = obj.optInt("lastCompactedTurn", -1),
         )
     }
 
@@ -64,6 +66,7 @@ internal class WhaleSessionTranscript(private val root: File) {
             .put("lastRequestHashes", state.lastRequestHashes)
             .put("frozenDirty", state.frozenDirty)
             .put("hardErrorStreak", state.hardErrorStreak)
+            .put("lastCompactedTurn", state.lastCompactedTurn)
         val dest = fileFor(sessionId)
         val tmp = File(root, dest.name + ".tmp")
         tmp.writeText(obj.toString(), Charsets.UTF_8)
