@@ -366,4 +366,12 @@ describe('WhaleChatScreen', () => {
     expect(await screen.findByText('任务已停止，这次确认不再执行。')).toBeTruthy()
     expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
   })
+
+  it('keeps the composer in a dock so the scroll control can sit above the input', () => {
+    const { container } = render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const dock = container.querySelector('.whale-composer-dock')
+    expect(dock).toBeTruthy()
+    expect(dock?.querySelector('.whale-chat-composer')).toBeTruthy()
+    expect(dock?.contains(screen.getByRole('textbox'))).toBe(true)
+  })
 })

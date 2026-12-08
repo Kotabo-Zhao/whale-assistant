@@ -2077,8 +2077,8 @@
 }
 .whale-scroll-bottom-btn {
   position: absolute;
-  right: 12px;
-  bottom: 72px;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(100% + 10px);
   z-index: 15;
   display: inline-flex;
   align-items: center;
@@ -3349,4 +3349,153 @@
 .whale-page-modal-card pre {
   white-space: pre-wrap;
   font: inherit;
+}
+
+/* ============================================================================
+ * Transcript stays inside the phone. The message list used overflow-y:auto,
+ * which also turns overflow-x into auto, so a wide child (code, table, math,
+ * or a 100% bubble whose min-content exceeded the row) made the transcript
+ * wider than the screen and let it pan sideways. Panning is what sliced the
+ * leading characters off left-aligned assistant bubbles. Clip horizontal
+ * overflow on the chat page, and cap every row/bubble at the stream's
+ * content box so text is laid out inside the screen instead of painted past
+ * it and then hidden.
+ * "回到底部" is anchored to the composer dock (above the input, including
+ * the floating-nav / safe-area padding) rather than a fixed 72px offset
+ * that landed on top of the field.
+ * ============================================================================ */
+.app-main.is-chat-main,
+.whale-chat-screen {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  overflow-x: clip;
+}
+
+.whale-chat-screen > .whale-chat-header.is-minimal {
+  left: auto !important;
+  right: auto !important;
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin-left: 0 !important;
+  margin-right: 0 !important;
+  box-sizing: border-box !important;
+}
+
+.whale-chat-screen > .whale-chat-header.is-minimal .whale-chat-brand {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.whale-chat-screen > .whale-chat-header.is-minimal .whale-chat-brand-name {
+  flex-shrink: 0 !important;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.whale-chat-screen > .whale-chat-header.is-minimal .whale-chat-mood-pill {
+  flex-shrink: 1 !important;
+  min-width: 0;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.whale-chat-screen .whale-chat-stream {
+  box-sizing: border-box !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow-x: hidden !important;
+  overflow-y: auto !important;
+  overscroll-behavior-x: none;
+  padding-top: 6px !important;
+  padding-bottom: 10px !important;
+  padding-left: max(12px, env(safe-area-inset-left, 0px)) !important;
+  padding-right: max(12px, env(safe-area-inset-right, 0px)) !important;
+}
+
+.whale-chat-screen .whale-msg,
+.whale-chat-screen .whale-msg-row,
+.whale-chat-screen .whale-msg-col,
+.whale-chat-screen .whale-msg-bubble-stack,
+.whale-chat-screen .whale-msg-bubble,
+.whale-chat-screen .whale-markdown {
+  box-sizing: border-box;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.whale-chat-screen .whale-msg-assistant {
+  align-self: stretch !important;
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+}
+
+.whale-chat-screen .whale-msg-user {
+  align-self: flex-end !important;
+  width: auto !important;
+  max-width: min(90%, 100%) !important;
+  min-width: 0 !important;
+}
+
+.whale-chat-screen .whale-msg-assistant .whale-msg-bubble,
+.whale-chat-screen .whale-msg-user .whale-msg-bubble {
+  width: auto !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  box-sizing: border-box !important;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.whale-chat-screen .whale-msg-assistant .whale-msg-bubble {
+  /* Fill the row, but never the screen: stretch is capped by max-width. */
+  align-self: stretch;
+  width: 100% !important;
+}
+
+.whale-chat-screen .whale-msg-bubble img,
+.whale-chat-screen .whale-markdown img {
+  max-width: 100%;
+  height: auto;
+}
+
+.whale-chat-screen .whale-code-block,
+.whale-chat-screen .whale-table-wrap,
+.whale-chat-screen .whale-msg-bubble pre,
+.whale-chat-screen .katex-display {
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.whale-chat-screen .whale-table-wrap,
+.whale-chat-screen .whale-msg-bubble pre,
+.whale-chat-screen .katex-display {
+  overflow-x: auto;
+}
+
+.whale-composer-dock {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.whale-composer-dock .whale-scroll-bottom-btn {
+  position: absolute;
+  left: auto;
+  top: auto;
+  right: max(12px, env(safe-area-inset-right, 0px));
+  bottom: calc(100% + 10px);
+  max-width: calc(100% - 24px);
+  z-index: 20;
 }

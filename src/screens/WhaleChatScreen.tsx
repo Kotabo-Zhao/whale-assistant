@@ -1918,6 +1918,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         )}
       </div>
 
+      <div className="whale-composer-dock">
       {(showArchiveHint || slashOpen) && (
         <div className="whale-composer-assist" aria-label={t('快捷指令与归档建议')}>
           {showArchiveHint && (
@@ -2108,6 +2109,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           </button>
         )}
       </form></div>
+      </div>
       {openPage && (
         <div className="whale-page-modal" role="dialog" aria-label={openPage.title}>
           <div className="whale-page-modal-card">
