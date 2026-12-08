@@ -14,7 +14,7 @@ import { saveLanguage, t, useLanguage } from './i18n'
 import { formatByteCount as formatBytes, formatDuration, useDownloadTelemetry } from './downloadTelemetry'
 import { CompanionSettingsButton } from './components/CompanionSettingsButton'
 import { AutomationQuickHealCard } from './components/AutomationQuickHealCard'
-import type { AutomationRuleDefaults } from './components/AutomationRuleForm'
+import { AutomationRuleForm, type AutomationRuleDefaults } from './components/AutomationRuleForm'
 import { AutomationDisclaimer } from './components/AutomationDisclaimer'
 import { AutomationTaskCard } from './components/AutomationTaskCard'
 import { AppBackground } from './components/AppBackground'
@@ -164,8 +164,28 @@ import {
 
 const ApplicationPicker = lazy(() => import('./components/ApplicationPicker').then(module => ({ default: module.ApplicationPicker })))
 const VirtualScreenSettings = lazy(() => import('./components/VirtualScreenSettings').then(module => ({ default: module.VirtualScreenSettings })))
-const AutomationRuleForm = lazy(() => import('./components/AutomationRuleForm').then(module => ({ default: module.AutomationRuleForm })))
-const AutomationAppConfigForm = lazy(() => import('./components/AutomationAppConfigForm').then(module => ({ default: module.AutomationAppConfigForm })))
+/**
+ * 每应用参数表单仍按页拆包，但加载中的 Promise 只有一份，并且挂起被自己的边界接住。
+ *
+ * 规则编辑器不能再懒加载：它原先挂在页面级 `<Suspense>` 里。第一次点「编辑」会把整页设置
+ * 换成「正在加载页面…」，选择器要等模块下来才出现。慢机器上这段空白能超过一秒，
+ * 读回已经成功，表单却像没打开。编辑器改为随设置页一起加载，读回成功的同一轮渲染就预填选择器。
+ */
+function importAutomationAppConfigForm() {
+  return import('./components/AutomationAppConfigForm').then(module => ({
+    default: module.AutomationAppConfigForm,
+  }))
+}
+let automationAppConfigFormModule: ReturnType<typeof importAutomationAppConfigForm> | undefined
+function loadAutomationAppConfigForm() {
+  automationAppConfigFormModule ??= importAutomationAppConfigForm()
+  return automationAppConfigFormModule
+}
+const AutomationAppConfigForm = lazy(loadAutomationAppConfigForm)
+
+function AutomationEditorFallback() {
+  return <p className="settings-note" role="status">{t("正在加载页面…")}</p>
+}
 const AppearanceSettings = lazy(() => import('./components/AppearanceSettings').then(module => ({ default: module.AppearanceSettings })))
 const RuntimeSelfCheckPanel = lazy(() => import('./screens/RuntimeSelfCheckPanel').then(module => ({ default: module.RuntimeSelfCheckPanel })))
 const CustomProviders = lazy(() => import('./components/CustomProviders').then(module => ({ default: module.CustomProviders })))
@@ -1924,8 +1944,11 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
     loadAutomationAppConfig(packageName, generation)
   }, [loadAutomationAppConfig, loadAutomationRules])
   useEffect(() => {
+    if (page !== 'automation-params') return
+    // 参数表单在选中应用后才会挂上，先把模块拉起来，避免第一次渲染挂起整页。
+    void loadAutomationAppConfigForm()
     // 刚进「自动参数」且白名单里已有目标应用时，先把第一个包的两份读数读出来，省掉一次点击。
-    if (page !== 'automation-params' || rulesPackage !== '' || automationReadPackage.current !== '') return
+    if (rulesPackage !== '' || automationReadPackage.current !== '') return
     const first = accessibility.allowedPackages.find(name => !accessibility.alwaysAllowedPackages.includes(name))
     if (first !== undefined) selectRulesPackage(first)
   }, [accessibility.alwaysAllowedPackages, accessibility.allowedPackages, page, rulesPackage, selectRulesPackage])
@@ -3257,6 +3280,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
             )}
             {automationRuleDraft !== null && (
               // key 带上方式与标识：换一条规则编辑时表单重建，草稿不会带着上一条的内容。
+              // 编辑器随设置页一起加载，读回成功的这一轮就能预填选择器，不会再被懒加载挂起整页。
               <AutomationRuleForm
                 key={`automation-rule-${automationRuleDraft.mode}-${automationRuleDraft.rule?.id ?? 'new'}`}
                 packageName={rulesPackage}
@@ -3289,17 +3313,20 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
               </p>
             ) : (
               // key 带上包名：换应用即重建表单，草稿不会带着上一个应用的数字。
-              <AutomationAppConfigForm
-                key={`automation-app-config-${rulesPackage}`}
-                packageName={rulesPackage}
-                detail={automationAppConfig}
-                status={automationAppConfigStatus}
-                busy={automationAppConfigWriting}
-                locked={automationRuleLocked}
-                error={automationAppConfigError}
-                onSave={saveAutomationAppConfig}
-                onReload={() => selectRulesPackage(rulesPackage)}
-              />
+              // 参数表单自己接住首次加载：不能让它挂起页面级 Suspense，把整页设置换成空白。
+              <Suspense fallback={<AutomationEditorFallback />}>
+                <AutomationAppConfigForm
+                  key={`automation-app-config-${rulesPackage}`}
+                  packageName={rulesPackage}
+                  detail={automationAppConfig}
+                  status={automationAppConfigStatus}
+                  busy={automationAppConfigWriting}
+                  locked={automationRuleLocked}
+                  error={automationAppConfigError}
+                  onSave={saveAutomationAppConfig}
+                  onReload={() => selectRulesPackage(rulesPackage)}
+                />
+              </Suspense>
             )}
           </div>
         </>
