@@ -243,7 +243,18 @@ internal class CompanionDashboard(private val context: Context) {
             )
             "sharedChatRead" -> {
                 val sinceMs = request.optLong("sinceMs", 0L)
-                JSONObject().put("messages", WhaleSharedChatStore.list(context, sinceMs))
+                val sinceSeq = if (request.has("sinceSeq")) request.optLong("sinceSeq", -1L) else -1L
+                val sessionId = request.optString("sessionId", "").trim().takeIf { it.isNotEmpty() }
+                val live = WhaleSharedChatStore.readLive(context)
+                JSONObject()
+                    .put("messages", WhaleSharedChatStore.list(context, sinceMs, sinceSeq, sessionId))
+                    .put("boundSession", WhaleSharedChatStore.boundSession(context) ?: "")
+                    .put("live", if (live == null) JSONObject.NULL else JSONObject()
+                        .put("sessionId", live.sessionId)
+                        .put("source", live.source)
+                        .put("text", live.text)
+                        .put("phase", live.phase)
+                        .put("atMs", live.atMs))
             }
             "sharedChatAppend" -> {
                 WhaleSharedChatStore.appendTurn(
@@ -251,7 +262,25 @@ internal class CompanionDashboard(private val context: Context) {
                     request.optString("userText", ""),
                     request.optString("assistantText", ""),
                     request.optString("source", "app"),
+                    request.optString("sessionId", "").takeIf { it.isNotBlank() },
                 )
+                JSONObject().put("ok", true)
+            }
+            "sharedChatBind" -> {
+                val sessionId = request.optString("sessionId", "").trim()
+                check(sessionId.isNotEmpty()) { "缺少会话" }
+                JSONObject().put("ok", true).put("sessionId", WhaleSharedChatStore.bindSession(context, sessionId))
+            }
+            "sharedChatLive" -> {
+                val sessionId = request.optString("sessionId", "").trim()
+                val source = request.optString("source", "app").ifBlank { "app" }
+                val liveText = request.optString("text", "")
+                val livePhase = request.optString("phase", "")
+                if (request.optBoolean("clear", false) || (liveText.isBlank() && livePhase.isBlank())) {
+                    WhaleSharedChatStore.clearLive(context, sessionId, source)
+                } else {
+                    WhaleSharedChatStore.publishLive(context, sessionId, source, liveText, livePhase)
+                }
                 JSONObject().put("ok", true)
             }
             "memoryCompact" -> {

@@ -53,7 +53,7 @@ internal class CompanionBubbleHistory(context: Context, private val writer: Task
             ContextFollowupEvents.chat(app, "pet")
             val lastA = snapshot.messages.lastOrNull()?.text.orEmpty()
             val lastU = snapshot.messages.dropLast(1).lastOrNull()?.text.orEmpty()
-            runCatching { WhaleSharedChatStore.appendTurn(app, lastU, lastA, "pet") }
+            runCatching { WhaleSharedChatStore.appendTurn(app, lastU, lastA, "pet", snapshot.sessionId) }
         }
     }
     fun exportArchive(): ByteArray? = synchronized(lock) {
