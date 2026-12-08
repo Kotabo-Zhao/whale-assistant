@@ -472,7 +472,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const awaitingAckAtRef = useRef(0)
   const pendingFollowUpRef = useRef<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
-  const inputRef = useRef<HTMLInputElement>(null)
+  const inputRef = useRef<HTMLTextAreaElement>(null)
   const fileInputRef = useRef<HTMLInputElement>(null)
   const md = useMemo(() => {
     const inst = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -538,15 +538,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }
 
   const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null)
+  const [undoneMemoryIds, setUndoneMemoryIds] = useState<Record<string, boolean>>({})
   const resolveApproval = async (messageId: string, approvalId: string, accept: boolean) => {
     if (!approvalId || resolvingApprovalId) return
     setResolvingApprovalId(approvalId)
     try {
-      const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept })
-      const nextState = approvalStateFromResult(accept, res as { ok?: boolean; status?: string; executed?: boolean; already?: boolean } | undefined)
+      const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept }) as { ok?: boolean; status?: string; executed?: boolean; already?: boolean; reply?: string } | undefined
+      const nextState = approvalStateFromResult(accept, res)
+      const resultNote = typeof res?.reply === 'string' && res.reply.trim() ? res.reply.trim() : ''
       const stamp = (part: WhaleMsgPart): WhaleMsgPart => {
         if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
-        return { ...part, card: { ...part.card, state: nextState } }
+        return { ...part, card: { ...part.card, state: nextState, ...(resultNote ? { resultNote } : {}) } }
       }
       setLiveParts(prev => {
         const next = prev.map(stamp)
@@ -565,12 +567,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }
 
   const undoMemory = async (id: string, kind: ActionReceipt['undoKind'] = 'delete') => {
+    if (undoneMemoryIds[id]) return
     try {
       if (kind === 'restore') {
         await bridge.companionDashboard?.({ operation: 'memoryForgetUndo', token: id })
       } else {
         await bridge.companionDashboard?.({ operation: 'memoryUndo', id })
       }
+      setUndoneMemoryIds(prev => ({ ...prev, [id]: true }))
     } catch { /* 撤销失败时回执仍留着，用户可以去记忆页处理 */ }
   }
 
@@ -608,7 +612,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               <button type="button" className="whale-receipt-btn" disabled={busy} onClick={() => { void resolveApproval(msg.id, approvalId, false) }}>先不做</button>
             </div>
           ) : (
-            <p className="whale-progress">{t(view.detail)}</p>
+            <p className="whale-progress">{typeof part.card.resultNote === 'string' && part.card.resultNote ? part.card.resultNote : t(view.detail)}</p>
           )}
         </div>
       )
@@ -696,28 +700,24 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const autoFollowRef = useRef(true)
   const programmaticUntilRef = useRef(0)
   const lastUserTouchRef = useRef(0)
+  const touchStartYRef = useRef<number | null>(null)
   useLayoutEffect(() => {
     const el = listRef.current
     if (!el || !autoFollowRef.current) return
     const pinBottom = () => {
       const node = listRef.current
       if (!node || !autoFollowRef.current) return
-      programmaticUntilRef.current = performance.now() + 240
+      programmaticUntilRef.current = performance.now() + 90
       node.scrollTop = node.scrollHeight
     }
     pinBottom()
-    let raf2 = 0
     const raf1 = window.requestAnimationFrame(() => {
       pinBottom()
-      raf2 = window.requestAnimationFrame(() => {
-        pinBottom()
-      })
     })
     return () => {
       window.cancelAnimationFrame(raf1)
-      if (raf2) window.cancelAnimationFrame(raf2)
     }
-  }, [messages, streamingText, streamingSteps, sending, isVisible])
+  }, [messages, liveParts, streamingText, streamingSteps, sending, isVisible])
 
   useEffect(() => {
     if (!bridge.addWhaleChatListener) return
@@ -1221,7 +1221,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
-      turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
+      if (!result.cancelled) {
+        turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
+      }
       const replyId = `a-${Date.now()}`
       const parts = applyApprovalStates(
         finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`),
@@ -1233,6 +1235,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           const stored = window.localStorage.getItem('whale.reportPages.v1')
           const pages = stored ? JSON.parse(stored) as Record<string, { title: string; body: string }> : {}
           pages[pagePart.pageId] = { title: pagePart.title, body: result.reply.trim() }
+          const keys = Object.keys(pages)
+          if (keys.length > 24) {
+            for (const staleKey of keys.slice(0, keys.length - 24)) delete pages[staleKey]
+          }
           window.localStorage.setItem('whale.reportPages.v1', JSON.stringify(pages))
         } catch { /* ignore quota */ }
       }
@@ -1243,6 +1249,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
           modelText: result.reply,
+          local: result.cancelled ? true : undefined,
           turnId: requestId,
           parts,
           steps: result.steps,
@@ -1254,7 +1261,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
-      ], undefined, nativeHistory.clientTurnIndex)
+      ], undefined, result.cancelled ? undefined : nativeHistory.clientTurnIndex)
       if (!result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
@@ -1611,8 +1618,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       <div
         className="whale-chat-stream"
         ref={listRef}
-        onTouchStart={() => { lastUserTouchRef.current = performance.now() }}
-        onWheel={() => { lastUserTouchRef.current = performance.now() }}
+        onTouchStart={event => {
+          lastUserTouchRef.current = performance.now()
+          touchStartYRef.current = event.touches[0]?.clientY ?? null
+        }}
+        onTouchMove={event => {
+          const startY = touchStartYRef.current
+          const curY = event.touches[0]?.clientY
+          if (startY !== null && curY !== undefined && curY - startY > 12) {
+            autoFollowRef.current = false
+            programmaticUntilRef.current = 0
+          }
+        }}
+        onWheel={event => {
+          lastUserTouchRef.current = performance.now()
+          if (event.deltaY < 0) {
+            autoFollowRef.current = false
+            programmaticUntilRef.current = 0
+          }
+        }}
         onPointerDown={() => { lastUserTouchRef.current = performance.now() }}
         onScroll={event => {
           const now = performance.now()
@@ -1815,9 +1839,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                             <button
                               type="button"
                               className="whale-receipt-btn"
+                              disabled={Boolean(undoneMemoryIds[receipt.undoId])}
                               onClick={() => { void undoMemory(receipt.undoId!, receipt.undoKind) }}
                             >
-                              {t('撤销')}
+                              {undoneMemoryIds[receipt.undoId] ? '已撤销' : t('撤销')}
                             </button>
                           )}
                           {receipt.followUpPrompt && receipt.followUpLabel && (
@@ -1867,13 +1892,28 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                     ))}
                   </div>
                 )}
+                {msg.role === 'assistant' && !msg.error && msg.steps && msg.steps.length > 0 && (
+                  <details className="whale-steps-details">
+                    <summary>
+                      {msg.steps.length} 步操作{typeof msg.elapsedMs === 'number' && msg.elapsedMs > 0 ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ''}
+                    </summary>
+                    <ul className="whale-steps-list">
+                      {msg.steps.map((st, sIdx) => (
+                        <li key={`${msg.id}-st-${sIdx}`} className={st.ok ? undefined : 'is-fail'}>
+                          <span>{visibleStepLabel(st.label || st.tool)}</span>
+                          <span>{st.ok ? `${(st.durationMs / 1000).toFixed(1)}s` : '失败'}</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </details>
+                )}
                 {msg.role === 'assistant' && !msg.error && (
                   <footer className="whale-msg-meta is-actions-only">
                     <button
                       type="button"
                       className="whale-copy-btn"
                       aria-label={t('复制回复')}
-                      onClick={() => copyReply(msg.id, msg.text)}
+                      onClick={() => copyReply(msg.id, msg.modelText || msg.text)}
                     >
                       {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                     </button>
@@ -2090,17 +2130,28 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         >
           {style !== 'simple' ? <CuteIcon name="appearance" size={20} /> : <ImagePlus size={16} />}
         </button>
-        <input
+        <textarea
           ref={inputRef}
-          type="text"
+          rows={1}
           value={input}
-          placeholder={isUsagi ? t('和乌萨奇聊聊…') : t('和鲸鱼娘聊聊…')}
+          placeholder={sending ? '补充或修正当前方向…' : (isUsagi ? t('和乌萨奇聊聊…') : t('和鲸鱼娘聊聊…'))}
           aria-label={t('输入消息')}
           onChange={event => {
             const val = event.target.value
             setInput(val)
+            const el = event.currentTarget
+            el.style.height = 'auto'
+            el.style.height = `${Math.min(el.scrollHeight, 120)}px`
             if (val === '/') setSlashOpen(true)
             else if (val === '') setSlashOpen(false)
+          }}
+          onKeyDown={event => {
+            if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+              event.preventDefault()
+              if (input.trim() !== '' || pendingImages.length > 0 || pendingFiles.length > 0) {
+                void sendText(input)
+              }
+            }
           }}
         />
         <button
@@ -2113,7 +2164,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         >
           {recording ? <Square size={14} /> : (style !== 'simple' ? <CuteIcon name="mic" size={21} /> : <Mic size={16} />)}
         </button>
-        {sending && input.trim() === '' && pendingImages.length === 0 ? (
+        {sending && input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0 ? (
           <button
             type="button"
             className="whale-send-btn is-stop"
@@ -2141,7 +2192,16 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           <div className="whale-page-modal-card">
             <header>
               <strong>{openPage.title}</strong>
-              <button type="button" aria-label={t('关闭')} onClick={() => setOpenPage(null)}><X size={14} /></button>
+              <div className="whale-page-modal-actions">
+                <button
+                  type="button"
+                  aria-label={t('复制回复')}
+                  onClick={() => copyReply('report-modal', openPage.body)}
+                >
+                  {copiedId === 'report-modal' ? <Check size={14} /> : <Copy size={14} />}
+                </button>
+                <button type="button" aria-label={t('关闭')} onClick={() => setOpenPage(null)}><X size={14} /></button>
+              </div>
             </header>
             <div className="whale-page-modal-body whale-markdown" dangerouslySetInnerHTML={{ __html: md.render(openPage.body) }} />
           </div>

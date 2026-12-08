@@ -812,7 +812,8 @@
   color: var(--blue);
 }
 
-.whale-chat-composer input {
+.whale-chat-composer input,
+.whale-chat-composer textarea {
   flex: 1 1 auto;
   min-width: 0;
   border: 0;
@@ -820,16 +821,23 @@
   background: transparent;
   color: var(--ink);
   font-size: 0.94rem;
+  font-family: inherit;
+  line-height: 1.45;
   padding: 8px 4px;
   box-shadow: none;
+  resize: none;
+  max-height: 120px;
+  overflow-y: auto;
 }
 
-.whale-chat-composer input:focus {
+.whale-chat-composer input:focus,
+.whale-chat-composer textarea:focus {
   border: 0;
   box-shadow: none;
 }
 
-.whale-chat-composer input::placeholder {
+.whale-chat-composer input::placeholder,
+.whale-chat-composer textarea::placeholder {
   color: var(--muted);
 }
 
@@ -1970,14 +1978,15 @@
 /* === 代码块顶栏复制 + 宽表格横向滚动 + 思考抽屉 + 悬浮回底 + 文档芯片 + 后台胶囊 === */
 .whale-code-block {
   margin: 8px 0;
-  border-radius: 10px;
+  border-radius: var(--radius-inner, 10px);
   overflow: hidden;
-  border: 1px solid rgba(15, 23, 42, 0.12);
-  background: #f4f7fb;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken, var(--surface-muted));
+  color: var(--ink);
 }
 :root[data-theme='dark'] .whale-code-block {
-  border-color: rgba(148, 163, 184, 0.22);
-  background: #0b1526;
+  border-color: var(--line-strong, var(--line));
+  background: color-mix(in srgb, var(--surface-sunken, #0b1526) 92%, #000);
 }
 .whale-code-head {
   display: flex;
@@ -1985,14 +1994,14 @@
   justify-content: space-between;
   padding: 5px 10px;
   font-size: 11.5px;
-  background: rgba(15, 23, 42, 0.05);
-  border-bottom: 1px solid rgba(15, 23, 42, 0.08);
-  color: #475569;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  border-bottom: 1px solid var(--line);
+  color: var(--muted);
 }
 :root[data-theme='dark'] .whale-code-head {
-  background: rgba(148, 163, 184, 0.1);
-  border-bottom-color: rgba(148, 163, 184, 0.16);
-  color: #93c5fd;
+  background: color-mix(in srgb, var(--ink) 8%, transparent);
+  border-bottom-color: var(--line);
+  color: var(--muted);
 }
 .whale-code-lang {
   font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
@@ -2010,7 +2019,7 @@
   cursor: pointer;
 }
 .whale-code-copy-btn:active {
-  background: rgba(56, 189, 248, 0.2);
+  background: color-mix(in srgb, var(--accent, var(--blue)) 18%, transparent);
 }
 .whale-code-block pre {
   margin: 0 !important;
@@ -2019,13 +2028,15 @@
   overflow-x: auto;
   padding: 10px 12px !important;
   background: transparent !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
 }
 .whale-table-wrap {
   width: 100%;
   overflow-x: auto;
   -webkit-overflow-scrolling: touch;
   margin: 8px 0;
-  border-radius: 8px;
+  border-radius: var(--radius-inner, 8px);
 }
 .whale-table-wrap table {
   border-collapse: collapse;
@@ -2035,9 +2046,58 @@
 .whale-table-wrap th,
 .whale-table-wrap td {
   padding: 6px 10px;
-  border: 1px solid rgba(148, 163, 184, 0.25);
+  border: 1px solid var(--line);
   white-space: nowrap;
 }
+.whale-table-wrap th {
+  background: color-mix(in srgb, var(--ink) 4%, transparent);
+  color: var(--ink);
+  font-weight: 600;
+}
+.whale-steps-details {
+  margin-top: 6px;
+  font-size: 0.78rem;
+  color: var(--muted);
+}
+.whale-steps-details summary {
+  cursor: pointer;
+  list-style: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  user-select: none;
+}
+.whale-steps-details summary::-webkit-details-marker {
+  display: none;
+}
+.whale-steps-list {
+  margin: 6px 0 2px;
+  padding: 6px 10px;
+  list-style: none;
+  border-left: 2px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.whale-steps-list li {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 0.76rem;
+}
+.whale-steps-list li.is-fail {
+  color: var(--danger, #dc2626);
+}
+.whale-page-modal-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
 .whale-reasoning-box {
   width: 100%;
   box-sizing: border-box;

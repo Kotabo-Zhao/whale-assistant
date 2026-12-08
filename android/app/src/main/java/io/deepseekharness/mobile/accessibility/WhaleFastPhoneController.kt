@@ -298,7 +298,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                 val ok = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_RECENTS)
                 DeviceCommandResult(ok, if (ok) 0 else 1, if (ok) "已打开最近任务" else "打开最近任务失败", false, if (ok) null else "GLOBAL_RECENTS_FAILED")
             }
-            "swipe", "scroll_forward", "scroll_backward" -> performSwipe(args, action)
+            "swipe", "scroll", "scroll_forward", "scroll_backward" -> performSwipe(args, if (action == "scroll") "swipe" else action)
             "click", "long_click" -> performTapOrClick(root, pkg, args, longClick = action == "long_click")
             "input", "settext" -> performInput(root, pkg, args)
             "dismiss_popup", "close_ad" -> performDismissPopup()

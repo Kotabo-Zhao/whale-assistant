@@ -725,6 +725,9 @@ internal class WhaleNativeAgentEngine(
                 null
             }
             if (control?.cancelled?.get() == true) break
+            if (round > 0) {
+                WhaleHarnessCore.ImageOffloadPolicy.offloadOldestImages(messages)
+            }
             var partialStream = ""
             val turn = try {
                 callChatCompletionsWithRetry(
@@ -801,7 +804,12 @@ internal class WhaleNativeAgentEngine(
                 val fn = call.optJSONObject("function") ?: continue
                 val fnName = fn.optNonNullString("name", "")
                 val fnArgs = fn.optNonNullString("arguments", "{}")
-                planned.add(PlannedCall(callId, fnName, fnArgs, tools.isMutating(fnName)))
+                val unwrappedName = if (fnName == "whale_call") {
+                    runCatching { JSONObject(fnArgs).optString("tool", "").trim() }.getOrDefault("").ifEmpty { fnName }
+                } else {
+                    fnName
+                }
+                planned.add(PlannedCall(callId, fnName, fnArgs, tools.isMutating(unwrappedName)))
             }
             if (content.isBlank() && !emittedAck && planned.isNotEmpty() && !isWorkerSession) {
                 val hint = describeRealAction(planned[0].fnName, planned[0].fnArgs).second
@@ -816,11 +824,21 @@ internal class WhaleNativeAgentEngine(
             val roundReminders = java.util.Collections.synchronizedList(ArrayList<String>())
 
             fun runSingle(p: PlannedCall): Pair<WhaleNativeToolRegistry.ToolOutcome, Long> {
-                val guardDecision = synchronized(repeatGuard) { repeatGuard.observe(p.fnName, p.fnArgs) }
+                val (effectiveName, effectiveArgs) = if (p.fnName == "whale_call") {
+                    val parsedCall = runCatching { JSONObject(p.fnArgs) }.getOrNull()
+                    val innerTool = parsedCall?.optString("tool", "")?.trim().orEmpty()
+                    val innerArgs = parsedCall?.optString("argsJson", "")?.takeIf(String::isNotBlank)
+                        ?: parsedCall?.optJSONObject("args")?.toString()
+                        ?: "{}"
+                    if (innerTool.isNotEmpty()) innerTool to innerArgs else p.fnName to p.fnArgs
+                } else {
+                    p.fnName to p.fnArgs
+                }
+                val guardDecision = synchronized(repeatGuard) { repeatGuard.observe(effectiveName, effectiveArgs) }
                 guardDecision.reminder?.let { roundReminders.add(it) }
                 if (guardDecision.hardBlock) {
                     return WhaleNativeToolRegistry.ToolOutcome(
-                        p.fnName,
+                        effectiveName,
                         "触发重复调用熔断（×${guardDecision.count}）",
                         false,
                         JSONObject()
@@ -831,24 +849,32 @@ internal class WhaleNativeAgentEngine(
                     ) to 1L
                 }
                 val fullAccess = runCatching { CompanionStore(app).bubblePermissionPreset == "danger-full-access" }.getOrDefault(false)
-                val tier = WhaleConversationExperience.riskTier(p.fnName, p.fnArgs)
-                val requiresConfirm = WhaleConversationExperience.requiresApproval(tier, p.fnName, p.fnArgs) &&
+                val tier = WhaleConversationExperience.riskTier(effectiveName, effectiveArgs)
+                val requiresConfirm = WhaleConversationExperience.requiresApproval(tier, effectiveName, effectiveArgs) &&
                     !(fullAccess && tier != WhaleConversationExperience.RiskTier.PAYMENT)
                 if (requiresConfirm &&
-                    !WhaleApprovalGate.isApproved(app, sessionId, p.fnName, p.fnArgs)
+                    !WhaleApprovalGate.isApproved(app, sessionId, effectiveName, effectiveArgs)
                 ) {
-                    val summary = WhaleConversationExperience.approvalSummary(p.fnName, p.fnArgs)
-                    val approvalId = WhaleApprovalGate.park(app, sessionId, p.fnName, p.fnArgs, summary)
-                    if (listener != null) {
-                        synchronized(parkedApprovals) {
-                            parkedApprovals.add(approvalId)
-                            stopForApproval = true
+                    val summary = WhaleConversationExperience.approvalSummary(effectiveName, effectiveArgs)
+                    val approvalId = WhaleApprovalGate.park(app, sessionId, effectiveName, effectiveArgs, summary)
+                    synchronized(parkedApprovals) {
+                        parkedApprovals.add(approvalId)
+                        stopForApproval = true
+                    }
+                    if (isWorkerSession && listener == null) {
+                        runCatching {
+                            WorkerRuntimeWake.askUserAndPause(
+                                app,
+                                sessionId.removePrefix("whale-worker-"),
+                                "需要你确认后才会执行：$summary",
+                                listOf("批准继续", "拒绝取消"),
+                            )
                         }
                     }
                     listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
-                    listener?.onApprovalNeeded(approvalId, p.fnName, summary)
+                    listener?.onApprovalNeeded(approvalId, effectiveName, summary)
                     return WhaleNativeToolRegistry.ToolOutcome(
-                        p.fnName,
+                        effectiveName,
                         "等待你确认后才会执行",
                         true,
                         JSONObject()
@@ -861,12 +887,12 @@ internal class WhaleNativeAgentEngine(
                 }
                 val opId = "native-${sessionId.take(16)}-$round-${p.callId}"
                 if (p.mutating) {
-                    ledger.recordIntent(opId, sessionId, "native-router", round.toLong(), p.fnName)
+                    ledger.recordIntent(opId, sessionId, "native-router", round.toLong(), effectiveName)
                     ledger.transition(opId, UnifiedExecutionLedger.State.DISPATCHING)
                 }
                 val t0 = System.currentTimeMillis()
                 val isForegroundSlowTool = WhaleConversationExperience.shouldHandoffSlowTool(
-                    p.fnName,
+                    effectiveName,
                     sessionId.startsWith("whale-worker-"),
                 )
                 val outcome = if (isForegroundSlowTool) {
@@ -1350,7 +1376,7 @@ internal class WhaleNativeAgentEngine(
             val playbooks = WhalePlaybookStore.promptSummary(app)
             if (playbooks.isNotBlank()) append(playbooks.take(240)).append("\n")
             val skillCatalog = WhaleSkillStore.catalogPrompt(app)
-            if (skillCatalog.isNotBlank()) append(skillCatalog.take(240)).append("\n")
+            if (skillCatalog.isNotBlank()) append(skillCatalog.take(800)).append("\n")
             val mcpSummary = WhaleMcpManager.promptSummary(app)
             if (mcpSummary.isNotBlank()) append(mcpSummary.take(180)).append("\n")
         }

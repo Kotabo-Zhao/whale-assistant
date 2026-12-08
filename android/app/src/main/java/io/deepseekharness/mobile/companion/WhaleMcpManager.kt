@@ -27,6 +27,7 @@ internal object WhaleMcpManager {
     private const val MAX_DYNAMIC_TOOLS = 64
     private const val MAX_RPC_BODY_BYTES = 2 * 1024 * 1024
     private val rpcId = AtomicInteger(1)
+    private val sessionCache = java.util.concurrent.ConcurrentHashMap<String, String>()
     private val httpClient: OkHttpClient by lazy {
         OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
@@ -426,14 +427,39 @@ print("__WHALE_MCP_RES__" + json.dumps(res, ensure_ascii=False, default=str))
             return callPythonMcpTool(context, target.getString("id"), toolName, arguments)
         }
         val auth = target.optString("authHeader")
-        val sessionId = runCatching { initializeSession(url, auth) }.getOrNull()
-        val res = postRpc(
-            url = url,
-            authHeader = auth,
-            sessionId = sessionId,
-            method = "tools/call",
-            params = JSONObject().put("name", toolName).put("arguments", arguments),
-        )
+        val cacheKey = "$url|$auth"
+        val cachedSession = sessionCache[cacheKey]
+        val sessionId = cachedSession ?: runCatching { initializeSession(url, auth) }.getOrNull()?.also { sid ->
+            sessionCache[cacheKey] = sid
+        }
+        val params = JSONObject().put("name", toolName).put("arguments", arguments)
+        val res = try {
+            postRpc(
+                url = url,
+                authHeader = auth,
+                sessionId = sessionId,
+                method = "tools/call",
+                params = params,
+            )
+        } catch (err: Throwable) {
+            if (cachedSession != null) {
+                // 缓存会话过期时自动重握一次，兼顾低延迟与高可用
+                sessionCache.remove(cacheKey)
+                val freshSession = runCatching { initializeSession(url, auth) }.getOrNull()?.also { sid ->
+                    sessionCache[cacheKey] = sid
+                }
+                postRpc(
+                    url = url,
+                    authHeader = auth,
+                    sessionId = freshSession,
+                    method = "tools/call",
+                    params = params,
+                )
+            } else {
+                throw err
+            }
+        }
+        res.sessionId?.takeIf(String::isNotBlank)?.let { sessionCache[cacheKey] = it }
         val result = res.json.optJSONObject("result") ?: JSONObject()
         val isError = result.optBoolean("isError", false)
         val contentArr = result.optJSONArray("content")

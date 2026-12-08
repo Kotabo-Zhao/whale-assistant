@@ -26,15 +26,25 @@ internal object WhaleNativeRagRetriever {
         val query = userQuery.trim()
         if (query.length < 4 || greetingOnly.matches(query)) return ""
         val app = context.applicationContext
-        val clippedQuery = query.take(96)
+        val clippedQuery = query.take(180)
 
         val knowledgeFuture = pool.submit(Callable { fetchKnowledgeSnippets(app, clippedQuery) })
         val memoryFuture = pool.submit(Callable { fetchMemorySnippets(app, clippedQuery) })
 
         val memoryAllowed = CompanionStore(app).bubbleMemoryAccess && CompanionMemoryStore(app).enabled
         val wikis = if (memoryAllowed) runCatching { WhaleTopicWikiStore.searchSnippets(app, clippedQuery, limit = 2, maxChars = 320) }.getOrDefault(emptyList()) else emptyList()
-        val knowledge = runCatching { knowledgeFuture.get(600L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
-        val memories = runCatching { memoryFuture.get(400L, TimeUnit.MILLISECONDS) }.getOrDefault(emptyList())
+        val knowledge = try {
+            knowledgeFuture.get(600L, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            knowledgeFuture.cancel(true)
+            fetchKnowledgeLocalFallback(app, clippedQuery)
+        }
+        val memories = try {
+            memoryFuture.get(400L, TimeUnit.MILLISECONDS)
+        } catch (_: Throwable) {
+            memoryFuture.cancel(true)
+            fetchMemoryLocalFallback(app, clippedQuery)
+        }
 
         if (wikis.isEmpty() && knowledge.isEmpty() && memories.isEmpty()) return ""
 
@@ -69,7 +79,12 @@ internal object WhaleNativeRagRetriever {
         if (raw != null) {
             return parseSnippets(raw, maxItems = 3, maxChars = 280)
         }
-        // Fallback to fast SQLite lexical search when semantic index is disabled/warming.
+        // Fallback to fast SQLite lexical search when semantic index is disabled/warming/timed out.
+        return fetchKnowledgeLocalFallback(app, query)
+    }
+
+    private fun fetchKnowledgeLocalFallback(app: Context, query: String): List<String> {
+        if (!CompanionStore(app).knowledgeModelAccess) return emptyList()
         return runCatching {
             val rows = CompanionKnowledgeStore(app).lexicalCandidates(query, 3)
             rows.take(3).mapNotNull { row ->
@@ -88,6 +103,11 @@ internal object WhaleNativeRagRetriever {
             return parseSnippets(raw, maxItems = 3, maxChars = 180)
         }
         // 零外部模型兜底：对本地全量活跃记忆运行亚毫秒级 BM25 + CJK 双字子词余弦 RRF 混合重排
+        return fetchMemoryLocalFallback(app, query)
+    }
+
+    private fun fetchMemoryLocalFallback(app: Context, query: String): List<String> {
+        if (!CompanionStore(app).bubbleMemoryAccess || !CompanionMemoryStore(app).enabled) return emptyList()
         val localRanked = runCatching {
             val arr = CompanionMemoryStore(app).listForUser()
             val poolItems = ArrayList<Pair<String, String>>(arr.length())

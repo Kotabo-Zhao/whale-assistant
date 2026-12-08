@@ -64,13 +64,13 @@ internal class SemanticIndex(context: Context) : AutoCloseable {
     }
 
     /** Exact cosine scan over stored vectors, bounded by a top-k heap rather than library size. */
-    fun search(query: FloatArray, limit: Int, memory: Boolean = false): List<Hit> {
+    fun search(query: FloatArray, limit: Int, memory: Boolean = false, minScore: Double = 0.28): List<Hit> {
         require(query.size == SemanticEmbeddings.DIMENSIONS && query.all { it.isFinite() } && limit in 1..100)
         val heap = java.util.PriorityQueue<Hit>(compareBy<Hit> { it.score }.thenByDescending { it.id })
         var currentId: String? = null
         var currentBest: Hit? = null
         fun retain(hit: Hit?) {
-            if (hit == null) return
+            if (hit == null || hit.score < minScore) return
             heap.add(hit)
             if (heap.size > limit) heap.poll()
         }

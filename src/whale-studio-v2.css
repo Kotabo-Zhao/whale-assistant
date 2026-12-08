@@ -659,11 +659,11 @@ select:focus {
 .whale-msg-assistant .whale-msg-bubble p {
   line-height: 1.72;
 }
-.whale-msg-assistant pre {
-  border-radius: 14px !important;
-  border: 0 !important;
-  background: #0d1017 !important;
-  box-shadow: 0 8px 24px -12px rgba(0, 0, 0, 0.42);
+.whale-msg-assistant pre:not(.whale-code-block pre) {
+  border-radius: 12px;
+  border: 1px solid var(--line);
+  background: var(--surface-sunken, var(--surface-muted));
+  color: var(--ink);
 }
 .whale-msg-assistant code:not(pre code) {
   padding: 0.14em 0.44em;
@@ -1264,7 +1264,7 @@ select:focus {
     0 10px 22px -8px rgba(0, 4, 16, 0.76);
 }
 
-:root[data-style='cute'] svg { stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; filter: drop-shadow(0 1px 3px rgba(20, 116, 255, 0.20)); }
+:root[data-style='cute'] svg { stroke-width: 1.9; stroke-linecap: round; stroke-linejoin: round; }
 
 :root[data-style='cute'] .whale-chat-screen,
 :root[data-style='cute'] .app-shell {
@@ -1619,10 +1619,10 @@ select:focus {
  * LAYOUT AUDIT FIXES (Starter Cards, Dynamic Island, Style Picker, Voice Head, Narrow Header)
  * ============================================================================ */
 
-/* 1. Home starter cards (晚间复盘 / 查记忆 / 明日提醒): compact 3-column grid, zero bloated stacking */
+/* 1. Home starter cards: balanced 2x2 grid for 4 starter prompts */
 .whale-starter-grid {
   display: grid !important;
-  grid-template-columns: repeat(3, minmax(0, 1fr)) !important;
+  grid-template-columns: repeat(2, minmax(0, 1fr)) !important;
   gap: 8px !important;
   width: 100% !important;
   max-width: 520px !important;
@@ -1881,7 +1881,7 @@ select:focus {
   padding: 5px 8px !important;
 }
 :root[data-style='pixel'][data-theme='dark'] .whale-msg-user .whale-msg-bubble {
-  color: #120d26 !important;
+  color: #f3efe6 !important;
   font-weight: 700 !important;
 }
 

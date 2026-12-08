@@ -514,6 +514,14 @@ body,
   border: 1.2px solid #5c3a1b;
 }
 
+:root[data-style='pixel'] .whale-streaming > :last-child::after {
+  width: 7px;
+  height: 1.05em;
+  border-radius: 0;
+  background: #f2c94c;
+  animation: whale-caret-blink 0.8s steps(2, end) infinite;
+}
+
 /* GPU-Composited Send/Stop & Voice Recording Pulse Rings */
 .whale-send-btn.is-steer {
   animation: whale-btn-morph 220ms var(--motion-spring);
@@ -750,7 +758,7 @@ body,
   width: 48%;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.42), transparent);
   pointer-events: none;
-  animation: whale-liquid-sheen 4.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: whale-liquid-sheen 1.4s cubic-bezier(0.4, 0, 0.2, 1) 1 both;
 }
 :root[data-style='cute'] .whale-a2ui-check-row:hover,
 :root[data-style='cute'] .whale-next-chip:hover {
@@ -794,20 +802,6 @@ body,
 }
 :root[data-style='usagi'] .page-pane:not(.is-hidden) { animation: whale-manga-pop-in 240ms cubic-bezier(0.22, 1.35, 0.36, 1); }
 
-/* --- Accessibility: Respect Reduced Motion --- */
-@media (prefers-reduced-motion: reduce) {
-  .whale-msg,
-  .whale-chat-brand-avatar,
-  .whale-mood-dot,
-  .whale-worker-capsule-dot,
-  .whale-a2ui-card::after,
-  .whale-a2ui-check-row.is-done::after,
-  .page-pane {
-    animation: none !important;
-    transition-duration: 0.01ms !important;
-  }
-}
-
 /* --- 4. PIXEL (Stepped 16-Bit Arcade Snap) --- */
 :root[data-style='pixel'] .whale-msg {
   animation: whale-pane-fade 160ms steps(4) both;
@@ -826,4 +820,25 @@ body,
 :root[data-style='pixel'] .whale-send-btn:active {
   transform: translate3d(2px, 2px, 0) !important;
   box-shadow: none !important;
+}
+
+/* --- Accessibility & Eco Power Profile: Always Final Override --- */
+@media (prefers-reduced-motion: reduce) {
+  .whale-msg,
+  .whale-chat-brand-avatar,
+  .whale-mood-dot,
+  .whale-worker-capsule-dot,
+  .whale-a2ui-card::after,
+  .whale-a2ui-check-row.is-done::after,
+  .page-pane {
+    animation: none !important;
+    transition-duration: 0.01ms !important;
+  }
+  :root[data-style] .whale-a2ui-check-row:active,
+  :root[data-style] .whale-next-chip:active,
+  :root[data-style] .whale-starter-card:active,
+  :root[data-style] .whale-island-chip:active,
+  :root[data-style] .whale-send-btn:active {
+    transform: none !important;
+  }
 }

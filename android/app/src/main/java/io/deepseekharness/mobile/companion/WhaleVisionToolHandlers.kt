@@ -72,6 +72,8 @@ internal object WhaleVisionToolHandlers {
         val service = DeepSeekAccessibilityService.current()
             ?: throw IllegalStateException("无障碍服务未开启，请先在「我的 → 手机能力」中开启鲸鱼助手无障碍服务")
         require(target.isNotEmpty()) { "缺少要视觉定位点击的目标 target" }
+        // 先刷新控件树并分配 #ref，再截图标注，确保画面中的 #ref 与 lastSnapshot 完全一致
+        val beforeTree = runCatching { service.fastControl("fastTree", "").takeIf { it.ok }?.text.orEmpty() }.getOrDefault("")
         val cap = withCaptureNotice("视觉定位「${target.take(10)}」…") { service.captureScreenJpeg(annotateRefs = true) }
         if (!cap.ok || cap.jpeg == null) {
             return WhaleNativeToolRegistry.ToolOutcome(
@@ -82,7 +84,6 @@ internal object WhaleVisionToolHandlers {
                 mutating = true,
             )
         }
-        val beforeTree = runCatching { service.fastControl("fastTree", "").takeIf { it.ok }?.text.orEmpty() }.getOrDefault("")
         val loc = WhaleVisionScreenAnalyzer.analyzeScreen(
             context = app,
             jpeg = cap.jpeg,

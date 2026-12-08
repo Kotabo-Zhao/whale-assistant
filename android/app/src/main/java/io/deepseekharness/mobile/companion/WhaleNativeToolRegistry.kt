@@ -108,12 +108,12 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         ))
         arr.put(schema("whale_code_read", "读取本地代码工程中的文件内容（支持行号范围）。", mapOf("project" to "项目名", "path" to "相对路径", "startLine" to "可选起始行", "endLine" to "可选结束行"), listOf("project", "path")))
         arr.put(schema("whale_code_write", "向本地代码工程写入或新建文件。", mapOf("project" to "项目名", "path" to "相对路径", "content" to "文件全文"), listOf("project", "path", "content")))
-        arr.put(schema("whale_code_patch", "对本地代码工程文件做精准查找替换补丁。", mapOf("project" to "项目名", "path" to "相对路径", "find" to "原片段", "replace" to "替换内容"), listOf("project", "path", "find", "replace")))
+        arr.put(schema("whale_code_patch", "对本地代码工程文件做精准查找替换补丁。", mapOf("project" to "项目名", "path" to "相对路径", "oldText" to "原片段（也兼容 find）", "newText" to "替换内容（也兼容 replace）"), listOf("project", "path", "oldText", "newText")))
         arr.put(schema("whale_phone_ui_tree", "获取当前手机屏幕语义剪枝控件树（带 #ref 短编号与坐标）。", mapOf("maxElements" to "可选最大元素数(默认80)"), emptyList()))
-        arr.put(schema("whale_phone_action", "执行单步手机无障碍控屏操作（点击/输入/滑动）。", mapOf("action" to "click/setText/scroll/swipe", "ref" to "可选 #ref 编号", "text" to "可选文本或输入内容", "viewId" to "可选 viewId"), listOf("action")))
+        arr.put(schema("whale_phone_action", "执行单步手机无障碍控屏操作（点击/输入/滑动）。", mapOf("action" to "click/setText/swipe/scroll_forward/scroll_backward/back/home", "ref" to "可选 #ref 编号", "text" to "可选文本或输入内容", "viewId" to "可选 viewId"), listOf("action")))
         arr.put(schema("whale_worker_submit", "派发独立后台 Worker 异步执行长耗时任务（写代码/调研/多步整理）。", mapOf("task" to "完整任务说明", "title" to "可选简短标题", "mode" to "create/read/device"), listOf("task")))
         arr.put(schema("whale_todo_write", "更新当前会话的结构化多步任务清单（pending/in_progress/completed）。", mapOf("todos" to "JSON 数组 [{content,status}]"), listOf("todos")))
-        arr.put(schema("whale_tool_create", "自造并持久化 custom_* 可复用工具（支持 python/composite/http_json/js）。", mapOf("name" to "custom_开头工具名", "kind" to "python/composite/http_json/js", "description" to "功能说明", "spec" to "实现定义 JSON"), listOf("name", "kind", "description")))
+        arr.put(schema("whale_tool_create", "自造并持久化 custom_* 可复用工具（支持 python/composite/http_json/js）。", mapOf("name" to "custom_开头工具名", "kind" to "python/composite/http_json/js", "description" to "功能说明", "definitionJson" to "实现定义 JSON（也兼容 spec）", "paramsJson" to "可选参数定义 JSON"), listOf("name", "kind", "description", "definitionJson")))
         arr.put(schema("whale_self_capabilities", "自检自身全部能力域、已自造工具、工坊小软件、0-Token 宏与运行环境状态。", emptyMap(), emptyList()))
         val minified = WhaleContextBudgeter.minifyToolSchemas(arr)
         cachedStaticSchemas = minified
@@ -1746,8 +1746,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val res = codeWorkspace.patchFile(
                         args.str("project", ""),
                         args.str("path", ""),
-                        args.str("oldText", ""),
-                        args.str("newText", ""),
+                        args.str("oldText", "").ifEmpty { args.str("find", "") },
+                        args.str("newText", "").ifEmpty { args.str("replace", "") },
                     )
                     ToolOutcome(name, "精准修改本地代码", true, res.toString(), mutating = true)
                 }
@@ -3054,7 +3054,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         }
                         else -> emptyList()
                     }
-                    val defObj = when (val raw = args.opt("definitionJson") ?: args.opt("definition")) {
+                    val defObj = when (val raw = args.opt("definitionJson") ?: args.opt("definition") ?: args.opt("spec")) {
                         is JSONObject -> raw
                         is String -> JSONObject(raw.trim())
                         else -> throw IllegalArgumentException("缺少 definitionJson 工具定义")

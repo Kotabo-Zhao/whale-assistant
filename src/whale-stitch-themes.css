@@ -20,7 +20,10 @@
 
 .whale-chat-mood-pill {
   white-space: nowrap !important;
-  flex-shrink: 0 !important;
+  flex-shrink: 1 !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
 }
 
 @media (prefers-reduced-motion: reduce) {
@@ -194,7 +197,7 @@
 }
 
 :root[data-style='cute'] .whale-chat-composer {
-  border-radius: 999px !important;
+  border-radius: 24px !important;
   background: var(--lg-surface) !important;
   backdrop-filter: blur(30px) saturate(210%) !important;
   -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
@@ -388,14 +391,20 @@
 :root[data-style='simple'] .whale-starter-card,
 :root[data-style='simple'] .settings-section,
 :root[data-style='simple'] .workspace-card,
-:root[data-style='simple'] .companion-card,
-:root[data-style='simple'] .workspace-dialog {
+:root[data-style='simple'] .companion-card {
   background: transparent !important;
   border: 0 !important;
   border-top: 1px solid var(--line) !important;
   border-bottom: 1px solid var(--line) !important;
   border-radius: 0 !important;
   box-shadow: none !important;
+}
+
+:root[data-style='simple'] .workspace-dialog {
+  background: var(--surface) !important;
+  border: 1px solid var(--line-strong) !important;
+  border-radius: 4px !important;
+  box-shadow: var(--shadow-elevated) !important;
 }
 
 :root[data-style='simple'] .whale-a2ui-head {
@@ -571,6 +580,12 @@
   transform: rotate(-2deg);
   font-weight: 800 !important;
 }
+:root[data-style='usagi'][data-theme='dark'] .whale-chat-mood-pill {
+  background: #4e2b36 !important;
+  color: #ffdce6 !important;
+  border-color: #d9a07b !important;
+  box-shadow: 1.5px 1.5px 0 #0e0a07 !important;
+}
 
 :root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
   background: #ffe478 !important;
@@ -620,6 +635,12 @@
   color: #3d2616 !important;
   border: 1.6px solid #3d2616 !important;
   box-shadow: var(--manga-sh-sm) !important;
+}
+:root[data-style='usagi'][data-theme='dark'] .whale-a2ui-check-row.is-done {
+  background: #3d321c !important;
+  color: #f8e9c6 !important;
+  border-color: #c69a68 !important;
+  box-shadow: 1.5px 1.5px 0 #0e0a07 !important;
 }
 
 :root[data-style='usagi'] .whale-next-chip {
@@ -734,6 +755,16 @@
   --px-gold-soft: rgba(242, 201, 76, 0.16);
   --px-hi: rgba(242, 201, 76, 0.34);
   --px-shade: #06040f;
+}
+
+:root[data-style='pixel']:not([data-theme='dark']) body,
+:root[data-style='pixel']:not([data-theme='dark']) .app-shell,
+:root[data-style='pixel']:not([data-theme='dark']) .whale-chat-screen {
+  background-color: #f0ebd8 !important;
+  background-image:
+    radial-gradient(2px 2px at 20px 24px, rgba(46, 36, 78, 0.12) 99%, transparent),
+    radial-gradient(2px 2px at 140px 68px, rgba(46, 36, 78, 0.09) 99%, transparent) !important;
+  background-size: 240px 200px !important;
 }
 
 :root[data-style='pixel'][data-theme='dark'] body,

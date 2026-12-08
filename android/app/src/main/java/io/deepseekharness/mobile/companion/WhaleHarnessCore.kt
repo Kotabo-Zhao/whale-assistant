@@ -45,10 +45,37 @@ internal object WhaleHarnessCore {
             val count: Int,
         )
 
+        private val recentKeys = ArrayDeque<String>()
+
         /** 收到真实用户消息或中途插话（steer）时重置连续链。 */
         fun resetOnUserInput() {
             lastKey = null
             consecutiveCount = 0
+            recentKeys.clear()
+        }
+
+        /** 检测 A→B→A→B 或 A→B→C→A→B→C 振荡死循环的重复周期次数。 */
+        private fun detectOscillationCycles(): Int {
+            val n = recentKeys.size
+            for (period in 2..3) {
+                if (n < period * 2) continue
+                var matchedCycles = 1
+                var offset = period
+                while (offset + period <= n) {
+                    var same = true
+                    for (i in 0 until period) {
+                        if (recentKeys[n - 1 - i] != recentKeys[n - 1 - offset - i]) {
+                            same = false
+                            break
+                        }
+                    }
+                    if (!same) break
+                    matchedCycles += 1
+                    offset += period
+                }
+                if (matchedCycles >= 3) return matchedCycles
+            }
+            return 0
         }
 
         /**
@@ -63,22 +90,27 @@ internal object WhaleHarnessCore {
                 lastKey = key
                 consecutiveCount = 1
             }
+            recentKeys.addLast(key)
+            while (recentKeys.size > 18) recentKeys.removeFirst()
+            val oscCycles = if (consecutiveCount == 1) detectOscillationCycles() else 0
+            val effectiveCount = maxOf(consecutiveCount, oscCycles)
 
-            if (consecutiveCount >= hardStopThreshold) {
+            if (effectiveCount >= hardStopThreshold || oscCycles >= 5) {
                 return Decision(
                     hardBlock = true,
-                    reminder = buildDetailedReminder(toolName, consecutiveCount, previewArgs(canonical, previewCap)),
-                    count = consecutiveCount,
+                    reminder = buildDetailedReminder(toolName, effectiveCount, previewArgs(canonical, previewCap)),
+                    count = effectiveCount,
                 )
             }
 
             val firstThreshold = thresholds.minOrNull() ?: 3
             val reminder = when {
+                oscCycles >= 3 -> buildDetailedReminder(toolName, oscCycles, previewArgs(canonical, previewCap))
                 consecutiveCount !in thresholds -> null
                 consecutiveCount == firstThreshold -> GENTLE_REMINDER
                 else -> buildDetailedReminder(toolName, consecutiveCount, previewArgs(canonical, previewCap))
             }
-            return Decision(hardBlock = false, reminder = reminder, count = consecutiveCount)
+            return Decision(hardBlock = false, reminder = reminder, count = effectiveCount)
         }
 
         companion object {

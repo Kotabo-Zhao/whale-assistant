@@ -115,6 +115,8 @@ function applyAccent(mode: AccentMode): void {
   if (custom) {
     root.style.setProperty('--blue', custom)
     root.style.setProperty('--blue-hover', custom)
+    root.style.setProperty('--accent', custom)
+    root.style.setProperty('--accent-strong', custom)
     // WCAG 相对亮度：黑白前景取对比度较高者，不改变危险按钮的独立前景。
     const [r, g, b] = [1, 3, 5].map(offset => parseInt(custom.slice(offset, offset + 2), 16) / 255)
       .map(channel => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4)
@@ -123,7 +125,7 @@ function applyAccent(mode: AccentMode): void {
     root.style.setProperty('--blue-line', 'color-mix(in srgb, ' + custom + ' 38%, transparent)')
     root.style.setProperty('--ring', '3px solid color-mix(in srgb, ' + custom + ' 35%, transparent)')
   } else {
-    for (const name of ['--blue', '--blue-hover', '--on-blue', '--blue-soft', '--blue-line', '--ring']) root.style.removeProperty(name)
+    for (const name of ['--blue', '--blue-hover', '--on-blue', '--accent', '--accent-strong', '--blue-soft', '--blue-line', '--ring']) root.style.removeProperty(name)
   }
 }
 
