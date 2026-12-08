@@ -58,6 +58,7 @@ import {
   type WhaleMsgPart,
 } from '../chat/whaleMessageParts'
 import { orderTranscript } from '../chat/transcriptOrder'
+import { syncPetMessages, type SharedChatRow } from '../chat/sharedConversation'
 import { t } from '../i18n'
 import { useInterfaceStyle } from '../theme'
 import type { RuntimeBridge, WhaleNativeChatStep } from '../platform/types'
@@ -365,7 +366,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const activeAvatar = isUsagi ? usagiAvatar : (isPixel ? pixelWhaleAvatar : whaleChanAvatar)
   const heroMark = style === 'simple' ? grokMark : activeAvatar
   const [sessions, setSessions] = useState<WhaleChatSession[]>(loadSessions)
-  const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(loadSessions()))
+  const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(sessions))
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [liveMood, setLiveMood] = useState<{ mood: string; moodLabel: string; bondLevel: number; interactions: number } | null>(null)
@@ -456,12 +457,24 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string; step?: string }>>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
-  const petSyncCursorRef = useRef<number>((() => {
+  const sharedSeqRef = useRef<Record<string, number>>((() => {
     try {
-      const saved = Number(window.localStorage.getItem('whale.petSyncCursor.v1') || '0')
-      return Number.isFinite(saved) && saved > 0 ? saved : 0
-    } catch { return 0 }
+      const raw = window.localStorage.getItem('whale.sharedChatSeq.v1')
+      const parsed: unknown = raw ? JSON.parse(raw) : {}
+      if (!parsed || typeof parsed !== 'object') return {}
+      const out: Record<string, number> = {}
+      for (const [key, value] of Object.entries(parsed as Record<string, unknown>)) {
+        const seq = Number(value)
+        if (Number.isFinite(seq) && seq >= 0) out[key] = seq
+      }
+      return out
+    } catch { return {} }
   })())
+  const [remoteLive, setRemoteLive] = useState<{ text: string; phase: string } | null>(null)
+  const activeIdRef = useRef(activeId)
+  activeIdRef.current = activeId
+  const sessionsRef = useRef(sessions)
+  sessionsRef.current = sessions
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
@@ -716,7 +729,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       window.cancelAnimationFrame(raf1)
       if (raf2) window.cancelAnimationFrame(raf2)
     }
-  }, [messages, streamingText, streamingSteps, sending, isVisible])
+  }, [messages, streamingText, streamingSteps, sending, isVisible, remoteLive])
 
   useEffect(() => {
     if (!bridge.addWhaleChatListener) return
@@ -725,13 +738,31 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     let pendingDelta = ''
     let reasoningDirty = false
     let flushRaf: number | null = null
+    let liveText = ''
+    let livePhase = ''
+    let livePublishAt = 0
+    const publishAppLive = (force = false) => {
+      const now = Date.now()
+      if (!force && now - livePublishAt < 400) return
+      livePublishAt = now
+      void bridge.companionDashboard?.({
+        operation: 'sharedChatLive',
+        sessionId: activeIdRef.current,
+        source: 'app',
+        text: liveText,
+        phase: livePhase,
+        clear: false,
+      }).catch(() => {})
+    }
     const flushStreamFrame = () => {
       flushRaf = null
       if (disposed) return
       if (pendingDelta) {
         const chunk = pendingDelta
         pendingDelta = ''
+        liveText += chunk
         setStreamingText(prev => prev + chunk)
+        publishAppLive()
       }
       if (reasoningDirty) {
         reasoningDirty = false
@@ -774,6 +805,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       } else if (event.type === 'phase' && event.phase) {
         if (event.phase === 'restarting') {
           pendingDelta = ''
+          liveText = ''
           reasoningDirty = false
           if (flushRaf !== null) {
             window.cancelAnimationFrame(flushRaf)
@@ -781,7 +813,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           }
           setStreamingText('')
         }
+        livePhase = event.phase
         setStreamingPhase(event.phase)
+        publishAppLive(true)
       }
     }).then(handle => {
       if (disposed) {
@@ -845,9 +879,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (sending) {
       void cancelCurrentTurn()
     }
-    const now = Date.now()
-    petSyncCursorRef.current = now
-    try { window.localStorage.setItem('whale.petSyncCursor.v1', String(now)) } catch { /* ignore */ }
     const fresh = createSession()
     setSessions(prev => [fresh, ...prev].slice(0, MAX_SESSIONS))
     setActiveId(fresh.id)
@@ -904,39 +935,56 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       delete winWithPending.__whalePendingAsk
       window.setTimeout(() => dispatchAskDetail(queued), 20)
     }
-    const pullPetTurns = async () => {
+    const pullSharedTurns = async () => {
+      const listed = sessionsRef.current
+      const sessionId = listed.find(item => item.id === activeIdRef.current)?.id ?? listed[0]?.id ?? activeIdRef.current
       try {
-        const cursor = petSyncCursorRef.current
-        const res = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sinceMs: cursor })
-        const rows = Array.isArray(res?.messages) ? (res.messages as Array<{ id?: string; role?: string; text?: string; source?: string; atMs?: number }>) : []
-        const petRows = rows.filter(r => r.source === 'pet' && typeof r.id === 'string' && typeof r.text === 'string' && (r.role === 'user' || r.role === 'assistant') && Number(r.atMs ?? 0) > cursor)
-        if (petRows.length === 0) return
-        const maxAt = Math.max(...petRows.map(r => Number(r.atMs ?? 0)))
-        if (maxAt > petSyncCursorRef.current) {
-          petSyncCursorRef.current = maxAt
-          try { window.localStorage.setItem('whale.petSyncCursor.v1', String(maxAt)) } catch { /* ignore */ }
+        const sinceSeq = sharedSeqRef.current[sessionId] ?? 0
+        const peek = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sessionId, sinceSeq: 0 })
+        const bound = typeof peek?.boundSession === 'string' ? peek.boundSession.trim() : ''
+        const only = listed.length === 1 ? listed[0] : null
+        if (bound && only && only.id === sessionId && only.messages.length === 0 && bound !== sessionId) {
+          setSessions([{ ...only, id: bound }])
+          setActiveId(bound)
+          return
         }
-        setSessions(prev => {
-          const targetId = prev.some(s => s.id === activeId) ? activeId : prev[0]?.id
-          return prev.map(sess => {
-            if (sess.id !== targetId) return sess
-            const seenIds = new Set(sess.messages.map(m => m.id))
-            const seenContent = new Set(sess.messages.map(m => `${m.role}:${m.text.trim()}`))
-            const additions: WhaleChatMessage[] = petRows
-              .filter(r => !seenIds.has(r.id!) && !seenContent.has(`${r.role}:${r.text!.trim()}`))
-              .map(r => ({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: Number(r.atMs ?? Date.now()) }))
-            if (additions.length === 0) return sess
-            return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions].slice(-MAX_MESSAGES_PER_SESSION) }
-          })
-        })
+        await bridge.companionDashboard?.({ operation: 'sharedChatBind', sessionId })
+        const res = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sessionId, sinceSeq })
+        const rows = Array.isArray(res?.messages) ? (res.messages as SharedChatRow[]) : []
+        const live = res?.live
+        if (live && typeof live === 'object') {
+          const row = live as { source?: string; text?: string; phase?: string; sessionId?: string }
+          const text = typeof row.text === 'string' ? row.text.trim() : ''
+          const phase = typeof row.phase === 'string' ? row.phase : ''
+          const sameSession = !row.sessionId || row.sessionId === sessionId
+          const echoed = text.length > 0 && rows.some(item => item.source === 'pet' && item.role === 'assistant' && (item.text || '').trim() === text)
+          if (row.source === 'pet' && sameSession && (text || phase) && !echoed) setRemoteLive({ text, phase })
+          else setRemoteLive(null)
+        } else {
+          setRemoteLive(null)
+        }
+        const maxSeq = rows.reduce((max, row) => Math.max(max, Number(row.seq ?? 0) || 0), sinceSeq)
+        if (maxSeq > sinceSeq) {
+          sharedSeqRef.current = { ...sharedSeqRef.current, [sessionId]: maxSeq }
+          try { window.localStorage.setItem('whale.sharedChatSeq.v1', JSON.stringify(sharedSeqRef.current)) } catch { /* ignore */ }
+        }
+        if (rows.length === 0) return
+        setSessions(prev => prev.map(sess => {
+          if (sess.id !== sessionId) return sess
+          const messages = syncPetMessages(sess.messages, rows, sessionId, MAX_MESSAGES_PER_SESSION)
+          if (messages === sess.messages) return sess
+          const changed = messages.length !== sess.messages.length || messages.some((item, index) => item.id !== sess.messages[index]?.id)
+          if (!changed) return sess
+          return { ...sess, updatedAt: Date.now(), messages }
+        }))
       } catch { /* ignore in browser */ }
     }
-    void pullPetTurns()
-    const onVis = () => { if (document.visibilityState === 'visible') void pullPetTurns() }
-    const onFocus = () => { void pullPetTurns() }
+    void pullSharedTurns()
+    const onVis = () => { if (document.visibilityState === 'visible') void pullSharedTurns() }
+    const onFocus = () => { void pullSharedTurns() }
     const pollTimer = window.setInterval(() => {
-      if (isVisible && document.visibilityState === 'visible') void pullPetTurns()
-    }, 4000)
+      if (isVisible && document.visibilityState === 'visible') void pullSharedTurns()
+    }, 2000)
     document.addEventListener('visibilitychange', onVis)
     window.addEventListener('focus', onFocus)
     return () => {
@@ -1230,12 +1278,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
       ], undefined, nativeHistory.clientTurnIndex)
-      if (!result.cancelled && result.reply.trim()) {
+        if (!result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
           userText: text,
           assistantText: result.reply,
           source: 'app',
+          sessionId: targetSessionId,
         }).catch(() => {})
       }
     } catch (error) {
@@ -1255,6 +1304,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       activeRequestRef.current = null
       livePartsRef.current = []
       setLiveParts([])
+      void bridge.companionDashboard?.({
+        operation: 'sharedChatLive',
+        sessionId: targetSessionId,
+        source: 'app',
+        clear: true,
+      }).catch(() => {})
       setStreamingText('')
       debugReasoningRef.current = ''
       setDebugReasoning('')
@@ -1616,7 +1671,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           }
         }}
       >
-        {settledMessages.length === 0 ? (
+        {settledMessages.length === 0 && !remoteLive ? (
           <div className="whale-chat-empty">
             <div className="whale-hero-stage">
               <img
@@ -1887,6 +1942,23 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               </article>
             )
           })
+        )}
+        {remoteLive && !sending && (
+          <div className="whale-msg whale-msg-assistant" data-live-reply="remote">
+            <WorkingIndicator
+              label={workStatusLabel({ phase: remoteLive.phase || 'thinking' })}
+              detail={workStatusDetail({ phase: remoteLive.phase, stepCount: 0 })}
+              category={workStatusCategory({ phase: remoteLive.phase, phrase: workStatusLabel({ phase: remoteLive.phase || 'thinking' }) })}
+              active={!remoteLive.text.trim()}
+              elapsedSec={0}
+            />
+            {remoteLive.text.trim() && (
+              <div
+                className="whale-msg-bubble whale-markdown whale-streaming"
+                dangerouslySetInnerHTML={{ __html: md.render(remoteLive.text) }}
+              />
+            )}
+          </div>
         )}
         {showLiveReply && (
             <div className="whale-msg whale-msg-assistant" data-live-reply="true">

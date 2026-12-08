@@ -367,6 +367,53 @@ describe('WhaleChatScreen', () => {
     expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
   })
 
+  it('shows pet turns and the pet live reply in the open app session', async () => {
+    const dashboard = vi.fn((req: { operation?: string }) => {
+      if (req.operation === 'sharedChatRead') {
+        return Promise.resolve({
+          messages: [
+            { id: 'sync-1-u', role: 'user', text: '桌宠那边说的话', source: 'pet', sessionId: '', atMs: 10, seq: 1 },
+            { id: 'sync-2-a', role: 'assistant', text: '桌宠已经回复了', source: 'pet', sessionId: '', atMs: 11, seq: 2 },
+            { id: 'sync-3-u', role: 'user', text: '这是 App 账本里的原话', source: 'app', sessionId: '', atMs: 12, seq: 3 },
+          ],
+          live: { source: 'pet', text: '正在从桌宠继续写', phase: 'thinking|正在想', sessionId: '', atMs: Date.now() },
+          boundSession: '',
+        })
+      }
+      return Promise.resolve({})
+    })
+    const bridge = { ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    expect(await screen.findByText('桌宠那边说的话')).toBeTruthy()
+    expect(screen.getByText('桌宠已经回复了')).toBeTruthy()
+    expect(screen.queryByText('这是 App 账本里的原话')).toBeNull()
+    expect(screen.getByText('正在从桌宠继续写')).toBeTruthy()
+    expect(dashboard).toHaveBeenCalledWith(expect.objectContaining({ operation: 'sharedChatBind' }))
+  })
+
+  it('adopts the pet session when the only app chat is still empty', async () => {
+    window.localStorage.setItem('whale.nativeChatSessions.v2', JSON.stringify([
+      { id: 's-empty', title: '新对话', updatedAt: 1, messages: [] },
+    ]))
+    window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-empty')
+    const dashboard = vi.fn((req: { operation?: string; sessionId?: string }) => {
+      if (req.operation === 'sharedChatRead') {
+        return Promise.resolve({
+          messages: [
+            { id: 'sync-1-u', role: 'user', text: '桌宠先说的', source: 'pet', sessionId: 'whale-main', atMs: 10, seq: 1 },
+          ],
+          live: null,
+          boundSession: 'whale-main',
+        })
+      }
+      return Promise.resolve({ ok: true, sessionId: req.sessionId })
+    })
+    const bridge = { ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    expect(await screen.findByText('桌宠先说的')).toBeTruthy()
+    expect(dashboard).toHaveBeenCalledWith(expect.objectContaining({ operation: 'sharedChatBind', sessionId: 'whale-main' }))
+  })
+
   it('keeps the composer in a dock so the scroll control can sit above the input', () => {
     const { container } = render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
     const dock = container.querySelector('.whale-composer-dock')

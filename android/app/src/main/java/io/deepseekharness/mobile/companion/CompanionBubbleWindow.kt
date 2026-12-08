@@ -74,6 +74,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
     private val followups = ArrayDeque(pendingRows.map { Followup(it.text,it.id,receipt=it.receipt.takeIf(String::isNotBlank)) })
     private val intake = java.util.concurrent.ThreadPoolExecutor(0, 1, 30, java.util.concurrent.TimeUnit.SECONDS, java.util.concurrent.LinkedBlockingQueue())
     private var sendNext: (() -> Unit)? = null
+    private var sharedPoll: Runnable? = null
     private var renderFollowups: (() -> Unit)? = null
     private var renderParallel: ((Followup) -> Unit)? = null
     @Volatile private var closed = false
@@ -790,24 +791,36 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         val display = workerInbox.forConversation(chat.presentationSessionId(),showRecentBriefings,chat.currentSessionId())
         val deliveries = deliveryInbox.load().filter { it.sessionId == chat.currentSessionId() }
         val timeline = mutableListOf<Pair<Long, () -> Unit>>()
-        val existingTexts = history.map { "${it.role}:${it.text.trim()}" }.toMutableSet()
-        history.takeLast(10).forEach { message -> timeline.add(message.atMs to { conversationMessage(message) }) }
-        val shared = runCatching { WhaleSharedChatStore.list(context) }.getOrDefault(org.json.JSONArray())
-        val sharedStart = (shared.length() - 16).coerceAtLeast(0)
-        for (si in sharedStart until shared.length()) {
-            val row = shared.optJSONObject(si) ?: continue
-            val role = row.optString("role", "")
-            val text = row.optString("text", "").trim()
-            if (text.isEmpty() || (role != "user" && role != "assistant")) continue
-            if (!existingTexts.add("$role:$text")) continue
-            val atMs = row.optLong("atMs", 0L)
-            val syncedMsg = CompanionBubbleChat.Message(role, text, emptyList(), emptyList(), atMs)
-            // 同时合入 history，确保桌宠下一次提问完整继承 App 主界面的最新上下文
-            history.add(syncedMsg)
-            timeline.add(atMs to { conversationMessage(syncedMsg) })
+        val handoffSession = chat.presentationSessionId()?.takeIf { it.startsWith("session-") }
+        val sessionForChat = SharedConversationSync.displaySession(WhaleSharedChatStore.boundSession(context), handoffSession)
+        if (handoffSession == null && WhaleSharedChatStore.boundSession(context).isNullOrBlank()) {
+            runCatching { WhaleSharedChatStore.bindSession(context, sessionForChat) }
         }
-        history.sortBy { it.atMs }
-        while (history.size > 20) history.removeAt(0)
+        if (handoffSession == null) {
+            WhaleSharedChatStore.backfill(context, sessionForChat, history.map {
+                SharedConversationSync.Visible("", it.role, it.text, it.atMs, 0L, "pet")
+            })
+        }
+        val merged = if (handoffSession != null) {
+            history.map { SharedConversationSync.Visible("", it.role, it.text, it.atMs, 0L, "pet") }
+        } else {
+            SharedConversationSync.merge(
+                history.map { SharedConversationSync.Visible("", it.role, it.text, it.atMs, 0L, "pet") },
+                WhaleSharedChatStore.rows(context),
+                sessionForChat,
+                limit = 40,
+            )
+        }
+        val rendered = merged.map { row ->
+            val local = history.lastOrNull {
+                it.role == row.role && SharedConversationSync.normalize(it.text) == SharedConversationSync.normalize(row.text)
+            }
+            (local ?: CompanionBubbleChat.Message(row.role, row.text, emptyList(), emptyList(), row.atMs))
+                .copy(atMs = row.atMs.takeIf { it > 0L } ?: local?.atMs ?: row.atMs)
+        }
+        history.clear()
+        history.addAll(rendered)
+        history.forEach { message -> timeline.add(message.atMs to { conversationMessage(message) }) }
         display.rows.forEach { report -> timeline.add(report.optLong("at") to { workerReport(report); Unit }) }
         deliveries.forEach { item -> timeline.add(item.atMs to {
             val parsed = CompanionBubbleChatPolicy.parseInlineImages(item.text)
@@ -1763,6 +1776,62 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             selectedTool?.let { presentTool?.invoke(it) }
             showLivePartials = context.getSystemService(android.os.PowerManager::class.java).isInteractive
             if (showLivePartials) flushPartial?.invoke()
+            if (handoffSession == null) {
+                var shownSession = WhaleSharedChatStore.boundSession(context) ?: sessionForChat
+                var appLiveView: TextView? = null
+                var appLiveText = ""
+                val poll = object : Runnable {
+                    override fun run() {
+                        if (sharedPoll !== this || closed || root !== panel) return
+                        val boundNow = WhaleSharedChatStore.boundSession(context)
+                        if (!boundNow.isNullOrBlank() && boundNow != shownSession && !boundNow.startsWith("session-")) {
+                            val self = this
+                            handler.post {
+                                if (sharedPoll !== self || closed || root !== panel) return@post
+                                hide()
+                                show()
+                            }
+                            return
+                        }
+                        val fresh = SharedConversationSync.missing(
+                            history.map { SharedConversationSync.Visible("", it.role, it.text, it.atMs, 0L, "pet") },
+                            WhaleSharedChatStore.rows(context),
+                            shownSession,
+                        )
+                        fresh.forEach { row ->
+                            val message = CompanionBubbleChat.Message(row.role, row.text, emptyList(), emptyList(), row.atMs)
+                            history.add(message)
+                            conversationMessage(message)
+                        }
+                        val live = WhaleSharedChatStore.readLive(context)
+                        val appLive = live?.takeIf {
+                            it.source == "app" && (it.sessionId.isEmpty() || it.sessionId == shownSession) && it.text.isNotBlank()
+                        }
+                        if (appLive != null) {
+                            val view = appLiveView ?: bubble(appLive.text, false).also {
+                                appLiveView = it
+                                openReplyViews.add(it)
+                            }
+                            if (appLiveText != appLive.text) {
+                                appLiveText = appLive.text
+                                view.text = CompanionRichText.render(appLive.text, ui)
+                            }
+                        } else {
+                            val view = appLiveView
+                            if (view != null) {
+                                openReplyViews.remove(view)
+                                if (view.parent === content) content.removeView(view)
+                                appLiveView = null
+                                appLiveText = ""
+                            }
+                        }
+                        if (fresh.isNotEmpty() || appLive != null) pinOpenRepliesBelow()
+                        if (sharedPoll === this) handler.postDelayed(this, 1500)
+                    }
+                }
+                sharedPoll = poll
+                handler.postDelayed(poll, 1500)
+            }
             workerInbox.displayed(display,renderedReports)
             deliveryInbox.markSeen(deliveries)
             workerPanel.refreshStatus()
@@ -1920,7 +1989,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
     }
 
     fun followPet() { positionUpdater?.invoke() }
-    fun hide() { inlineTool?.destroy(); inlineTool = null; presentTool = null; selectedTool = null; showLivePartials = false; recoveryDialog?.dismiss(); recoveryDialog = null; renderFollowups = null; renderParallel = null; if (!busy && followups.isEmpty()) sendNext = null; captureDialog?.dismiss(); captureDialog = null; renderLive = null; renderWorkerReport = null; workerPanel.detach(); questionDialog?.dismiss(); questionDialog = null; previewDialog?.dismiss(); previewDialog = null; if (!busy) onState("idle"); positionUpdater = null; val closing = root; root = null; closing?.let { v ->
+    fun hide() { sharedPoll?.let { handler.removeCallbacks(it) }; sharedPoll = null; inlineTool?.destroy(); inlineTool = null; presentTool = null; selectedTool = null; showLivePartials = false; recoveryDialog?.dismiss(); recoveryDialog = null; renderFollowups = null; renderParallel = null; if (!busy && followups.isEmpty()) sendNext = null; captureDialog?.dismiss(); captureDialog = null; renderLive = null; renderWorkerReport = null; workerPanel.detach(); questionDialog?.dismiss(); questionDialog = null; previewDialog?.dismiss(); previewDialog = null; if (!busy) onState("idle"); positionUpdater = null; val closing = root; root = null; closing?.let { v ->
             if (!CompanionStore(context).reduceMotion && v.isAttachedToWindow) {
                 v.animate().cancel()
                 v.animate()

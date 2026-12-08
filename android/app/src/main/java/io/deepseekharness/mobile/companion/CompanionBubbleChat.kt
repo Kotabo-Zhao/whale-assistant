@@ -334,6 +334,15 @@ internal class CompanionBubbleChat(
 
     @Volatile private var activeNativeControl: WhaleNativeAgentEngine.RunControl? = null
     @Volatile var onNativePhase: ((String) -> Unit)? = null
+    private var petLiveAt = 0L
+    private fun notePetLive(sessionId: String, text: String, phase: String, force: Boolean) {
+        val now = android.os.SystemClock.uptimeMillis()
+        if (!force && now - petLiveAt < 400L) return
+        petLiveAt = now
+        val visible = text.trim()
+        if (visible.isEmpty() && phase.isBlank()) return
+        runCatching { WhaleSharedChatStore.publishLive(context, sessionId, "pet", visible, phase) }
+    }
     fun steerNative(note: String): Boolean {
         val c = activeNativeControl ?: return false
         c.steer(note)
@@ -349,9 +358,16 @@ internal class CompanionBubbleChat(
             val priorPairs = history.dropLast(1).map { it.role to it.text }
             val userText = history.last().text
             val streamed = StringBuilder()
-            val nativeSession = sessionId?.takeIf(String::isNotBlank) ?: "whale-pet"
+            val nativeSession = SharedConversationSync.recordSession(WhaleSharedChatStore.boundSession(context), sessionId)
+            if (!nativeSession.startsWith("session-")) WhaleSharedChatStore.bindSession(context, nativeSession)
+            if (sessionId.isNullOrBlank() || SharedConversationSync.isPrivateLane(sessionId.orEmpty())) {
+                sessionId = nativeSession
+                if (topicId.isNullOrBlank() || SharedConversationSync.isPrivateLane(topicId.orEmpty())) topicId = nativeSession
+            }
+            if (sessionScope == null) sessionScope = CompanionBubbleChatPolicy.memoryDigest("shared")
             val control = WhaleNativeAgentEngine.RunControl()
             activeNativeControl = control
+            var livePhase = "thinking"
             val result = try {
                 engine.send(
                     userMessage = userText,
@@ -362,20 +378,34 @@ internal class CompanionBubbleChat(
                             streamed.append(chunk)
                             val raw = streamed.toString()
                             val idx = raw.indexOf("<!--whale_next")
-                            onPartial(if (idx >= 0) raw.substring(0, idx).trimEnd() else raw)
+                            val visible = if (idx >= 0) raw.substring(0, idx).trimEnd() else raw
+                            onPartial(visible)
+                            notePetLive(nativeSession, visible, livePhase, force = false)
                         }
                         override fun onPhase(phase: String) {
+                            livePhase = phase
                             onNativePhase?.invoke(phase)
+                            notePetLive(nativeSession, streamed.toString(), phase, force = true)
                         }
                         override fun onStep(step: WhaleNativeAgentEngine.StepRecord) {
-                            if (step.label.isNotBlank()) onNativePhase?.invoke("step:${step.label}")
+                            if (step.label.isNotBlank()) {
+                                livePhase = "step:${step.label}"
+                                onNativePhase?.invoke(livePhase)
+                            }
                         }
                     },
                     control = control,
                 )
+            } catch (error: Throwable) {
+                WhaleSharedChatStore.clearLive(context, nativeSession, "pet")
+                throw error
             } finally {
                 if (activeNativeControl === control) activeNativeControl = null
             }
+            if (result.reply.isNotBlank()) {
+                WhaleSharedChatStore.appendTurn(context, userText, result.reply, "pet", nativeSession)
+            }
+            WhaleSharedChatStore.clearLive(context, nativeSession, "pet")
             val reply = Reply(
                 text = result.reply,
                 images = emptyList(),

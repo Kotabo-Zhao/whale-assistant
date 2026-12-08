@@ -5079,6 +5079,7 @@ class MobileRuntimePlugin : Plugin() {
                                 message,
                                 result.reply,
                                 "app",
+                                sessionId,
                             )
                         }
                     }
