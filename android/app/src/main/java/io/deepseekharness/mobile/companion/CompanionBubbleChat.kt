@@ -334,6 +334,7 @@ internal class CompanionBubbleChat(
 
     @Volatile private var activeNativeControl: WhaleNativeAgentEngine.RunControl? = null
     @Volatile var onNativePhase: ((String) -> Unit)? = null
+    @Volatile var onApprovalNeeded: ((id: String, tool: String, summary: String) -> Unit)? = null
     fun steerNative(note: String): Boolean {
         val c = activeNativeControl ?: return false
         c.steer(note)
@@ -369,6 +370,9 @@ internal class CompanionBubbleChat(
                         }
                         override fun onStep(step: WhaleNativeAgentEngine.StepRecord) {
                             if (step.label.isNotBlank()) onNativePhase?.invoke("step:${step.label}")
+                        }
+                        override fun onApprovalNeeded(id: String, tool: String, summary: String) {
+                            onApprovalNeeded?.invoke(id, tool, summary)
                         }
                     },
                     control = control,

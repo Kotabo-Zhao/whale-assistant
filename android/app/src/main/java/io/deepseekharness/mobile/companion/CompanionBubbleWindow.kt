@@ -489,12 +489,21 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             syncControls()
             panel.post { positionUpdater?.invoke() }
         }
+        val chatTone = ChatChrome.tokens(ui.styleName, ui.dark)
         val content = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setPadding(dp(6), dp(8), dp(6), dp(8))
+            setPadding(dp(12), dp(8), dp(12), dp(8))
+            clipChildren = true
             gravity = if (showAbove) Gravity.BOTTOM else Gravity.TOP
         }
-        val scroll = ScrollView(context).apply { addView(content); isVerticalScrollBarEnabled = false; setBackgroundColor(ui.canvas) }
+        val scroll = ScrollView(context).apply {
+            addView(content)
+            isVerticalScrollBarEnabled = false
+            isHorizontalScrollBarEnabled = false
+            clipToPadding = true
+            clipChildren = true
+            setBackgroundColor(chatTone.canvas)
+        }
         val bodyHost = android.widget.FrameLayout(context).apply {
             addView(scroll, android.widget.FrameLayout.LayoutParams(-1, -1))
         }
@@ -516,26 +525,18 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             if (bottom - top != oldBottom - oldTop) panel.post { if (root === panel) positionUpdater?.invoke() }
         }
         fun styleBubble(view: android.view.View, isUser: Boolean) {
-            val round = dp(16).toFloat()
-            val tip = dp(5).toFloat()
-            if (isUser) {
-                view.setPadding(dp(13), dp(9), dp(13), dp(9))
-                view.background = ui.shape(ui.primary, 18, null).apply {
-                    cornerRadii = floatArrayOf(round, round, tip, tip, round, round, round, round)
-                }
-                if (view is TextView) view.setTextColor(Color.WHITE)
+            val paint = ChatChrome.bubble(ui.styleName, ui.dark, isUser)
+            view.setPadding(dp(paint.padH), dp(paint.padTop), dp(paint.padH), dp(paint.padBottom))
+            view.background = if (paint.fill == Color.TRANSPARENT && paint.stroke == Color.TRANSPARENT) {
+                null
             } else {
-                view.setPadding(dp(11), dp(9), dp(11), dp(9))
-                val bgCol = ui.answer
-                val strokeCol: Int? = null
-                val inkCol = ui.ink
-                view.background = ui.shape(bgCol, 16, strokeCol).apply {
-                    cornerRadii = floatArrayOf(tip, tip, round, round, round, round, round, round)
-                }
-                if (view is TextView) {
-                    view.setTextColor(inkCol)
-                    view.setLineSpacing(dp(3).toFloat(), 1.16f)
-                }
+                ChatChrome.background(paint.fill, paint.fillEnd, paint.stroke, paint.strokeDp, paint.radii, density)
+            }
+            if (view is TextView) {
+                view.setTextColor(paint.text)
+                view.setLineSpacing(0f, paint.lineHeight)
+                view.setTypeface(view.typeface, if (paint.bold) android.graphics.Typeface.BOLD else android.graphics.Typeface.NORMAL)
+                view.setHorizontallyScrolling(false)
             }
         }
         fun atBottom(): Boolean = scroll.getChildAt(0)?.let { child ->
@@ -545,7 +546,9 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         fun bubble(message: String, isUser: Boolean): TextView {
             val shouldFollow = isUser || atBottom()
             val view = TextView(context).apply {
-                text = CompanionRichText.render(message, ui); textSize = 15f; setTextColor(ui.ink); setLinkTextColor(ui.accent); tag = isUser; maxWidth = if (isUser) width - dp(36) else width - dp(18)
+                text = CompanionRichText.render(message, ui); textSize = 15f; setTextColor(chatTone.ink); setLinkTextColor(ui.accent); tag = isUser
+                val stream = (if (scroll.width > 0) scroll.width else width) - dp(24)
+                maxWidth = if (isUser) (stream * 0.86f).toInt().coerceAtLeast(dp(96)) else stream.coerceAtLeast(dp(96))
                 movementMethod = android.text.method.LinkMovementMethod.getInstance()
                 styleBubble(this, isUser)
             }
@@ -608,7 +611,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 }
             }
             richViews.add(web)
-            content.addView(web, content.indexOfChild(view) + 1, LinearLayout.LayoutParams(width - dp(45), dp(1)).apply {
+            val richWidth = ((if (scroll.width > 0) scroll.width else width) - dp(24)).coerceAtLeast(dp(120))
+            content.addView(web, content.indexOfChild(view) + 1, LinearLayout.LayoutParams(richWidth, dp(1)).apply {
                 gravity = if (isUser) Gravity.END else Gravity.START; bottomMargin = dp(6)
             })
             web.post { if (root === panel) web.loadUrl("file:///android_asset/rich-chat/index.html") }
@@ -847,13 +851,118 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             ordered.forEach { content.addView(it) }
             if (follow) scroll.post { scroll.fullScroll(android.view.View.FOCUS_DOWN) }
         }
+        val jumpToBottom = TextView(context).apply {
+            text = "回到底部"
+            textSize = 12f
+            setTextColor(if (ui.dark) Color.parseColor("#7DD3FC") else Color.parseColor("#0369A1"))
+            setPadding(dp(11), dp(6), dp(11), dp(6))
+            background = ChatChrome.background(
+                if (ui.dark) Color.parseColor("#F2142136") else Color.parseColor("#F0FFFFFF"),
+                if (ui.dark) Color.parseColor("#F2142136") else Color.parseColor("#F0FFFFFF"),
+                if (ui.dark) Color.argb(102, 96, 165, 250) else Color.argb(115, 56, 189, 248),
+                1f,
+                ChatChrome.Radii(999, 999, 999, 999),
+                density,
+            )
+            contentDescription = "回到底部"
+            visibility = android.view.View.GONE
+            setOnClickListener { scroll.fullScroll(android.view.View.FOCUS_DOWN); visibility = android.view.View.GONE }
+        }
+        bodyHost.addView(jumpToBottom, android.widget.FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM or Gravity.END).apply {
+            marginEnd = dp(12)
+            bottomMargin = dp(10)
+        })
+        scroll.setOnScrollChangeListener { _, _, _, _, _ ->
+            jumpToBottom.visibility = if (atBottom()) android.view.View.GONE else android.view.View.VISIBLE
+        }
+        val shownApprovals = mutableSetOf<String>()
+        fun showApproval(id: String, summary: String) {
+            val cleanId = id.trim()
+            if (cleanId.isEmpty() || !shownApprovals.add(cleanId) || root !== panel) return
+            val paint = ChatChrome.approval(ui.styleName, ui.dark)
+            val detail = ui.text("", 12.5f, paint.muted).apply { visibility = android.view.View.GONE }
+            val approve = TextView(context)
+            val decline = TextView(context)
+            fun button(view: TextView, label: String, primary: Boolean) {
+                view.text = label
+                view.textSize = 13.5f
+                view.gravity = Gravity.CENTER
+                view.minHeight = dp(36)
+                view.setPadding(dp(16), 0, dp(16), 0)
+                view.setTextColor(if (primary) paint.primaryText else paint.ink)
+                view.background = ChatChrome.background(
+                    if (primary) paint.primaryFill else chatTone.surface,
+                    if (primary) paint.primaryFill else chatTone.surface,
+                    if (primary) Color.TRANSPARENT else paint.stroke,
+                    if (primary) 0f else 1f,
+                    ChatChrome.Radii(999, 999, 999, 999),
+                    density,
+                )
+                view.isFocusable = true
+                view.isClickable = true
+            }
+            button(approve, "批准", true)
+            button(decline, "先不做", false)
+            fun settle(state: String) {
+                approve.isEnabled = false
+                decline.isEnabled = false
+                approve.visibility = android.view.View.GONE
+                decline.visibility = android.view.View.GONE
+                val line = ChatChrome.approvalDetail(state)
+                detail.text = line
+                detail.visibility = if (line.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
+            }
+            fun tap(accept: Boolean) {
+                if (!approve.isEnabled) return
+                approve.isEnabled = false
+                decline.isEnabled = false
+                executor.execute {
+                    val status = runCatching {
+                        CompanionDashboard(context).execute(
+                            org.json.JSONObject().put("operation", "resolveToolApproval").put("id", cleanId).put("accept", accept),
+                        ).optString("status")
+                    }.getOrNull().orEmpty().ifBlank { if (accept) "accepted" else "declined" }
+                    handler.post { if (root === panel) settle(status) }
+                }
+            }
+            approve.setOnClickListener { tap(true) }
+            decline.setOnClickListener { tap(false) }
+            val actions = LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(approve)
+                addView(decline, LinearLayout.LayoutParams(-2, -2).apply { marginStart = dp(8) })
+            }
+            val card = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(16), dp(14), dp(16), dp(14))
+                background = ChatChrome.background(paint.fill, paint.fill, paint.stroke, paint.strokeDp, ChatChrome.Radii(paint.radiusDp, paint.radiusDp, paint.radiusDp, paint.radiusDp), density)
+                addView(ui.text("需要你确认", 15f, paint.ink, true))
+                addView(ui.text(summary.ifBlank { "这个操作需要你点头才会继续。" }, 13.5f, paint.muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
+            }
+            content.addView(card, LinearLayout.LayoutParams(-1, -2).apply { bottomMargin = dp(8) })
+            openReplyViews.add(card)
+            pinOpenRepliesBelow()
+            if (atBottom()) scroll.post { scroll.fullScroll(android.view.View.FOCUS_DOWN) }
+        }
+        chat.onApprovalNeeded = { id, _, summary ->
+            handler.post { if (root === panel) showApproval(id, summary) }
+        }
+        val approvalSession = chat.presentationSessionId()?.takeIf { it.isNotBlank() } ?: "whale-pet"
+        runCatching { WhaleApprovalGate.list(context, approvalSession) }.getOrNull()?.let { pending ->
+            for (index in 0 until pending.length()) {
+                val row = pending.optJSONObject(index) ?: continue
+                showApproval(row.optString("id"), row.optString("summary"))
+            }
+        }
         if (busy) {
             (inFlightUser ?: chat.pendingUser)?.let { bubble(it, true) }
             bargeInNotes.forEach { note ->
                 bubble(note, true).also { view -> renderCompleted(view, note, true) }
             }
             val live = bubble(mainQuestion ?: liveText.ifBlank { "•••" }, false)
-            openReplyViews.clear()
             openReplyViews.add(live)
             renderLive = { text -> live.text = text; panel.post { positionUpdater?.invoke() } }
         }
@@ -888,13 +997,31 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             val pad = dp(6)
             setPadding(pad, pad, pad, pad)
             contentDescription = ui.string(R.string.pet_ui_send)
-            background = ui.action(ui.soft, 19)
+            val sendPaint = ChatChrome.composer(ui.styleName, ui.dark)
+            setColorFilter(sendPaint.sendText)
+            background = ChatChrome.background(
+                sendPaint.sendFill,
+                sendPaint.sendFill,
+                sendPaint.sendStroke,
+                if (sendPaint.sendStroke == Color.TRANSPARENT) 0f else 1.8f,
+                ChatChrome.Radii(sendPaint.sendRadiusDp, sendPaint.sendRadiusDp, sendPaint.sendRadiusDp, sendPaint.sendRadiusDp),
+                density,
+            )
             isFocusable = true; isClickable = true
             isEnabled = !busy || inFlightUser != null
         }
         val footer = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL; gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(6), dp(4), dp(5), dp(4)); background = ui.shape(ui.canvas, 24, ui.line)
+            val bar = ChatChrome.composer(ui.styleName, ui.dark)
+            setPadding(dp(6), dp(4), dp(5), dp(4))
+            background = ChatChrome.background(
+                bar.fill,
+                bar.fill,
+                bar.stroke,
+                bar.strokeDp,
+                ChatChrome.Radii(bar.radiusDp, bar.radiusDp, bar.radiusDp, bar.radiusDp),
+                density,
+            )
         }
 
         val continueButton = TextView(context).apply {
@@ -1387,7 +1514,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 setPadding(dp(4), dp(6), dp(4), dp(4))
             } else null
             val vectorSpinner = if (root === panel) WhaleVectorStatusView(context) else null
-            val waitLabel = if (root === panel) ui.text(WorkStatusPhrase.THINKING, 13f, if (ui.dark) Color.parseColor("#DBEAFE") else Color.parseColor("#17324D")).apply {
+            val waitLabel = if (root === panel) ui.text(WorkStatusPhrase.THINKING, 14f, chatTone.ink).apply {
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             } else null
@@ -1920,7 +2047,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
     }
 
     fun followPet() { positionUpdater?.invoke() }
-    fun hide() { inlineTool?.destroy(); inlineTool = null; presentTool = null; selectedTool = null; showLivePartials = false; recoveryDialog?.dismiss(); recoveryDialog = null; renderFollowups = null; renderParallel = null; if (!busy && followups.isEmpty()) sendNext = null; captureDialog?.dismiss(); captureDialog = null; renderLive = null; renderWorkerReport = null; workerPanel.detach(); questionDialog?.dismiss(); questionDialog = null; previewDialog?.dismiss(); previewDialog = null; if (!busy) onState("idle"); positionUpdater = null; val closing = root; root = null; closing?.let { v ->
+    fun hide() { chat.onApprovalNeeded = null; inlineTool?.destroy(); inlineTool = null; presentTool = null; selectedTool = null; showLivePartials = false; recoveryDialog?.dismiss(); recoveryDialog = null; renderFollowups = null; renderParallel = null; if (!busy && followups.isEmpty()) sendNext = null; captureDialog?.dismiss(); captureDialog = null; renderLive = null; renderWorkerReport = null; workerPanel.detach(); questionDialog?.dismiss(); questionDialog = null; previewDialog?.dismiss(); previewDialog = null; if (!busy) onState("idle"); positionUpdater = null; val closing = root; root = null; closing?.let { v ->
             if (!CompanionStore(context).reduceMotion && v.isAttachedToWindow) {
                 v.animate().cancel()
                 v.animate()

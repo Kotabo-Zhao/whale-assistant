@@ -1,0 +1,59 @@
+package io.deepseekharness.mobile.companion
+
+import android.graphics.Color
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/** 桌宠气泡、输入条和批准卡文案跟 App 主对话的 stitch 主题对齐。 */
+class ChatChromeTest {
+    @Test
+    fun cuteUserIsAGlassPillAndAssistantIsBorderlessProse() {
+        val user = ChatChrome.bubble("cute", dark = false, user = true)
+        val assistant = ChatChrome.bubble("cute", dark = false, user = false)
+        assertEquals(ChatChrome.Radii(26, 26, 8, 26), user.radii)
+        assertEquals(Color.WHITE, user.text)
+        assertTrue(user.fill != user.fillEnd)
+        assertEquals(Color.TRANSPARENT, assistant.fill)
+        assertEquals(Color.TRANSPARENT, assistant.stroke)
+        assertEquals(1.65f, assistant.lineHeight)
+        assertEquals(999, ChatChrome.composer("cute", dark = false).radiusDp)
+    }
+
+    @Test
+    fun simpleUserIsASharpBlockAndDarkInvertsIt() {
+        val light = ChatChrome.bubble("simple", dark = false, user = true)
+        val dark = ChatChrome.bubble("simple", dark = true, user = true)
+        assertEquals(ChatChrome.Radii(4, 4, 4, 4), light.radii)
+        assertEquals(0xFF141517.toInt(), light.fill)
+        assertEquals(Color.WHITE, light.text)
+        assertEquals(0xFFF2F2EE.toInt(), dark.fill)
+        assertEquals(0xFF111214.toInt(), dark.text)
+        assertEquals(Color.TRANSPARENT, ChatChrome.bubble("simple", dark = false, user = false).fill)
+        assertEquals(4, ChatChrome.composer("simple", dark = false).radiusDp)
+    }
+
+    @Test
+    fun usagiAndPixelKeepTheirOwnUserFrames() {
+        val usagi = ChatChrome.bubble("usagi", dark = false, user = true)
+        assertEquals(0xFFFFE478.toInt(), usagi.fill)
+        assertEquals(0xFF3D2616.toInt(), usagi.text)
+        assertEquals(0xFF3D2616.toInt(), usagi.stroke)
+        assertEquals(Color.TRANSPARENT, ChatChrome.bubble("usagi", dark = true, user = false).fill)
+        val pixel = ChatChrome.bubble("pixel", dark = false, user = true)
+        assertEquals(0xFF0D4B5C.toInt(), pixel.fill)
+        assertEquals(0xFFF2C94C.toInt(), pixel.stroke)
+        assertEquals(ChatChrome.Radii(0, 0, 0, 0), pixel.radii)
+        assertEquals(0, ChatChrome.composer("pixel", dark = true).radiusDp)
+    }
+
+    @Test
+    fun approvalCopyMatchesTheAppCard() {
+        assertEquals("", ChatChrome.approvalDetail("pending"))
+        assertEquals("已批准，正在执行。", ChatChrome.approvalDetail("accepted"))
+        assertEquals("已取消这次操作。", ChatChrome.approvalDetail("declined"))
+        assertEquals("任务已停止，这次确认不再执行。", ChatChrome.approvalDetail("cancelled"))
+        assertEquals(24, ChatChrome.approval("cute", dark = false).radiusDp)
+        assertEquals(4, ChatChrome.approval("simple", dark = false).radiusDp)
+    }
+}

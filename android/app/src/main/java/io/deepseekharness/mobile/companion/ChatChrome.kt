@@ -1,0 +1,259 @@
+package io.deepseekharness.mobile.companion
+
+import android.graphics.Color
+import android.graphics.drawable.GradientDrawable
+import kotlin.math.roundToInt
+
+/**
+ * 桌宠对话表面跟 App 主对话用同一套外观。
+ * 数字对齐 src/whale-stitch-themes.css（最后加载、盖过前面的气泡样式）：
+ * 用户气泡按 cute / simple / usagi / pixel 分，助手回复是无底色正文，输入条是胶囊。
+ */
+internal object ChatChrome {
+    data class Tokens(
+        val canvas: Int,
+        val ink: Int,
+        val muted: Int,
+        val surface: Int,
+    )
+
+    data class Radii(val topLeft: Int, val topRight: Int, val bottomRight: Int, val bottomLeft: Int)
+
+    data class Bubble(
+        val fill: Int,
+        val fillEnd: Int,
+        val text: Int,
+        val stroke: Int,
+        val strokeDp: Float,
+        val radii: Radii,
+        val padH: Int,
+        val padTop: Int,
+        val padBottom: Int,
+        val lineHeight: Float,
+        val bold: Boolean,
+    )
+
+    data class Composer(
+        val fill: Int,
+        val stroke: Int,
+        val strokeDp: Float,
+        val radiusDp: Int,
+        val sendFill: Int,
+        val sendText: Int,
+        val sendStroke: Int,
+        val sendRadiusDp: Int,
+    )
+
+    data class Approval(
+        val fill: Int,
+        val ink: Int,
+        val muted: Int,
+        val stroke: Int,
+        val strokeDp: Float,
+        val radiusDp: Int,
+        val primaryFill: Int,
+        val primaryText: Int,
+    )
+
+    fun tokens(style: String, dark: Boolean): Tokens = when (style) {
+        "simple" -> if (dark) Tokens(0xFF111214.toInt(), 0xFFF2F2EE.toInt(), 0xFF8C8F96.toInt(), 0xFF18191C.toInt())
+        else Tokens(0xFFF8F8F5.toInt(), 0xFF111214.toInt(), 0xFF6B6D70.toInt(), 0xFFFFFFFF.toInt())
+        "usagi" -> if (dark) Tokens(0xFF1D1712.toInt(), 0xFFF5ECDC.toInt(), 0xFFAD9A82.toInt(), 0xFF292019.toInt())
+        else Tokens(0xFFFFF7E2.toInt(), 0xFF3D2616.toInt(), 0xFF7D614B.toInt(), 0xFFFFFDF7.toInt())
+        "pixel" -> if (dark) Tokens(0xFF0B081A.toInt(), 0xFFF3EFE6.toInt(), 0xFF9893B5.toInt(), 0xFF151128.toInt())
+        else Tokens(0xFFF0EBD8.toInt(), 0xFF1A1626.toInt(), 0xFF5A546D.toInt(), 0xFFFAF6E8.toInt())
+        else -> if (dark) Tokens(0xFF061126.toInt(), 0xFFEEF5FF.toInt(), 0xFF98B2D8.toInt(), 0xFF101E3A.toInt())
+        else Tokens(0xFFDCEEFF.toInt(), 0xFF0F223D.toInt(), 0xFF516888.toInt(), 0xFFFFFFFF.toInt())
+    }
+
+    fun bubble(style: String, dark: Boolean, user: Boolean): Bubble {
+        val tone = tokens(style, dark)
+        if (!user) return assistant(style, dark, tone)
+        return when (style) {
+            "simple" -> if (dark) {
+                solid(0xFFF2F2EE.toInt(), 0xFF111214.toInt(), Radii(4, 4, 4, 4), 15, 11, 11, 1.45f, false)
+            } else {
+                solid(0xFF141517.toInt(), Color.WHITE, Radii(4, 4, 4, 4), 15, 11, 11, 1.45f, false)
+            }
+            "usagi" -> solid(
+                0xFFFFE478.toInt(),
+                0xFF3D2616.toInt(),
+                Radii(18, 20, 4, 18),
+                14,
+                10,
+                10,
+                1.45f,
+                true,
+                stroke = if (dark) 0xFFF0CF8E.toInt() else 0xFF3D2616.toInt(),
+                strokeDp = 1.8f,
+            )
+            "pixel" -> solid(
+                0xFF0D4B5C.toInt(),
+                0xFFF3EFE6.toInt(),
+                Radii(0, 0, 0, 0),
+                14,
+                10,
+                10,
+                1.45f,
+                false,
+                stroke = 0xFFF2C94C.toInt(),
+                strokeDp = 2f,
+            )
+            else -> Bubble(
+                fill = argb(230, 24, 104, 242),
+                fillEnd = argb(219, 69, 182, 255),
+                text = Color.WHITE,
+                stroke = argb(158, 255, 255, 255),
+                strokeDp = 1f,
+                radii = Radii(26, 26, 8, 26),
+                padH = 14,
+                padTop = 10,
+                padBottom = 10,
+                lineHeight = 1.45f,
+                bold = false,
+            )
+        }
+    }
+
+    fun composer(style: String, dark: Boolean): Composer {
+        val tone = tokens(style, dark)
+        return when (style) {
+            "simple" -> Composer(
+                fill = Color.TRANSPARENT,
+                stroke = Color.TRANSPARENT,
+                strokeDp = 0f,
+                radiusDp = 4,
+                sendFill = if (dark) 0xFFF05A2B.toInt() else 0xFFD9481E.toInt(),
+                sendText = Color.WHITE,
+                sendStroke = Color.TRANSPARENT,
+                sendRadiusDp = 4,
+            )
+            "usagi" -> Composer(
+                fill = tone.surface,
+                stroke = if (dark) 0xFFF0CF8E.toInt() else 0xFF3D2616.toInt(),
+                strokeDp = 1.8f,
+                radiusDp = 999,
+                sendFill = 0xFFFFE478.toInt(),
+                sendText = 0xFF3D2616.toInt(),
+                sendStroke = 0xFF3D2616.toInt(),
+                sendRadiusDp = 999,
+            )
+            "pixel" -> Composer(
+                fill = tone.surface,
+                stroke = if (dark) 0xFF3C3366.toInt() else 0xFF1A1626.toInt(),
+                strokeDp = 2f,
+                radiusDp = 0,
+                sendFill = 0xFF44C97E.toInt(),
+                sendText = 0xFF0B081A.toInt(),
+                sendStroke = 0xFF090612.toInt(),
+                sendRadiusDp = 0,
+            )
+            else -> Composer(
+                fill = if (dark) argb(153, 16, 30, 58) else argb(153, 255, 255, 255),
+                stroke = if (dark) argb(76, 210, 236, 255) else argb(235, 255, 255, 255),
+                strokeDp = 1.25f,
+                radiusDp = 999,
+                sendFill = if (dark) 0xFF52A8FF.toInt() else 0xFF1868F2.toInt(),
+                sendText = Color.WHITE,
+                sendStroke = argb(184, 255, 255, 255),
+                sendRadiusDp = 999,
+            )
+        }
+    }
+
+    fun approval(style: String, dark: Boolean): Approval {
+        val tone = tokens(style, dark)
+        val composer = composer(style, dark)
+        return when (style) {
+            "simple" -> Approval(tone.surface, tone.ink, tone.muted, if (dark) argb(46, 255, 255, 255) else 0xFFD4D4CC.toInt(), 1f, 4, composer.sendFill, composer.sendText)
+            "usagi" -> Approval(tone.surface, tone.ink, tone.muted, composer.stroke, 1.8f, 16, composer.sendFill, composer.sendText)
+            "pixel" -> Approval(tone.surface, tone.ink, tone.muted, composer.stroke, 2f, 0, composer.sendFill, composer.sendText)
+            else -> Approval(
+                fill = composer.fill,
+                ink = tone.ink,
+                muted = tone.muted,
+                stroke = composer.stroke,
+                strokeDp = 1.25f,
+                radiusDp = 24,
+                primaryFill = composer.sendFill,
+                primaryText = Color.WHITE,
+            )
+        }
+    }
+
+    /** 和 src/chat/whaleMessageParts.ts 的 approvalCardCopy 同一套终态文案。 */
+    fun approvalDetail(state: String): String = when (state) {
+        "pending" -> ""
+        "accepted" -> "已批准，正在执行。"
+        "declined" -> "已取消这次操作。"
+        "cancelled" -> "任务已停止，这次确认不再执行。"
+        "expired" -> "这条确认已过期，没有执行。"
+        "already" -> "已经确认过了，没有再次执行。"
+        else -> "任务已经结束，这次点击没有再执行。"
+    }
+
+    fun background(fill: Int, fillEnd: Int, stroke: Int, strokeDp: Float, radii: Radii, density: Float): GradientDrawable {
+        val drawable = if (fillEnd != fill) {
+            GradientDrawable(GradientDrawable.Orientation.TL_BR, intArrayOf(fill, fillEnd))
+        } else {
+            GradientDrawable().apply { setColor(fill) }
+        }
+        val tl = radii.topLeft * density
+        val tr = radii.topRight * density
+        val br = radii.bottomRight * density
+        val bl = radii.bottomLeft * density
+        drawable.cornerRadii = floatArrayOf(tl, tl, tr, tr, br, br, bl, bl)
+        if (strokeDp > 0f && stroke != Color.TRANSPARENT) {
+            drawable.setStroke((strokeDp * density).roundToInt().coerceAtLeast(1), stroke)
+        }
+        return drawable
+    }
+
+    private fun assistant(style: String, dark: Boolean, tone: Tokens): Bubble {
+        if (style == "pixel") {
+            return solid(
+                tone.surface,
+                tone.ink,
+                Radii(0, 0, 0, 0),
+                14,
+                10,
+                10,
+                1.55f,
+                false,
+                stroke = if (dark) 0xFF3C3366.toInt() else 0xFF1A1626.toInt(),
+                strokeDp = 2f,
+            )
+        }
+        val padBottom = if (style == "simple") 8 else 6
+        val padH = if (style == "simple") 0 else 4
+        return Bubble(
+            fill = Color.TRANSPARENT,
+            fillEnd = Color.TRANSPARENT,
+            text = tone.ink,
+            stroke = Color.TRANSPARENT,
+            strokeDp = 0f,
+            radii = Radii(0, 0, 0, 0),
+            padH = padH,
+            padTop = 4,
+            padBottom = padBottom,
+            lineHeight = if (style == "simple") 1.66f else 1.65f,
+            bold = false,
+        )
+    }
+
+    private fun argb(alpha: Int, red: Int, green: Int, blue: Int): Int =
+        (alpha shl 24) or (red shl 16) or (green shl 8) or blue
+
+    private fun solid(
+        fill: Int,
+        text: Int,
+        radii: Radii,
+        padH: Int,
+        padTop: Int,
+        padBottom: Int,
+        lineHeight: Float,
+        bold: Boolean,
+        stroke: Int = Color.TRANSPARENT,
+        strokeDp: Float = 0f,
+    ) = Bubble(fill, fill, text, stroke, strokeDp, radii, padH, padTop, padBottom, lineHeight, bold)
+}
