@@ -308,9 +308,9 @@ describe('WhaleChatScreen', () => {
     window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-approval')
     const dashboard = vi.fn((req: { operation?: string }) => {
       if (req.operation === 'resolveToolApproval') {
-        return { ok: false, status: 'completed', executed: false }
+        return Promise.resolve({ ok: false, status: 'completed', executed: false })
       }
-      return {}
+      return Promise.resolve({})
     })
     render(
       <WhaleChatScreen
