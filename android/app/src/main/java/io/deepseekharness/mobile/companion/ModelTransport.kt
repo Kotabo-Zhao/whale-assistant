@@ -20,6 +20,8 @@ internal interface ModelTransport {
         val tools: JSONArray?,
         val stream: Boolean,
         val includeUsageOption: Boolean = true,
+        /** DeepSeek `reasoning_effort`。空则不写这个字段，避免非官方接口收到未知枚举。 */
+        val reasoningEffort: String? = null,
     )
 
     data class Reply(
@@ -44,19 +46,26 @@ internal interface ModelTransport {
     fun complete(call: Call, hooks: Hooks = object : Hooks {}): Reply
 }
 
+/** 组装对话补全请求体。思考强度只在调用方已经判定该主机支持时写入。 */
+internal fun buildChatCompletionBody(call: ModelTransport.Call): JSONObject {
+    val body = JSONObject()
+        .put("model", call.model)
+        .put("messages", call.messages)
+        .put("stream", call.stream)
+    if (call.stream && call.includeUsageOption) {
+        body.put("stream_options", JSONObject().put("include_usage", true))
+    }
+    if (call.tools != null && call.tools.length() > 0) {
+        body.put("tools", call.tools)
+        body.put("tool_choice", "auto")
+    }
+    applyThinkingRequest(body, ThinkingRequestPatch(reasoningEffort = call.reasoningEffort))
+    return body
+}
+
 internal class HttpModelTransport : ModelTransport {
     override fun complete(call: ModelTransport.Call, hooks: ModelTransport.Hooks): ModelTransport.Reply {
-        val body = JSONObject()
-            .put("model", call.model)
-            .put("messages", call.messages)
-            .put("stream", call.stream)
-        if (call.stream && call.includeUsageOption) {
-            body.put("stream_options", JSONObject().put("include_usage", true))
-        }
-        if (call.tools != null && call.tools.length() > 0) {
-            body.put("tools", call.tools)
-            body.put("tool_choice", "auto")
-        }
+        val body = buildChatCompletionBody(call)
         val conn = (URL(call.url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"
             connectTimeout = 20_000

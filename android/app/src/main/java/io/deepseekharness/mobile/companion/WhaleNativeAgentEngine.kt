@@ -174,6 +174,8 @@ internal class WhaleNativeAgentEngine(
     private val httpTransport by lazy { HttpModelTransport() }
     @Volatile private var activeScene = "chat"
     @Volatile private var activeBudgetKey = ""
+    /** 这一轮显式带上的档位。为空时每次请求再读持久化偏好。 */
+    @Volatile private var runThinkingEffort: ThinkingEffort? = null
     private var liveHashes: List<String> = emptyList()
     private var livePrefixFresh: Boolean = false
     private var pendingBreakReason: String = ""
@@ -198,7 +200,9 @@ internal class WhaleNativeAgentEngine(
         lastAssistantTurnId: String? = null,
         resetSession: Boolean = false,
         assistantTurnId: String? = null,
+        thinkingEffort: String? = null,
     ): ChatResult {
+        bindThinkingEffort(thinkingEffort)
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
         activeScene = if (isWorkerSession) "worker" else "chat"
@@ -1149,6 +1153,18 @@ internal class WhaleNativeAgentEngine(
         )
     }
 
+    private fun bindThinkingEffort(raw: String?) {
+        val parsed = ThinkingEffort.parseOrNull(raw) ?: return
+        runThinkingEffort = parsed
+        runCatching { ThinkingEffortStore.from(app).write(parsed) }
+    }
+
+    private fun thinkingPatch(url: String): ThinkingRequestPatch {
+        val override = runThinkingEffort
+        val stored = if (override != null) null else runCatching { ThinkingEffortStore.from(app).readRaw() }.getOrNull()
+        return ThinkingEffortPolicy.agentPatch(url, stored, override)
+    }
+
     private data class Endpoint(val url: String, val apiKey: String, val model: String)
 
     private fun resolveEndpoints(
@@ -1499,6 +1515,7 @@ internal class WhaleNativeAgentEngine(
                 tools = toolsArray,
                 stream = listener != null,
                 includeUsageOption = includeUsageOption,
+                reasoningEffort = thinkingPatch(endpoint.url).reasoningEffort,
             ),
             object : ModelTransport.Hooks {
                 override fun onDelta(text: String) { listener?.onDelta(text) }

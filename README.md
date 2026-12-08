@@ -58,7 +58,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 │  · simple / cute / usagi / pixel 四套界面风格 · 4 大设置分组      │
 │  · 统一深蓝气泡卡片 · App ↔ 桌宠秒级双向同步 · 实时执行计划条      │
 └──────────────────────────▲───────────────────────────────────────┘
-                           │ MobileRuntimePlugin（138 个 Bridge 方法）
+                           │ MobileRuntimePlugin（140 个 Bridge 方法）
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│

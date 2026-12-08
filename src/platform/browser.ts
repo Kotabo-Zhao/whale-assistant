@@ -50,6 +50,7 @@ import type {
 import { ALWAYS_ALLOWED_ACCESSIBILITY_PACKAGES, DIAGNOSTIC_RETENTION_DEFAULT, MAX_STORAGE_DIRECTORIES, MODEL_PROVIDER_IDS } from './types'
 import { validateSelfCheckOperation, type SelfCheckOperation, type SelfCheckReport } from '../runtimeSelfCheck'
 import { assertMailboxSubdirectory, assertAccessibilityAutomationAction, assertAccessibilityAutomationAppConfigInput, assertAccessibilityAutomationRuleInput, assertAccessibilityPackageName, assertAccessibilityRuleId, assertAccessibilityRuleWriteMode, assertBooleanFlag, assertRuntimeVersionPinTarget, assertRuntimeVersionTarget, assertSessionId, assertStorageDirPath, validateAccessibilityPasswordInput, validateDeviceCommand, validateDeviceCommandParam, validateSettings, validateSettingsUpdate, validateRuntimeSource, validatePluginCleanupRequest } from './validation'
+import { explicitThinkingEffort, readThinkingEffort, saveThinkingEffort } from '../chat/thinkingIntensity'
 
 const SETTINGS_KEY = 'dsh-mobile-settings-v1'
 /** 文档里的固定投递区路径；浏览器预览只用来**展示**，不声称它可用（见 getMailboxState）。 */
@@ -830,6 +831,15 @@ export function createBrowserBridge(): RuntimeBridge {
           { id: 'deepseek-v4-flash', name: 'DeepSeek V4 Flash' },
         ],
       })
+    },
+    getThinkingEffort: () => {
+      const saved = explicitThinkingEffort()
+      return Promise.resolve({ effort: saved ?? readThinkingEffort(), saved: saved !== null })
+    },
+    setThinkingEffort: effort => {
+      const saved = saveThinkingEffort(effort)
+      if (!saved) return Promise.reject(new Error('不支持的思考强度'))
+      return Promise.resolve({ effort: saved })
     },
     whaleNativeChat: request => Promise.resolve({
       reply: `（浏览器预览模式）已收到：${request.message}`,
