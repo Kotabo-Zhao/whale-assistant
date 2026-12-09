@@ -465,8 +465,7 @@ print("__WHALE_MCP_RES__" + json.dumps(res, ensure_ascii=False, default=str))
             .put("ok", true)
             .put("server", target.getString("id"))
             .put("uri", cleanUri)
-            .put("content", textParts.joinToString("
-").take(12_000))
+            .put("content", textParts.joinToString("\n").take(12_000))
     }
 
     private fun findServer(context: Context, serverId: String): JSONObject {

@@ -166,11 +166,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 }
                 val roleEnrichedTask = buildString {
                     append("[小队角色分工] ").append(resolvedRole.charter)
-                    append("
-[共享黑板交接键] ").append(cleanHandoffKey)
-                    append("（执行过程中也可随时用 whale_worker_board 写入或读取其他队员的中间产物）
-
-")
+                    append("\n[共享黑板交接键] ").append(cleanHandoffKey)
+                    append("（执行过程中也可随时用 whale_worker_board 写入或读取其他队员的中间产物）\n\n")
                     append(task)
                 }
                 launchNativeLongWorker(

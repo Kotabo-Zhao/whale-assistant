@@ -58,7 +58,7 @@ internal object WhaleNativeWorkerPool {
         companion object {
             fun resolve(rawRole: String?, mode: String = "", title: String = "", task: String = ""): AgentRole {
                 val clean = rawRole.orEmpty().trim().lowercase()
-                entries.firstOrNull { it.code == clean || it.label == clean }?.let { return it }
+                AgentRole.values().firstOrNull { it.code == clean || it.label == clean }?.let { return it }
                 val haystack = "$title $task".lowercase()
                 return when {
                     haystack.contains("规划") || haystack.contains("拆解") || haystack.contains("方案") || haystack.contains("plan") || haystack.contains("架构") -> PLANNER
