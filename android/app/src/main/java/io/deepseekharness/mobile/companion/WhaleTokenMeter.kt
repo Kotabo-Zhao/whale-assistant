@@ -215,7 +215,11 @@ internal object WhaleTokenMeter {
         val current = snapshot(context)
         if (addPrompt == 0L && addCompletion == 0L) return current
         val addMicroYuan = estimateCostMicroYuan(addPrompt, addCompletion, addCacheHit, model)
-        if (taskKey.isNotEmpty()) TaskBudgetLedger.note(taskKey, addPrompt + addCompletion)
+        if (taskKey.isNotEmpty()) {
+            val uncachedPrompt = (addPrompt - addCacheHit).coerceAtLeast(0L)
+            val effectiveBudgetTokens = uncachedPrompt + (addCacheHit / 5L) + addCompletion
+            TaskBudgetLedger.note(taskKey, effectiveBudgetTokens.coerceAtLeast(1L))
+        }
         runCatching { QuietMetricsStore.addTokens(context, addPrompt + addCompletion, addMicroYuan) }
         val next = current.copy(
             promptTokens = current.promptTokens + addPrompt,

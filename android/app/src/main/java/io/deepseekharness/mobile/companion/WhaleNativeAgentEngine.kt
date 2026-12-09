@@ -1795,7 +1795,7 @@ internal class WhaleNativeAgentEngine(
             }
         }
         private const val MAX_TOOL_ROUNDS = 64
-        private const val MAX_WORKER_TOOL_ROUNDS = 96
+        private const val MAX_WORKER_TOOL_ROUNDS = 160
         private val parallelToolPool = Executors.newFixedThreadPool(4) { runnable ->
             Thread(runnable, "whale-parallel-tool").apply { isDaemon = true }
         }

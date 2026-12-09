@@ -4,8 +4,8 @@ import java.util.concurrent.ConcurrentHashMap
 
 /** 每个后台任务的 token 和时长上限。超出就停下来问，而不是一直跑。 */
 internal object TaskBudgetPolicy {
-    const val TOKEN_CAP = 600_000L
-    const val TIME_CAP_MS = 25L * 60L * 1000L
+    const val TOKEN_CAP = 2_400_000L
+    const val TIME_CAP_MS = 45L * 60L * 1000L
 
     enum class Verdict { CONTINUE, PAUSE }
 

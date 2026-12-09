@@ -472,8 +472,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [voiceNote, setVoiceNote] = useState('')
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const [syncedBondStage, setSyncedBondStage] = useState('')
-  const [liveVoiceReadout, setLiveVoiceReadout] = useState(false)
-  const lastSpokenIdRef = useRef<string>('')
   const activeRequestRef = useRef<string | null>(null)
   const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
@@ -708,23 +706,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     [sessions, activeId],
   )
   const messages = currentSession.messages
-  useEffect(() => {
-    if (!liveVoiceReadout || sending) return
-    const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant' && m.text.trim().length > 0)
-    if (!lastAssistant || lastAssistant.id === lastSpokenIdRef.current) return
-    lastSpokenIdRef.current = lastAssistant.id
-    try {
-      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
-        window.speechSynthesis.cancel()
-        const plain = lastAssistant.text.replace(/```[\s\S]*?```/g, ' ').replace(/[*#`_~>-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220)
-        if (plain) {
-          const u = new SpeechSynthesisUtterance(plain)
-          u.lang = 'zh-CN'
-          window.speechSynthesis.speak(u)
-        }
-      }
-    } catch { /* ignore local TTS unsupported */ }
-  }, [liveVoiceReadout, sending, messages])
   // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
   // 避免流式气泡画在后发的用户消息上面。
   const transcript = useMemo(() => orderTranscript([
@@ -2138,19 +2119,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           <span className="whale-live-mood-pill">
             {liveMood.moodLabel}{syncedBondStage ? ` · ${syncedBondStage}` : ''}
           </span>
-          <button
-            type="button"
-            className={`whale-live-voice-toggle${liveVoiceReadout ? ' is-active' : ''}`}
-            onClick={() => {
-              const next = !liveVoiceReadout
-              setLiveVoiceReadout(next)
-              if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
-                try { window.speechSynthesis.cancel() } catch { /* ignore */ }
-              }
-            }}
-          >
-            {liveVoiceReadout ? t('语音播报：开') : t('语音播报：关')}
-          </button>
         </div>
       )}
 
