@@ -1,5 +1,16 @@
-# Design System: Whale Assistant — Pixel (16-Bit HD-2D Octopath Collector RPG)
-- **Stitch Project**: `projects/10047438991289423173`
-- **Audited Screen (GEMINI_3_8_FLASH v5)**: `d69e7c5847b04aa48d5d943e093d23d8`
-- **Visual World**: Deep starry midnight-indigo (`#0B081A`, parchment `#F0EBD8` in Light Mode) with 2px pixel starfield, strictly `0px` sharp corners, double-pixel beveled RPG frames, and hard stepped shadows (`3px 3px 0 #05040A`).
-- **Signature Craft**: Gold-rimmed royal-teal RPG user dialogue box (`#0D4B5C`), bright pixel-gold (`#F2C94C`) Quest Log ribbon header & `▶` pixel cursor on completed rows, beveled pixel-emerald (`#44C97E`) send key, solid 16-bit cartridge 2-tab bottom bar.
+# Design System: Whale Assistant — Pixel (Final Fantasy × Yoshitaka Amano / 最终幻想·天野幻想绘卷)
+- **Art Direction**: Rebuilt from scratch around the classic 16-bit **Final Fantasy (FF IV / V / VI / Pixel Remaster)** JRPG UI architecture fused with **Yoshitaka Amano (天野喜孝)** watercolor-and-ink fantasy aesthetics.
+- **Dark Mode — 星穹魔导夜 (Astral Crystal Night)**:
+  - Canvas: Deep sumi-indigo `#060917` with ethereal cobalt nebula wash and delicate antique-gold (`#D8B467`) + crystal-ice (`#A7D8FF`) stardust.
+  - Signature FF Dialogue Window: Classic vertical royal cobalt gradient (`#1D3588 → #101F5B → #070E30`) framed with double-beveled silver-ivory borders (`#E6DEC8`), inner lapis rim (`#6282E0`), outer ink hairline (`#040612`), and stepped JRPG shadow (`3px 3px 0 #030510`).
+  - User Dialogue Window: Yoshitaka Amano imperial crimson-velvet (`#4B1D35 → #2D1022 → #1B0915`) rimmed in antique champagne gold (`#D8B467`) with warm ivory text (`#FAF4E8`).
+- **Light Mode — 天野羊皮纸手稿 (Amano Vellum Manuscript)**:
+  - Canvas: Aged vellum parchment `#F4EDE0` with translucent ultramarine & antique-gold watercolor washes and fine ink grain.
+  - Window Surface: Crisp manuscript ivory (`#FBF7EC → #F2E9D4`) framed in deep sumi-indigo (`#1E2752`) with subtle champagne-gold outer accent (`#D8B467`).
+  - User Dialogue Window: Iconic FF royal cobalt gradient (`#213C91 → #132561`) rimmed in antique gold (`#D8B467`) with ivory text (`#F8F4E8`).
+- **Signature FF × Amano Craft**:
+  - Strictly `0px` sharp pixel corners across every window, chip, card, modal, HUD, and Android native overlay.
+  - Iconic 16-bit **White-Gloved Pointer Cursor** on active command-menu tabs, completed quest items, and focused interactive cards.
+  - Metallic **ATB Gauge** styling (crystal-ice `#9FD3FF` → champagne gold `#F0D78C`) for progress rails, HUD cache meters, and waiting animations.
+  - Gilded Crystal Command Button (`#E5C678 → #C69A43`) with sumi-indigo ink.
+  - 16-bit Faceted Crystal + Amano Gold Filigree procedural waiting animation and complete 18-icon FF grimoire/crystal sprite set.

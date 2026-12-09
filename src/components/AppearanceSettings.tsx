@@ -130,7 +130,7 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
               { value: 'simple' as const, title: '极简·静奢编辑', desc: '暖石白/深曜石 · 无框排版 · 克制留白', thumb: grokMark, swatches: ['#F4F5F7', '#0B0F17', '#0F52BA'] },
               { value: 'cute' as const, title: '鲸鱼娘·雾面瓷白', desc: '低饱和冰雾瓷 · 柔雾玻璃 · 悬浮胶囊', thumb: whaleChanAvatar, swatches: ['#EEF6FF', '#1B7EF2', '#FF6B9D'] },
               { value: 'usagi' as const, title: '乌萨奇·漫画手绘', desc: '暖棕墨线/水彩手绘 · 零模糊硬影', thumb: usagiAvatar, swatches: ['#FFFBF0', '#FFE875', '#3A2618'] },
-              { value: 'pixel' as const, title: '像素·复古游戏', desc: '16-Bit 掌机/CRT 街机 · 像素鲸鱼娘', thumb: pixelWhaleAvatar, swatches: ['#8FD3FF', '#2D74F5', '#FFD43B'] },
+              { value: 'pixel' as const, title: '像素·最终幻想', desc: 'FF 星穹蓝窗 · 天野喜孝绘卷 · 16-Bit 水晶', thumb: pixelWhaleAvatar, swatches: ['#1B3180', '#D8B467', '#F4EDE0'] },
             ]).map(item => (
               <button
                 type="button"

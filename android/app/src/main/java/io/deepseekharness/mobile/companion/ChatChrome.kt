@@ -60,8 +60,8 @@ internal object ChatChrome {
         else Tokens(0xFFF8F8F5.toInt(), 0xFF111214.toInt(), 0xFF6B6D70.toInt(), 0xFFFFFFFF.toInt())
         "usagi" -> if (dark) Tokens(0xFF1D1712.toInt(), 0xFFF5ECDC.toInt(), 0xFFAD9A82.toInt(), 0xFF292019.toInt())
         else Tokens(0xFFFFF7E2.toInt(), 0xFF3D2616.toInt(), 0xFF7D614B.toInt(), 0xFFFFFDF7.toInt())
-        "pixel" -> if (dark) Tokens(0xFF0B081A.toInt(), 0xFFF3EFE6.toInt(), 0xFF9893B5.toInt(), 0xFF151128.toInt())
-        else Tokens(0xFFF0EBD8.toInt(), 0xFF1A1626.toInt(), 0xFF5A546D.toInt(), 0xFFFAF6E8.toInt())
+        "pixel" -> if (dark) Tokens(0xFF060917.toInt(), 0xFFF5F0E3.toInt(), 0xFFA6B2D8.toInt(), 0xFF0E1A4A.toInt())
+        else Tokens(0xFFF4EDE0.toInt(), 0xFF171C36.toInt(), 0xFF525978.toInt(), 0xFFFBF7EC.toInt())
         else -> if (dark) Tokens(0xFF061126.toInt(), 0xFFEEF5FF.toInt(), 0xFF98B2D8.toInt(), 0xFF101E3A.toInt())
         else Tokens(0xFFDCEEFF.toInt(), 0xFF0F223D.toInt(), 0xFF516888.toInt(), 0xFFFFFFFF.toInt())
     }
@@ -87,17 +87,18 @@ internal object ChatChrome {
                 stroke = if (dark) 0xFFF0CF8E.toInt() else 0xFF3D2616.toInt(),
                 strokeDp = 1.8f,
             )
-            "pixel" -> solid(
-                0xFF0D4B5C.toInt(),
-                0xFFF3EFE6.toInt(),
-                Radii(0, 0, 0, 0),
-                14,
-                10,
-                10,
-                1.45f,
-                false,
-                stroke = 0xFFF2C94C.toInt(),
+            "pixel" -> Bubble(
+                fill = if (dark) 0xFF4B1D35.toInt() else 0xFF223E96.toInt(),
+                fillEnd = if (dark) 0xFF1B0915.toInt() else 0xFF0C1845.toInt(),
+                text = if (dark) 0xFFFAF4E8.toInt() else 0xFFF8F4E8.toInt(),
+                stroke = 0xFFD8B467.toInt(),
                 strokeDp = 2f,
+                radii = Radii(0, 0, 0, 0),
+                padH = 14,
+                padTop = 10,
+                padBottom = 10,
+                lineHeight = 1.45f,
+                bold = false,
             )
             else -> Bubble(
                 fill = argb(230, 24, 104, 242),
@@ -140,12 +141,12 @@ internal object ChatChrome {
             )
             "pixel" -> Composer(
                 fill = tone.surface,
-                stroke = if (dark) 0xFF3C3366.toInt() else 0xFF1A1626.toInt(),
+                stroke = if (dark) 0xFFE6DEC8.toInt() else 0xFF1E2752.toInt(),
                 strokeDp = 2f,
                 radiusDp = 0,
-                sendFill = 0xFF44C97E.toInt(),
-                sendText = 0xFF0B081A.toInt(),
-                sendStroke = 0xFF090612.toInt(),
+                sendFill = 0xFFD8B467.toInt(),
+                sendText = 0xFF090C1F.toInt(),
+                sendStroke = 0xFF090C1F.toInt(),
                 sendRadiusDp = 0,
             )
             else -> Composer(
@@ -167,7 +168,7 @@ internal object ChatChrome {
         return when (style) {
             "simple" -> Approval(tone.surface, tone.ink, tone.muted, if (dark) argb(46, 255, 255, 255) else 0xFFD4D4CC.toInt(), 1f, 4, composer.sendFill, composer.sendText)
             "usagi" -> Approval(tone.surface, tone.ink, tone.muted, composer.stroke, 1.8f, 16, composer.sendFill, composer.sendText)
-            "pixel" -> Approval(tone.surface, tone.ink, tone.muted, composer.stroke, 2f, 0, composer.sendFill, composer.sendText)
+            "pixel" -> Approval(tone.surface, tone.ink, tone.muted, 0xFFD8B467.toInt(), 2f, 0, composer.sendFill, composer.sendText)
             else -> Approval(
                 fill = composer.fill,
                 ink = tone.ink,
@@ -211,17 +212,18 @@ internal object ChatChrome {
 
     private fun assistant(style: String, dark: Boolean, tone: Tokens): Bubble {
         if (style == "pixel") {
-            return solid(
-                tone.surface,
-                tone.ink,
-                Radii(0, 0, 0, 0),
-                14,
-                10,
-                10,
-                1.55f,
-                false,
-                stroke = if (dark) 0xFF3C3366.toInt() else 0xFF1A1626.toInt(),
+            return Bubble(
+                fill = if (dark) 0xFF1D3588.toInt() else 0xFFFFFDF6.toInt(),
+                fillEnd = if (dark) 0xFF070E30.toInt() else 0xFFF5EEDC.toInt(),
+                text = tone.ink,
+                stroke = if (dark) 0xFFE6DEC8.toInt() else 0xFF1E2752.toInt(),
                 strokeDp = 2f,
+                radii = Radii(0, 0, 0, 0),
+                padH = 14,
+                padTop = 10,
+                padBottom = 10,
+                lineHeight = 1.55f,
+                bold = false,
             )
         }
         val padBottom = if (style == "simple") 8 else 6

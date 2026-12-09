@@ -204,50 +204,120 @@ function drawCute(state: ProceduralBotState, f: FrameState, uid: string): string
 }
 
 function drawPixel(state: ProceduralBotState, f: FrameState): string {
-  const hood = f.dark ? '#1e355e' : '#183b5c'
-  const stroke = f.dark ? '#f2c94c' : '#2e244e'
-  const gold = '#f2c94c'
-  const cyan = '#7ce0ff'
-  const hop = Math.floor(f.t * (state === 'working' ? 5 : 2.5)) % 2 === 0 ? 0 : -3
-  const cx = 52
-  const cy = 56 + hop
-  const gx = Math.round(f.eyeX * 3) * 1.5
+  // Final Fantasy × Yoshitaka Amano 16-Bit Floating Faceted Crystal & Filigree Sprite
+  const ink = '#070a1c'
+  const gold = '#d8b467'
+  const goldHi = '#f5e2a6'
+  const goldDark = '#946e2c'
+  const crim = '#c9484c'
+  const cTopL = state === 'confirm' ? '#fff7d6' : '#dff2ff'
+  const cTopR = state === 'confirm' ? '#f5e2a6' : '#8eceff'
+  const cBotL = state === 'confirm' ? '#d8b467' : '#385bc2'
+  const cBotR = state === 'confirm' ? '#946e2c' : '#14276e'
 
-  let pxFx = ''
-  let pxEyes = `<rect x="${(cx - 12 + gx).toFixed(1)}" y="${cy - 3}" width="6" height="7" fill="${cyan}"/><rect x="${(cx + 6 + gx).toFixed(1)}" y="${cy - 3}" width="6" height="7" fill="${cyan}"/>`
+  // Authentic stepped 16-bit levitation cadence (gentle float, snappier while working)
+  const stepRate = state === 'working' ? 6 : 3
+  const floatY = [0, -2, -3, -2, 0, 1][Math.floor(f.t * stepRate) % 6]
+  const cx = 52
+  const cy = 44 + floatY
+
+  // Classic Amano golden crescent cradle beneath the crystal
+  const crescent =
+    `<rect x="${cx - 18}" y="76" width="36" height="3" fill="${goldDark}" opacity="0.55"/>` +
+    `<rect x="${cx - 14}" y="79" width="28" height="3" fill="${gold}" opacity="0.72"/>` +
+    `<rect x="${cx - 8}" y="82" width="16" height="2" fill="${goldHi}" opacity="0.85"/>`
+
+  // Stepped 16-bit faceted sapphire crystal (32x46 silhouette centered at cx, cy)
+  const crystal =
+    `<polygon points="${cx},${cy - 24} ${cx + 15},${cy} ${cx},${cy + 24} ${cx - 15},${cy}" fill="${ink}"/>` +
+    `<polygon points="${cx},${cy - 21} ${cx},${cy} ${cx - 12},${cy}" fill="${cTopL}"/>` +
+    `<polygon points="${cx},${cy - 21} ${cx + 12},${cy} ${cx},${cy}" fill="${cTopR}"/>` +
+    `<polygon points="${cx},${cy} ${cx},${cy + 21} ${cx - 12},${cy}" fill="${cBotL}"/>` +
+    `<polygon points="${cx},${cy} ${cx + 12},${cy} ${cx},${cy + 21}" fill="${cBotR}"/>` +
+    `<rect x="${cx - 4}" y="${cy - 12}" width="3" height="8" fill="#ffffff" opacity="0.85"/>` +
+    `<rect x="${cx - 2}" y="${cy - 15}" width="2" height="3" fill="#ffffff" opacity="0.7"/>` +
+    `<rect x="${cx - 2}" y="${cy - 28}" width="4" height="2" fill="${goldHi}"/>` +
+    `<rect x="${cx - 2}" y="${cy + 26}" width="4" height="2" fill="${gold}"/>`
+
+  // Delicate Amano filigree wing-filaments flanking the crystal
+  const wingShift = Math.floor(f.t * 3) % 2
+  const wings =
+    `<rect x="${cx - 24}" y="${cy - 4 + wingShift}" width="6" height="2" fill="${gold}"/>` +
+    `<rect x="${cx - 28}" y="${cy - 8 + wingShift}" width="5" height="2" fill="${goldHi}"/>` +
+    `<rect x="${cx - 22}" y="${cy + 2 + wingShift}" width="4" height="2" fill="${crim}"/>` +
+    `<rect x="${cx + 18}" y="${cy - 4 - wingShift}" width="6" height="2" fill="${gold}"/>` +
+    `<rect x="${cx + 23}" y="${cy - 8 - wingShift}" width="5" height="2" fill="${goldHi}"/>` +
+    `<rect x="${cx + 18}" y="${cy + 2 - wingShift}" width="4" height="2" fill="${crim}"/>`
+
+  let stateFx = ''
   if (state === 'thinking') {
-    const qy = 14 + (Math.floor(f.t * 2.5) % 2) * -3
-    pxFx = `<rect x="78" y="${qy}" width="20" height="18" fill="${f.dark ? '#15102c' : '#fff'}" stroke="${gold}" stroke-width="2"/><text x="84" y="${qy + 14}" font-size="13" font-weight="900" fill="${gold}">?</text>`
+    // Orbiting Amano 4-point starlight motes around the crystal
+    const ph = Math.floor(f.t * 4) % 4
+    const s1x = 18 + (ph === 1 ? 2 : 0)
+    const s1y = 22 + (ph % 2) * -3
+    const s2x = 86
+    const s2y = 28 + ((ph + 1) % 2) * -3
+    const s3x = 82
+    const s3y = 64 + (ph % 2) * 2
+    stateFx =
+      `<rect x="${s1x}" y="${s1y - 4}" width="2" height="10" fill="${goldHi}"/>` +
+      `<rect x="${s1x - 4}" y="${s1y}" width="10" height="2" fill="${goldHi}"/>` +
+      `<rect x="${s2x}" y="${s2y - 3}" width="2" height="8" fill="${cTopR}"/>` +
+      `<rect x="${s2x - 3}" y="${s2y}" width="8" height="2" fill="${cTopR}"/>` +
+      `<rect x="${s3x}" y="${s3y}" width="4" height="4" fill="${gold}" opacity="${ph % 2 === 0 ? 1 : 0.45}"/>`
   } else if (state === 'searching') {
-    const sx = cx - 14 + ((Math.floor(f.t * 8) % 6) * 4.5)
-    pxEyes = `<rect x="${cx - 16}" y="${cy}" width="32" height="3" fill="${gold}" opacity="0.25"/><rect x="${sx.toFixed(1)}" y="${cy - 1}" width="8" height="5" fill="${gold}"/>`
-    pxFx = `<rect x="86" y="34" width="4" height="4" fill="${cyan}" opacity="${Math.floor(f.t * 4) % 2}"/><rect x="92" y="50" width="4" height="4" fill="${gold}" opacity="${(Math.floor(f.t * 4) + 1) % 2}"/>`
+    // Classic FF Airship / World-Map Astrolabe Compass sweep
+    const step = Math.floor(f.t * 8) % 8
+    const ang = (step * Math.PI) / 4
+    const rx = Math.round(cx + Math.cos(ang) * 28)
+    const ry = Math.round(cy + Math.sin(ang) * 20)
+    stateFx =
+      `<rect x="${cx - 34}" y="${cy - 1}" width="68" height="2" fill="${gold}" opacity="0.28"/>` +
+      `<rect x="${cx - 1}" y="${cy - 28}" width="2" height="56" fill="${gold}" opacity="0.28"/>` +
+      `<rect x="${rx - 3}" y="${ry - 3}" width="6" height="6" fill="${goldHi}" stroke="${ink}" stroke-width="1.5"/>` +
+      `<rect x="86" y="16" width="8" height="2" fill="${cTopR}" opacity="${step % 2 === 0 ? 1 : 0.35}"/>` +
+      `<rect x="89" y="13" width="2" height="8" fill="${cTopR}" opacity="${step % 2 === 0 ? 1 : 0.35}"/>`
   } else if (state === 'working') {
-    const y1 = 42 - ((Math.floor(f.t * 6) % 4) * 6)
-    const y2 = 46 - (((Math.floor(f.t * 6) + 2) % 4) * 6)
-    pxFx = `<rect x="82" y="${y1}" width="6" height="6" fill="${cyan}"/><rect x="92" y="${y2}" width="6" height="6" fill="${gold}"/><rect x="86" y="${y2 - 8}" width="4" height="4" fill="#4ade80"/>`
+    // Classic FF Active Time Battle (ATB) Gauge charging + rising magic runes
+    const atbFill = 6 + ((Math.floor(f.t * 14) % 10) * 5)
+    const r1y = 54 - ((Math.floor(f.t * 6) % 5) * 8)
+    const r2y = 60 - (((Math.floor(f.t * 6) + 2) % 5) * 8)
+    stateFx =
+      `<rect x="82" y="${r1y}" width="6" height="6" fill="${cTopR}" stroke="${ink}" stroke-width="1.2"/>` +
+      `<rect x="92" y="${r2y}" width="5" height="5" fill="${goldHi}" stroke="${ink}" stroke-width="1.2"/>` +
+      `<rect x="16" y="${r2y + 4}" width="5" height="5" fill="${crim}" stroke="${ink}" stroke-width="1.2"/>` +
+      `<rect x="24" y="84" width="58" height="9" fill="#060a1e" stroke="#e6dec8" stroke-width="2"/>` +
+      `<rect x="26" y="86" width="${atbFill}" height="5" fill="${atbFill > 42 ? goldHi : cTopR}"/>`
   } else if (state === 'phone') {
-    const cy2 = 38 + (Math.floor(f.t * 3) % 3) * 8
-    pxFx = `<path d="M84 ${cy2} L84 ${cy2 + 12} L88 ${cy2 + 9} L93 ${cy2 + 9} Z" fill="${gold}" stroke="#0b081a" stroke-width="1.5"/>`
+    // Classic FF White-Gloved Pointer Cursor tapping a miniature royal-cobalt command window
+    const tap = Math.floor(f.t * 4) % 2
+    const gx = 74 - tap * 4
+    const gy = 38 + (Math.floor(f.t * 2) % 2) * 14
+    stateFx =
+      `<rect x="82" y="28" width="22" height="38" fill="#132568" stroke="#e6dec8" stroke-width="2"/>` +
+      `<rect x="86" y="34" width="14" height="3" fill="${tap === 0 ? goldHi : cTopR}"/>` +
+      `<rect x="86" y="42" width="10" height="3" fill="#9fd3ff" opacity="0.7"/>` +
+      `<rect x="86" y="50" width="12" height="3" fill="${tap === 1 ? goldHi : '#9fd3ff'}"/>` +
+      `<rect x="${gx}" y="${gy}" width="11" height="6" fill="#f7f2e5" stroke="${ink}" stroke-width="1.5"/>` +
+      `<rect x="${gx - 3}" y="${gy + 1}" width="3" height="4" fill="${gold}"/>`
   } else {
-    const ey = 14 + (Math.floor(f.t * 3) % 2) * -3
-    pxEyes = `<path d="M${cx - 14} ${cy + 2} h3 v-3 h4 v3 h3" stroke="${gold}" stroke-width="2.5" fill="none"/><path d="M${cx + 4} ${cy + 2} h3 v-3 h4 v3 h3" stroke="${gold}" stroke-width="2.5" fill="none"/>`
-    pxFx = `<rect x="82" y="${ey}" width="16" height="18" fill="${gold}"/><rect x="88" y="${ey + 3}" width="4" height="7" fill="#0b081a"/><rect x="88" y="${ey + 12}" width="4" height="3" fill="#0b081a"/>`
+    // Golden FF Fanfare Bloom + [!]-diamond alert
+    const blinkOn = Math.floor(f.t * 3) % 2 === 0
+    const ey = 14 + (blinkOn ? -2 : 0)
+    stateFx =
+      `<rect x="18" y="${ey + 4}" width="2" height="10" fill="${goldHi}"/>` +
+      `<rect x="14" y="${ey + 8}" width="10" height="2" fill="${goldHi}"/>` +
+      `<rect x="82" y="${ey}" width="16" height="20" fill="${goldHi}" stroke="${ink}" stroke-width="2"/>` +
+      `<rect x="88" y="${ey + 3}" width="4" height="8" fill="${ink}"/>` +
+      `<rect x="88" y="${ey + 13}" width="4" height="4" fill="${crim}"/>`
   }
 
   return (
-    `<rect x="30" y="84" width="44" height="4" fill="#000" opacity="0.28"/>` +
-    pxFx +
-    '<g style="image-rendering:pixelated">' +
-    `<rect x="${cx - 2}" y="${cy - 34}" width="6" height="4" fill="${cyan}"/>` +
-    `<rect x="${cx - 5}" y="${cy - 30}" width="4" height="5" fill="${cyan}"/>` +
-    `<rect x="${cx - 32}" y="${cy - 2}" width="8" height="7" fill="${hood}" stroke="${stroke}" stroke-width="2"/>` +
-    `<rect x="${cx + 24}" y="${cy - 2}" width="8" height="7" fill="${hood}" stroke="${stroke}" stroke-width="2"/>` +
-    `<rect x="${cx - 24}" y="${cy - 25}" width="48" height="46" fill="${hood}" stroke="${stroke}" stroke-width="2.5"/>` +
-    `<rect x="${cx - 13}" y="${cy - 21}" width="3.5" height="3.5" fill="#fff"/>` +
-    `<rect x="${cx + 9.5}" y="${cy - 21}" width="3.5" height="3.5" fill="#fff"/>` +
-    `<rect x="${cx - 18}" y="${cy - 11}" width="36" height="25" fill="#0b081a"/>` +
-    pxEyes +
+    '<g shape-rendering="crispEdges">' +
+    crescent +
+    wings +
+    crystal +
+    stateFx +
     '</g>'
   )
 }

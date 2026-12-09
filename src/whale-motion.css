@@ -518,8 +518,9 @@ body,
   width: 7px;
   height: 1.05em;
   border-radius: 0;
-  background: #f2c94c;
-  animation: whale-caret-blink 0.8s steps(2, end) infinite;
+  background: #e5c678;
+  box-shadow: 0 0 0 1px rgba(9, 12, 31, 0.7);
+  animation: whale-caret-blink 0.78s steps(2, end) infinite;
 }
 
 /* GPU-Composited Send/Stop & Voice Recording Pulse Rings */
@@ -802,16 +803,17 @@ body,
 }
 :root[data-style='usagi'] .page-pane:not(.is-hidden) { animation: whale-manga-pop-in 240ms cubic-bezier(0.22, 1.35, 0.36, 1); }
 
-/* --- 4. PIXEL (Stepped 16-Bit Arcade Snap) --- */
+/* --- 4. PIXEL (Final Fantasy Stepped JRPG Window Snap & Glove Pointer Cadence) --- */
 :root[data-style='pixel'] .whale-msg {
-  animation: whale-pane-fade 160ms steps(4) both;
+  animation: whale-pane-fade 150ms steps(4) both;
 }
 :root[data-style='pixel'] .whale-a2ui-check-row,
 :root[data-style='pixel'] .whale-next-chip,
 :root[data-style='pixel'] .whale-starter-card,
 :root[data-style='pixel'] .whale-island-chip,
-:root[data-style='pixel'] .whale-send-btn {
-  transition: transform 55ms steps(2), box-shadow 55ms steps(2);
+:root[data-style='pixel'] .whale-send-btn,
+:root[data-style='pixel'] .bottom-navigation-item {
+  transition: transform 55ms steps(2), box-shadow 55ms steps(2), border-color 80ms steps(2);
 }
 :root[data-style='pixel'] .whale-a2ui-check-row:active,
 :root[data-style='pixel'] .whale-next-chip:active,

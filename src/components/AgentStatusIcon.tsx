@@ -46,33 +46,33 @@ export function AgentStatusIcon({ style, category }: AgentStatusIconProps) {
   const cls = `grok-vec-svg is-${style} is-${cat}`
 
   if (style === 'pixel') {
-    const isScan = cat === 'web' || cat === 'phone' || cat === 'memory'
     const isWork = cat === 'code' || cat === 'file' || cat === 'worker'
     return (
       <svg className={cls} viewBox="0 0 24 24" width="24" height="24" shapeRendering="crispEdges" aria-hidden="true">
-        {/* 顶上跃动像素水花 / 灵感星 */}
-        <rect className="gv-fill gv-float-1" x="9" y="2" width="2" height="2" />
-        <rect className="gv-fill gv-float-2" x="13" y="2" width="2" height="2" />
-        <rect className="gv-fill gv-dot-2" x="11" y="4" width="2" height="2" />
-        {/* 16-bit 像素小鲸鱼身体 */}
+        {/* 天野星芒点阵 */}
+        <rect className="gv-float-1" fill="#f5e2a6" x="4" y="3" width="2" height="2" />
+        <rect className="gv-float-2" fill="#9fd3ff" x="18" y="4" width="2" height="2" />
+        {/* 最终幻想 16-bit 切面水晶 */}
         <g className="gv-bob">
-          <rect className="gv-fill" x="5" y="7" width="12" height="2" />
-          <rect className="gv-fill" x="3" y="9" width="16" height="8" />
-          <rect className="gv-fill" x="5" y="17" width="12" height="2" />
-          {/* 轻摆小尾巴 */}
-          <rect className="gv-fill gv-rock" x="19" y="11" width="2" height="4" />
-          <rect className="gv-fill gv-rock" x="21" y="9" width="2" height="2" />
-          <rect className="gv-fill gv-rock" x="21" y="15" width="2" height="2" />
-          {/* 拟人眨眼 / 扫视像素眼 */}
-          <g className={isScan ? 'gv-eye-scan' : 'gv-blink-eye'}>
-            <rect fill="#0b081a" x="7" y="11" width="2" height="3" />
-            <rect fill="#0b081a" x="13" y="11" width="2" height="3" />
-          </g>
-          {/* 小腮红 */}
-          <rect fill="#ff8dc4" x="5" y="14" width="2" height="1" opacity="0.9" />
-          <rect fill="#ff8dc4" x="15" y="14" width="2" height="1" opacity="0.9" />
-          {/* 工作态小嘴/专注光 */}
-          {isWork && <rect fill="#44c97e" x="10" y="14" width="2" height="1" />}
+          <rect fill="#090c1f" x="11" y="2" width="2" height="2" />
+          <rect fill="#090c1f" x="9" y="4" width="6" height="2" />
+          <rect fill="#090c1f" x="7" y="6" width="10" height="4" />
+          <rect fill="#090c1f" x="6" y="10" width="12" height="4" />
+          <rect fill="#090c1f" x="7" y="14" width="10" height="4" />
+          <rect fill="#090c1f" x="9" y="18" width="6" height="2" />
+          <rect fill="#090c1f" x="11" y="20" width="2" height="2" />
+          {/* 左上高光面 */}
+          <rect fill="#dff2ff" x="10" y="5" width="2" height="7" />
+          <rect fill="#9fd3ff" x="8" y="8" width="2" height="4" />
+          {/* 右上星蓝面 */}
+          <rect fill="#9fd3ff" x="12" y="5" width="2" height="7" />
+          <rect fill="#385bc2" x="14" y="8" width="2" height="4" />
+          {/* 下半部深钴阴影面 */}
+          <rect fill="#385bc2" x="8" y="12" width="4" height="5" />
+          <rect fill="#1b3180" x="12" y="12" width="4" height="5" />
+          <rect fill="#14276e" x="10" y="17" width="4" height="2" />
+          {/* 天野金辉中心微光 / 魔导脉冲 */}
+          <rect fill={isWork ? '#f5e2a6' : '#ffffff'} x="10" y="7" width="2" height="2" />
         </g>
       </svg>
     )

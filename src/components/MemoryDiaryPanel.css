@@ -64,9 +64,29 @@
   box-shadow: 3px 3px 0 var(--line);
 }
 
-:root[data-style='pixel'] .md-card {
-  border-radius: 4px;
-  border-width: 2px;
+:root[data-style='pixel'] .md-card,
+:root[data-style='pixel'] .md-empty {
+  border-radius: 0;
+  background: var(--ff-win-bg, var(--surface));
+  border: 2px solid var(--px-outline, #e6dec8);
+  box-shadow: inset 2px 2px 0 var(--px-hi, #5c7be0), inset -2px -2px 0 var(--px-shade, #05091e), 3px 3px 0 var(--px-shadow, #02040d);
+}
+
+:root[data-style='pixel'] .md-card.is-today {
+  border-color: var(--px-gold, #d8b467);
+}
+
+:root[data-style='pixel'] .md-refresh-btn,
+:root[data-style='pixel'] .md-mood-pill,
+:root[data-style='pixel'] .md-today-tag,
+:root[data-style='pixel'] .md-hl-chip {
+  border-radius: 0;
+}
+
+:root[data-style='pixel'] .md-today-tag {
+  background: var(--px-gold-soft, rgba(216, 180, 103, 0.22));
+  color: var(--px-gold, #d8b467);
+  border: 1px solid var(--px-gold, #d8b467);
 }
 
 .md-card-top {

@@ -1795,6 +1795,8 @@ export const english: Readonly<Record<string, string>> = {
   "自适应（按屏幕与方向计算）": "Adaptive (computed from screen and orientation)",
   "关闭后可手动输入宽度、高度和 DPI。": "Turn this off to enter the width, height and DPI manually.",
   "宽度和高度的允许范围为 {0}–{1} 像素，DPI 为 {2}–{3}；超出范围时会自动调整。": "Width and height must be {0}–{1} pixels, and DPI must be {2}–{3}. Values outside these ranges are adjusted automatically.",
+  "像素·最终幻想": "Pixel · Final Fantasy",
+  "FF 星穹蓝窗 · 天野喜孝绘卷 · 16-Bit 水晶": "FF Astral Blue · Yoshitaka Amano · 16-Bit Crystal",
   "请完整填写宽度、高度和 DPI；只填写其中一两项时，本次尺寸修改不会保存。": "Enter the width, height and DPI together. Incomplete size settings will not be saved.",
   "保存后将清除自定义尺寸，下次启动时使用对应屏幕方向的预设尺寸。": "Saving will clear the custom dimensions. The next start will use the preset for the selected screen orientation.",
   "启动时会根据设备限制缩小过大的尺寸，实际分辨率请查看上方的副屏状态。": "Dimensions may be reduced at startup to fit device limits. Check the virtual display status above for the actual resolution.",

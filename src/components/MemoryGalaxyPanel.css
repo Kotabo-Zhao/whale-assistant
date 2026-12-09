@@ -42,14 +42,19 @@
 }
 
 :root[data-style='pixel'] .mg-panel {
-  --mg-accent: #2563eb;
-  --mg-accent-2: #10b981;
+  --mg-accent: #1e3a8a;
+  --mg-accent-2: #c59b42;
+  --mg-orbit: rgba(30, 39, 82, 0.24);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, rgba(33, 60, 145, 0.10), rgba(216, 180, 103, 0.08) 58%, #fbf7ec 100%);
 }
 
 :root[data-style='pixel'][data-theme='dark'] .mg-panel {
-  --mg-accent: #38bdf8;
-  --mg-accent-2: #4ade80;
-  --mg-canvas-bg: radial-gradient(circle at 50% 34%, #10251e 0%, #091512 68%, #060d0b 100%);
+  --mg-accent: #9fd3ff;
+  --mg-accent-2: #d8b467;
+  --mg-orbit: rgba(216, 180, 103, 0.28);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, #1c3380 0%, #0d1a4d 58%, #060917 100%);
+  --mg-tag-bg: rgba(14, 26, 74, 0.92);
+  --mg-tag-border: rgba(216, 180, 103, 0.45);
 }
 
 .mg-head {
@@ -140,9 +145,22 @@
 :root[data-style='pixel'] .mg-canvas-card,
 :root[data-style='pixel'] .mg-detail-box,
 :root[data-style='pixel'] .mg-diff-box,
-:root[data-style='pixel'] .mg-mem-card {
-  border-radius: 4px;
-  border-width: 2px;
+:root[data-style='pixel'] .mg-mem-card,
+:root[data-style='pixel'] .mg-constellation-box,
+:root[data-style='pixel'] .mg-cluster-hero,
+:root[data-style='pixel'] .mg-empty {
+  border-radius: 0;
+  border: 2px solid var(--px-outline, #e6dec8);
+  box-shadow: inset 2px 2px 0 var(--px-hi, #5c7be0), inset -2px -2px 0 var(--px-shade, #05091e), 3px 3px 0 var(--px-shadow, #02040d);
+}
+
+:root[data-style='pixel'] .mg-chip,
+:root[data-style='pixel'] .mg-back-btn,
+:root[data-style='pixel'] .mg-act-primary,
+:root[data-style='pixel'] .mg-act-ghost,
+:root[data-style='pixel'] .memory-view-switch,
+:root[data-style='pixel'] .memory-view-switch button {
+  border-radius: 0;
 }
 
 .mg-svg {
