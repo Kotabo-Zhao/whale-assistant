@@ -499,6 +499,8 @@ internal class WhaleNativeAgentEngine(
         // 3. 分级硬预算动态上下文（P0/P1/P2 + 跨段去重 + RAG 语义门控 + 延迟工具单行索引），放在最新用户消息前，绝不污染静态 System Prompt 缓存前缀
         var rawDynamicCtxChars = 0
         var ragSkippedByGate = false
+        var crossChannelSyncedAtMs = 0L
+        val currentChannel = if (sessionId == "whale-pet" || sessionId.startsWith("pet-direct-") || sessionId.startsWith("whale-overlay-")) "pet" else "app"
         val dynamicCtx = if (isWorkerSession) {
             buildWorkerDynamicContext().also { rawDynamicCtxChars = it.length }
         } else {
@@ -545,9 +547,18 @@ internal class WhaleNativeAgentEngine(
             val rawWatchPrompt = runCatching { WhaleProactiveEngine.buildDynamicWatchlistPrompt(app) }.getOrDefault("")
             val watchPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "watch", rawWatchPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
             val primerPrompt = WhaleCapabilityPrimer.buildPrimer(trimmed).let { if (it.isNotBlank()) "\n" + it else "" }
-            rawDynamicCtxChars = built.first + silentNotices.length + emotionPrompt.length + goalBriefPrompt.length + l3SkillPrompt.length + watchPrompt.length + primerPrompt.length
+            val (rawCrossPrompt, crossMaxAt) = runCatching {
+                WhaleSharedChatStore.buildCrossChannelBridgePrompt(
+                    context = app,
+                    currentSource = currentChannel,
+                    sinceMs = transcriptState?.lastSharedSyncMs ?: 0L,
+                )
+            }.getOrDefault("" to 0L)
+            crossChannelSyncedAtMs = crossMaxAt
+            val crossPrompt = if (rawCrossPrompt.isNotBlank()) "\n" + rawCrossPrompt else ""
+            rawDynamicCtxChars = built.first + silentNotices.length + emotionPrompt.length + goalBriefPrompt.length + l3SkillPrompt.length + watchPrompt.length + primerPrompt.length + crossPrompt.length
             ragSkippedByGate = built.third
-            built.second + silentNotices + emotionPrompt + goalBriefPrompt + l3SkillPrompt + watchPrompt + primerPrompt
+            built.second + silentNotices + emotionPrompt + goalBriefPrompt + l3SkillPrompt + watchPrompt + primerPrompt + crossPrompt
         }
         var toolPayloadRawChars = 0
         var toolPayloadCompactChars = 0
@@ -1233,6 +1244,8 @@ internal class WhaleNativeAgentEngine(
             state.lastRequestHashes = hashArr
             state.hardErrorStreak = 0
             state.lastCompactedTurn = lastCompactedUserTurn
+            val latestSharedAt = runCatching { WhaleSharedChatStore.latestAtMs(app) }.getOrDefault(0L)
+            state.lastSharedSyncMs = maxOf(state.lastSharedSyncMs, crossChannelSyncedAtMs, latestSharedAt)
             transcriptStore.save(sessionId, state)
         }
         if (!wasCancelled && !budgetPaused && !isWorkerSession) {

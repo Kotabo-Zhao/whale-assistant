@@ -1411,6 +1411,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         salience = salience,
                         supersedesId = supersedesId,
                     )
+                    runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
                     ToolOutcome(name, "保存 L1 核心记忆", true, result, mutating = true)
                 }
                 "whale_memory_update" -> {
@@ -1435,6 +1436,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         .put("text", newText)
                         .put("operationId", java.util.UUID.randomUUID().toString())
                     val result = store.execute(req.toString(), fromPetTurn = true)
+                    runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
                     ToolOutcome(name, "更新长期记忆", true, result, mutating = true)
                 }
                 "whale_memory_purge_noise" -> {
@@ -1600,6 +1602,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         kind = kind,
                         tags = tags,
                     )
+                    if (res.optBoolean("saved", false)) {
+                        runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
+                    }
                     ToolOutcome(name, "保存到 L2 本地资料库", res.optBoolean("saved", false), res.toString(), mutating = true)
                 }
                 "whale_knowledge_read" -> {
@@ -2421,6 +2426,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                 undoKind = "memory",
                             ),
                         )
+                    }
+                    if (res.optBoolean("removed")) {
+                        runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
                     }
                     ToolOutcome(name, if (res.optBoolean("removed")) "已忘掉这条记忆" else "没有找到这条记忆", true, res.toString(), mutating = true)
                 }

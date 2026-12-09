@@ -219,4 +219,61 @@ class WhalePersonalAgentEvalTest {
         assertEquals(0L, TaskBudgetLedger.elapsed(key, 10_000L))
         assertEquals(TaskBudgetPolicy.Verdict.CONTINUE, TaskBudgetPolicy.evaluate(0L, TaskBudgetLedger.tokens(key)))
     }
+
+    @Test
+    fun eval07_crossChannelPetAppMemorySyncAndInvalidation() {
+        val rows = JSONArray()
+            .put(JSONObject().put("id", "u1").put("role", "user").put("text", "我刚买了台 Mac Mini 准备跑本地模型").put("source", "app").put("atMs", 1_000_000L))
+            .put(JSONObject().put("id", "a1").put("role", "assistant").put("text", "好耶，推荐先测 32B 量化版本").put("source", "app").put("atMs", 1_000_001L))
+            .put(JSONObject().put("id", "u2").put("role", "user").put("text", "桌宠帮我记住我喜欢冰美式").put("source", "pet").put("atMs", 1_005_000L))
+            .put(JSONObject().put("id", "a2").put("role", "assistant").put("text", "已记住你喜欢冰美式").put("source", "pet").put("atMs", 1_005_001L))
+
+        // Pet side sees App turns, excludes its own pet turns
+        val (petPrompt, petWatermark) = WhaleSharedChatStore.formatCrossChannelBridge(
+            rows = rows,
+            currentSource = "pet",
+            sinceMs = 0L,
+            nowMs = 1_010_000L,
+        )
+        assertTrue(petPrompt.contains("App 主界面"))
+        assertTrue(petPrompt.contains("Mac Mini"))
+        assertFalse(petPrompt.contains("冰美式"))
+        assertEquals(1_000_001L, petWatermark)
+
+        // Once watermark advances, already-synced turns are NOT re-injected
+        val (petPromptAfter, _) = WhaleSharedChatStore.formatCrossChannelBridge(
+            rows = rows,
+            currentSource = "pet",
+            sinceMs = petWatermark,
+            nowMs = 1_010_000L,
+        )
+        assertEquals("", petPromptAfter)
+
+        // App side sees Pet turns, excludes its own app turns
+        val (appPrompt, appWatermark) = WhaleSharedChatStore.formatCrossChannelBridge(
+            rows = rows,
+            currentSource = "app",
+            sinceMs = 0L,
+            nowMs = 1_010_000L,
+        )
+        assertTrue(appPrompt.contains("悬浮桌宠"))
+        assertTrue(appPrompt.contains("冰美式"))
+        assertFalse(appPrompt.contains("Mac Mini"))
+        assertEquals(1_005_001L, appWatermark)
+
+        // Transcript persists lastSharedSyncMs and markAllFrozenDirty invalidates both Pet & App sessions
+        val tmpDir = java.nio.file.Files.createTempDirectory("whale-sync-eval").toFile()
+        try {
+            val transcripts = WhaleSessionTranscript(tmpDir)
+            transcripts.save("whale-app-main", WhaleSessionTranscript.State(frozenStablePrefix = "old-app", lastSharedSyncMs = appWatermark))
+            transcripts.save("whale-pet", WhaleSessionTranscript.State(frozenStablePrefix = "old-pet", lastSharedSyncMs = petWatermark))
+            assertEquals(appWatermark, transcripts.load("whale-app-main")?.lastSharedSyncMs)
+            assertEquals(petWatermark, transcripts.load("whale-pet")?.lastSharedSyncMs)
+            transcripts.markAllFrozenDirty()
+            assertTrue(transcripts.load("whale-app-main")?.frozenDirty == true)
+            assertTrue(transcripts.load("whale-pet")?.frozenDirty == true)
+        } finally {
+            tmpDir.deleteRecursively()
+        }
+    }
 }

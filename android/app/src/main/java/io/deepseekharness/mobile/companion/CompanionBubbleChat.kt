@@ -380,6 +380,11 @@ internal class CompanionBubbleChat(
             } finally {
                 if (activeNativeControl === control) activeNativeControl = null
             }
+            if (sessionId.isNullOrBlank()) sessionId = nativeSession
+            if (sessionScope.isNullOrBlank()) sessionScope = CompanionBubbleChatPolicy.memoryDigest("whale-pet-native")
+            if (result.reply.isNotBlank()) {
+                runCatching { WhaleSharedChatStore.appendTurn(context, userText, result.reply, "pet", sessionId = nativeSession) }
+            }
             val reply = Reply(
                 text = result.reply,
                 images = emptyList(),
