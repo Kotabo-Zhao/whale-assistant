@@ -112,6 +112,10 @@ jobs:
           fi
           mkdir -p release-out
           APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
+          APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --verbose --print-certs "$APK_SRC"
+          fi
           APK_NAME="whale-assistant-lite-${DATE_TAG}-${SHORT_SHA}.apk"
           cp "$APK_SRC" "release-out/${APK_NAME}"
           (cd release-out && sha256sum "${APK_NAME}" > SHA256SUMS.txt)

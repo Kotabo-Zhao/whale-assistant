@@ -30,7 +30,7 @@ import {
   X,
 } from 'lucide-react'
 import grokMark from '../assets/whale-grok-mark.png'
-import whaleChanAvatar from '../assets/whale-chan-avatar.png'
+import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
 import { PixelDioramaStage } from '../components/PixelDioramaStage'
@@ -365,7 +365,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const style = useInterfaceStyle()
   const isPhantom = style === 'phantom'
   const isPixel = style === 'pixel'
-  const activeAvatar = isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : whaleChanAvatar)
+  const activeAvatar = isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : pokemonWhaleAvatar)
   const heroMark = style === 'simple' ? grokMark : activeAvatar
   const [sessions, setSessions] = useState<WhaleChatSession[]>(loadSessions)
   const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(sessions))

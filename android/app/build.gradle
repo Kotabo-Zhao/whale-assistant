@@ -131,6 +131,9 @@ android {
                 storePassword teamSigning.storePassword
                 keyAlias teamSigning.keyAlias
                 keyPassword teamSigning.keyPassword
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
         def nightlyDebugKs = file('whale-nightly-debug.keystore')
@@ -140,6 +143,9 @@ android {
                 storePassword 'whale-assistant-debug'
                 keyAlias 'whale-debug'
                 keyPassword 'whale-assistant-debug'
+                enableV1Signing = true
+                enableV2Signing = true
+                enableV3Signing = true
             }
         }
     }

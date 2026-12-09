@@ -12,15 +12,15 @@ class ChatChromeTest {
         val user = ChatChrome.bubble("cute", dark = false, user = true)
         val assistant = ChatChrome.bubble("cute", dark = false, user = false)
         val composer = ChatChrome.composer("cute", dark = false)
-        assertEquals(ChatChrome.Radii(22, 22, 6, 22), user.radii)
+        assertEquals(ChatChrome.Radii(20, 20, 6, 20), user.radii)
         assertEquals(Color.WHITE, user.text)
         assertTrue(user.fill != user.fillEnd)
         assertEquals(0xFFFFFFFF.toInt(), assistant.fill)
-        assertEquals(0xFFB5D6F4.toInt(), assistant.stroke)
-        assertEquals(ChatChrome.Radii(20, 20, 20, 6), assistant.radii)
+        assertEquals(0xFF14223B.toInt(), assistant.stroke)
+        assertEquals(ChatChrome.Radii(18, 18, 18, 6), assistant.radii)
         assertEquals(1.62f, assistant.lineHeight)
-        assertEquals(24, composer.radiusDp)
-        assertEquals(0xFFEE4B59.toInt(), composer.sendFill)
+        assertEquals(22, composer.radiusDp)
+        assertEquals(0xFFEE3B48.toInt(), composer.sendFill)
     }
 
     @Test

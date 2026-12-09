@@ -135,124 +135,128 @@ function drawSimple(state: ProceduralBotState, f: FrameState, uid: string): stri
 }
 
 function drawCute(state: ProceduralBotState, f: FrameState, uid: string): string {
-  // Pokémon Rotom Phone × Water-Type Whale Partner Procedural Sprite
-  const ink = '#102342'
-  const b1 = f.dark ? '#56c2ff' : '#3eb3ff'
-  const b2 = f.dark ? '#1875e6' : '#167ae8'
-  const belly = f.dark ? '#e4f3ff' : '#f4faff'
-  const rotomRed = f.dark ? '#ff5765' : '#ee4b59'
-  const starGold = '#ffcb05'
-  const hpGreen = '#22c58b'
-  const cheek = '#ff7fa8'
+  // Iconic Pokémon Rotom Phone + Poké Ball Procedural Sprite (Unmistakably Pokémon!)
+  const ink = '#14223b'
+  const red = '#ee3b48'
+  const redHi = '#ff6b77'
+  const cyan = '#38c6ff'
+  const blue = '#1e88e5'
+  const gold = '#ffcb05'
+  const green = '#22c58b'
+  const white = '#ffffff'
 
-  const sy = f.squash + Math.sin(f.t * 2.8) * 0.028
-  const sx = 1 / sy
-  const boopX = state === 'phone' ? Math.max(0, Math.sin(f.t * 5.2)) * 7 : 0
-  const cx = (state === 'phone' ? 40 : 48) + boopX + f.yaw * 2
-  const cy = (state === 'working' ? 54 : 58) + Math.sin(f.t * 2.8) * 2.4
-  const tailSpeed = state === 'working' ? 10.5 : 4.0
-  const tailWag = (Math.sin(f.t * tailSpeed) * (state === 'working' ? 18 : 11)).toFixed(1)
-  const eyeRy = Math.max(0.7, 3.2 * (1 - f.blink * 0.92))
+  const bob = Math.sin(f.t * (state === 'working' ? 6.5 : 3.2)) * 2.8
+  const sway = (f.tilt * 0.55 + Math.sin(f.t * 2.6) * 3.2).toFixed(1)
+  const cx = state === 'searching' ? 38 : 48
+  const cy = (state === 'working' ? 46 : 51) + bob
+  const eyeRy = Math.max(0.9, 6.2 * (1 - f.blink * 0.92))
+  const ex = f.eyeX * 3.0
+  const ey = f.eyeY * 2.2
+  const zapFlick = (0.65 + 0.35 * Math.sin(f.t * 14)).toFixed(2)
 
+  // Expressive Rotom Phone Eyes inside dark visor screen
+  let rotomEyes = ''
+  if (state === 'confirm') {
+    rotomEyes =
+      `<path d="M ${(cx - 12).toFixed(1)} ${(cy + 2).toFixed(1)} Q ${(cx - 7.5).toFixed(1)} ${(cy - 5).toFixed(1)} ${(cx - 3).toFixed(1)} ${(cy + 2).toFixed(1)}" stroke="${cyan}" stroke-width="3" stroke-linecap="round" fill="none"/>` +
+      `<path d="M ${(cx + 3).toFixed(1)} ${(cy + 2).toFixed(1)} Q ${(cx + 7.5).toFixed(1)} ${(cy - 5).toFixed(1)} ${(cx + 12).toFixed(1)} ${(cy + 2).toFixed(1)}" stroke="${cyan}" stroke-width="3" stroke-linecap="round" fill="none"/>`
+  } else if (state === 'working') {
+    rotomEyes =
+      `<polygon points="${(cx - 12).toFixed(1)},${(cy - 3).toFixed(1)} ${(cx - 3).toFixed(1)},${(cy + 1).toFixed(1)} ${(cx - 12).toFixed(1)},${(cy + 5).toFixed(1)}" fill="none" stroke="${gold}" stroke-width="2.6" stroke-linejoin="round"/>` +
+      `<polygon points="${(cx + 12).toFixed(1)},${(cy - 3).toFixed(1)} ${(cx + 3).toFixed(1)},${(cy + 1).toFixed(1)} ${(cx + 12).toFixed(1)},${(cy + 5).toFixed(1)}" fill="none" stroke="${gold}" stroke-width="2.6" stroke-linejoin="round"/>`
+  } else {
+    rotomEyes =
+      `<ellipse cx="${(cx - 7.2 + ex).toFixed(1)}" cy="${(cy - 1 + ey).toFixed(1)}" rx="3.9" ry="${eyeRy.toFixed(1)}" fill="${cyan}"/>` +
+      `<ellipse cx="${(cx + 7.2 + ex).toFixed(1)}" cy="${(cy - 1 + ey).toFixed(1)}" rx="3.9" ry="${eyeRy.toFixed(1)}" fill="${cyan}"/>` +
+      (eyeRy > 2.2
+        ? `<circle cx="${(cx - 8.2 + ex).toFixed(1)}" cy="${(cy - 3.2 + ey).toFixed(1)}" r="1.4" fill="${white}"/>` +
+          `<circle cx="${(cx + 6.2 + ex).toFixed(1)}" cy="${(cy - 3.2 + ey).toFixed(1)}" r="1.4" fill="${white}"/>`
+        : '')
+  }
+
+  // State-specific unmistakable Pokémon effects
   let pokeFx = ''
   if (state === 'thinking') {
-    // Gently rocking mini Poké Ball floating above + rising Water-Type bubbles
-    const rock = (Math.sin(f.t * 3.8) * 16).toFixed(1)
-    const pbY = cy - 33 + Math.sin(f.t * 3.2) * 2
-    const btnGlow = (0.45 + 0.55 * Math.sin(f.t * 6.5)).toFixed(2)
-    const b1y = cy - 22 - ((f.t * 14) % 16)
-    const b2y = cy - 24 - (((f.t * 14) + 8) % 18)
+    // Classic Poké Ball Capture Wiggle (1-2-3 tilt + flashing crimson catch button)
+    const rock = (Math.sin(f.t * 4.4) * 20).toFixed(1)
+    const blinkBtn = (0.35 + 0.65 * Math.abs(Math.sin(f.t * 5.2))).toFixed(2)
     pokeFx =
-      `<circle cx="${(cx - 12).toFixed(1)}" cy="${b1y.toFixed(1)}" r="2.4" fill="rgba(56,182,255,0.22)" stroke="#56c2ff" stroke-width="1.5"/>` +
-      `<circle cx="${(cx + 22).toFixed(1)}" cy="${b2y.toFixed(1)}" r="3.2" fill="rgba(56,182,255,0.2)" stroke="#56c2ff" stroke-width="1.5"/>` +
-      `<g transform="translate(${(cx + 5).toFixed(1)} ${pbY.toFixed(1)}) rotate(${rock})">` +
-      `<circle cx="0" cy="0" r="8.2" fill="#ffffff" stroke="${ink}" stroke-width="1.8"/>` +
-      `<path d="M -8.1 0 A 8.1 8.1 0 0 1 8.1 0 Z" fill="${rotomRed}" stroke="${ink}" stroke-width="1.5"/>` +
-      `<line x1="-8.1" y1="0" x2="8.1" y2="0" stroke="${ink}" stroke-width="2"/>` +
-      `<circle cx="0" cy="0" r="2.8" fill="#ffffff" stroke="${ink}" stroke-width="1.5"/>` +
-      `<circle cx="0" cy="0" r="1.3" fill="${rotomRed}" opacity="${btnGlow}"/>` +
+      `<g transform="translate(88 54) rotate(${rock})">` +
+      `<circle cx="0" cy="0" r="13.5" fill="${white}" stroke="${ink}" stroke-width="2.2"/>` +
+      `<path d="M -13.3 0 A 13.3 13.3 0 0 1 13.3 0 Z" fill="${red}" stroke="${ink}" stroke-width="1.8"/>` +
+      `<line x1="-13.3" y1="0" x2="13.3" y2="0" stroke="${ink}" stroke-width="2.6"/>` +
+      `<circle cx="0" cy="0" r="4.3" fill="${white}" stroke="${ink}" stroke-width="2"/>` +
+      `<circle cx="0" cy="0" r="2.2" fill="${red}" opacity="${blinkBtn}"/>` +
       '</g>'
   } else if (state === 'searching') {
-    // Rotom Pokédex cyan scanner cone + diamond lock-on reticle over golden target
-    const sweepY = cy - 8 + Math.sin(f.t * 4.2) * 10
-    const pulse = (0.55 + 0.45 * Math.sin(f.t * 6)).toFixed(2)
+    // Rotom Pokédex Cyan Hologram Scanner Beam locking onto a golden shiny Poké-star
+    const scanY = 48 + Math.sin(f.t * 4.0) * 14
     pokeFx =
-      `<polygon points="${(cx + 24).toFixed(1)},${(cy - 3).toFixed(1)} 95,${(sweepY - 14).toFixed(1)} 95,${(sweepY + 14).toFixed(1)}" fill="rgba(56,182,255,0.18)"/>` +
-      `<line x1="${(cx + 24).toFixed(1)}" y1="${(cy - 3).toFixed(1)}" x2="92" y2="${sweepY.toFixed(1)}" stroke="#38b6ff" stroke-width="1.8" stroke-dasharray="4 3"/>` +
-      `<g transform="translate(92 ${sweepY.toFixed(1)})">` +
-      `<polygon points="0,-10 10,0 0,10 -10,0" fill="none" stroke="${rotomRed}" stroke-width="2"/>` +
-      `<circle cx="0" cy="0" r="3.4" fill="${starGold}" stroke="${ink}" stroke-width="1.3" opacity="${pulse}"/>` +
+      `<polygon points="${(cx + 18).toFixed(1)},${(cy - 2).toFixed(1)} 98,${(scanY - 18).toFixed(1)} 98,${(scanY + 18).toFixed(1)}" fill="rgba(56,198,255,0.22)"/>` +
+      `<line x1="${(cx + 18).toFixed(1)}" y1="${(cy - 2).toFixed(1)}" x2="90" y2="${scanY.toFixed(1)}" stroke="${cyan}" stroke-width="2" stroke-dasharray="4 3"/>` +
+      `<g transform="translate(90 ${scanY.toFixed(1)})">` +
+      `<circle cx="0" cy="0" r="10.5" fill="none" stroke="${red}" stroke-width="2"/>` +
+      `<polygon points="0,-7 2,-2 7,0 2,2 0,7 -2,2 -7,0 -2,-2" fill="${gold}" stroke="${ink}" stroke-width="1.2"/>` +
       '</g>'
   } else if (state === 'working') {
-    // Bubble Beam / Water Pulse + Star Gold level-up sparkles + Pokémon HP/EXP charge bar
-    const p1 = (f.t * 1.9) % 1
-    const p2 = ((f.t * 1.9) + 0.34) % 1
-    const p3 = ((f.t * 1.9) + 0.68) % 1
-    const expW = 10 + ((f.t * 36) % 44)
+    // Water-Type Bubbles + Classic Pokémon Green HP / Blue EXP Charging Bar
+    const p1 = (f.t * 2.0) % 1
+    const p2 = ((f.t * 2.0) + 0.38) % 1
+    const hpW = 14 + ((f.t * 42) % 44)
     pokeFx =
-      `<circle cx="${(cx - 2 - p1 * 12).toFixed(1)}" cy="${(cy - 22 - Math.sin(p1 * Math.PI) * 17).toFixed(1)}" r="3.1" fill="#70d2ff" stroke="${ink}" stroke-width="1.2" opacity="${(1 - p1).toFixed(2)}"/>` +
-      `<circle cx="${(cx + 8 + p2 * 15).toFixed(1)}" cy="${(cy - 22 - Math.sin(p2 * Math.PI) * 19).toFixed(1)}" r="3.5" fill="${starGold}" stroke="${ink}" stroke-width="1.2" opacity="${(1 - p2).toFixed(2)}"/>` +
-      `<circle cx="${(cx + 4 + p3 * 5).toFixed(1)}" cy="${(cy - 22 - Math.sin(p3 * Math.PI) * 21).toFixed(1)}" r="2.7" fill="${rotomRed}" stroke="${ink}" stroke-width="1.1" opacity="${(1 - p3).toFixed(2)}"/>` +
-      `<rect x="22" y="83" width="64" height="9" rx="4.5" fill="${f.dark ? '#0a1628' : '#ffffff'}" stroke="${ink}" stroke-width="1.8"/>` +
-      `<rect x="24.5" y="85.2" width="${expW.toFixed(1)}" height="4.6" rx="2.3" fill="${expW > 42 ? starGold : hpGreen}"/>`
+      `<circle cx="${(84 + p1 * 12).toFixed(1)}" cy="${(56 - p1 * 34).toFixed(1)}" r="4.2" fill="${cyan}" stroke="${ink}" stroke-width="1.5" opacity="${(1 - p1).toFixed(2)}"/>` +
+      `<polygon points="${(88 + p2 * 8).toFixed(1)},${(44 - p2 * 26).toFixed(1)} ${(90 + p2 * 8).toFixed(1)},${(48 - p2 * 26).toFixed(1)} ${(94 + p2 * 8).toFixed(1)},${(50 - p2 * 26).toFixed(1)} ${(90 + p2 * 8).toFixed(1)},${(52 - p2 * 26).toFixed(1)} ${(88 + p2 * 8).toFixed(1)},${(56 - p2 * 26).toFixed(1)} ${(86 + p2 * 8).toFixed(1)},${(52 - p2 * 26).toFixed(1)} ${(82 + p2 * 8).toFixed(1)},${(50 - p2 * 26).toFixed(1)} ${(86 + p2 * 8).toFixed(1)},${(48 - p2 * 26).toFixed(1)}" fill="${gold}" stroke="${ink}" stroke-width="1" opacity="${(1 - p2).toFixed(2)}"/>` +
+      `<rect x="18" y="81" width="74" height="12" rx="6" fill="${ink}"/>` +
+      `<text x="24" y="89.5" font-size="7.5" font-weight="900" fill="${gold}">HP</text>` +
+      `<rect x="38" y="84" width="49" height="6" rx="3" fill="#243a5e"/>` +
+      `<rect x="38" y="84" width="${Math.min(49, hpW).toFixed(1)}" height="6" rx="3" fill="${hpW > 38 ? green : cyan}"/>`
   } else if (state === 'phone') {
-    // Miniature Rotom Phone (red casing + tiny blue electric ears + glowing screen + tap pulse)
-    const rr = 3 + f.pulseT * 11
+    // Electric Rotom Lightning Waves + Tap Ripple
+    const rr = 4 + f.pulseT * 14
     pokeFx =
-      `<g transform="translate(88 53) rotate(-6)">` +
-      `<polygon points="-7,-17 -12,-23 -3,-17" fill="#38b6ff" stroke="${ink}" stroke-width="1.2"/>` +
-      `<polygon points="7,-17 12,-23 3,-17" fill="#38b6ff" stroke="${ink}" stroke-width="1.2"/>` +
-      `<rect x="-11" y="-17" width="22" height="34" rx="5.5" fill="${rotomRed}" stroke="${ink}" stroke-width="1.8"/>` +
-      `<rect x="-8" y="-12.5" width="16" height="23" rx="3" fill="${f.dark ? '#11294d' : '#e6f5ff'}" stroke="${ink}" stroke-width="1.2"/>` +
-      `<circle cx="0" cy="-1" r="4.2" fill="#38b6ff" opacity="0.85"/>` +
-      `<line x1="-4.2" y1="-1" x2="4.2" y2="-1" stroke="#ffffff" stroke-width="1.2"/>` +
-      `<circle cx="0" cy="-1" r="1.4" fill="#ffffff"/>` +
-      `<circle cx="0" cy="13.5" r="1.5" fill="#ffffff"/>` +
-      '</g>' +
+      `<polygon points="84,26 76,40 84,40 78,54 94,36 85,36" fill="${gold}" stroke="${ink}" stroke-width="1.6" stroke-linejoin="round" opacity="${zapFlick}"/>` +
       (f.pulseT > 0
-        ? `<circle cx="77" cy="54" r="${rr.toFixed(1)}" stroke="${starGold}" stroke-width="2" opacity="${(1 - f.pulseT).toFixed(2)}" fill="none"/>`
+        ? `<circle cx="84" cy="64" r="${rr.toFixed(1)}" stroke="${cyan}" stroke-width="2.2" opacity="${(1 - f.pulseT).toFixed(2)}" fill="none"/>`
         : '')
   } else {
-    // Gotcha! Pokémon Friendship Heart + Golden Starburst
-    const hy = cy - 34 + Math.sin(f.t * 4.5) * 2.5
-    const sScale = (0.85 + 0.2 * Math.sin(f.t * 6)).toFixed(2)
+    // Gotcha! 3 Classic Golden Capture Stars bursting above a Poké Ball
+    const sLift = Math.sin(f.t * 5.2) * 3
     pokeFx =
-      `<path d="M ${(cx + 5).toFixed(1)} ${(hy + 7).toFixed(1)} C ${(cx - 3).toFixed(1)} ${(hy + 2).toFixed(1)}, ${(cx - 3).toFixed(1)} ${(hy - 5).toFixed(1)}, ${(cx + 2).toFixed(1)} ${(hy - 5).toFixed(1)} C ${(cx + 4).toFixed(1)} ${(hy - 5).toFixed(1)}, ${(cx + 5).toFixed(1)} ${(hy - 3).toFixed(1)}, ${(cx + 5).toFixed(1)} ${(hy - 3).toFixed(1)} C ${(cx + 5).toFixed(1)} ${(hy - 3).toFixed(1)}, ${(cx + 6).toFixed(1)} ${(hy - 5).toFixed(1)}, ${(cx + 8).toFixed(1)} ${(hy - 5).toFixed(1)} C ${(cx + 13).toFixed(1)} ${(hy - 5).toFixed(1)}, ${(cx + 13).toFixed(1)} ${(hy + 2).toFixed(1)}, ${(cx + 5).toFixed(1)} ${(hy + 7).toFixed(1)} Z" fill="${rotomRed}" stroke="${ink}" stroke-width="1.5"/>` +
-      `<g transform="translate(${(cx + 22).toFixed(1)} ${(hy - 1).toFixed(1)}) scale(${sScale})">` +
-      `<polygon points="0,-7 2,-2 7,0 2,2 0,7 -2,2 -7,0 -2,-2" fill="${starGold}" stroke="${ink}" stroke-width="1.2"/>` +
+      `<g transform="translate(86 ${(48 + sLift).toFixed(1)})">` +
+      `<polygon points="0,-10 3,-3 10,0 3,3 0,10 -3,3 -10,0 -3,-3" fill="${gold}" stroke="${ink}" stroke-width="1.5"/>` +
       '</g>' +
-      `<g transform="translate(${(cx - 11).toFixed(1)} ${(hy + 2).toFixed(1)}) scale(${sScale})">` +
-      `<polygon points="0,-5 1.5,-1.5 5,0 1.5,1.5 0,5 -1.5,1.5 -5,0 -1.5,-1.5" fill="${starGold}" stroke="${ink}" stroke-width="1.1"/>` +
+      `<g transform="translate(76 ${(26 - sLift * 0.8).toFixed(1)}) scale(0.7)">` +
+      `<polygon points="0,-10 3,-3 10,0 3,3 0,10 -3,3 -10,0 -3,-3" fill="${gold}" stroke="${ink}" stroke-width="1.6"/>` +
+      '</g>' +
+      `<g transform="translate(96 ${(30 + sLift * 0.7).toFixed(1)}) scale(0.65)">` +
+      `<polygon points="0,-10 3,-3 10,0 3,3 0,10 -3,3 -10,0 -3,-3" fill="${cyan}" stroke="${ink}" stroke-width="1.6"/>` +
       '</g>'
   }
 
-  const whaleEye = state === 'confirm'
-    ? `<path d="M ${(cx + 11).toFixed(1)} ${(cy + 1).toFixed(1)} Q ${(cx + 15).toFixed(1)} ${(cy - 4.2).toFixed(1)} ${(cx + 19).toFixed(1)} ${(cy + 1).toFixed(1)}" stroke="${ink}" stroke-width="2.3" stroke-linecap="round" fill="none"/>`
-    : `<ellipse cx="${(cx + 15 + f.eyeX * 2.5).toFixed(1)}" cy="${(cy + f.eyeY * 2.5).toFixed(1)}" rx="3.2" ry="${eyeRy.toFixed(1)}" fill="${ink}"/>` +
-      (eyeRy > 1.8 ? `<circle cx="${(cx + 16 + f.eyeX * 2.5).toFixed(1)}" cy="${(cy - 1.2 + f.eyeY * 2.5).toFixed(1)}" r="1.2" fill="#fff"/>` : '')
-
   return (
-    `<defs><linearGradient id="wb-${uid}" x1="20" y1="30" x2="78" y2="78" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="${b1}"/><stop offset="100%" stop-color="${b2}"/></linearGradient></defs>` +
-    (state !== 'working'
-      ? `<path d="M 14 84 Q 34 80 54 84 T 94 84" stroke="${f.dark ? '#2b558a' : '#7ec5ff'}" stroke-width="2.4" fill="none" stroke-linecap="round" opacity="0.72"/>`
-      : '') +
-    pokeFx +
-    `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${(f.tilt * 0.5).toFixed(1)}) scale(${sx.toFixed(3)} ${sy.toFixed(3)}) translate(${(-cx).toFixed(1)} ${(-cy).toFixed(1)})">` +
-    `<g transform="rotate(${tailWag} ${(cx - 24).toFixed(1)} ${(cy + 2).toFixed(1)})">` +
-    `<path d="M ${(cx - 22).toFixed(1)} ${(cy + 2).toFixed(1)} C ${(cx - 33).toFixed(1)} ${(cy - 7).toFixed(1)}, ${(cx - 40).toFixed(1)} ${(cy - 4).toFixed(1)}, ${(cx - 36).toFixed(1)} ${(cy + 4).toFixed(1)} C ${(cx - 33).toFixed(1)} ${(cy + 7).toFixed(1)}, ${(cx - 38).toFixed(1)} ${(cy + 13).toFixed(1)}, ${(cx - 32).toFixed(1)} ${(cy + 15).toFixed(1)} C ${(cx - 26).toFixed(1)} ${(cy + 16).toFixed(1)}, ${(cx - 23).toFixed(1)} ${(cy + 9).toFixed(1)}, ${(cx - 21).toFixed(1)} ${(cy + 6).toFixed(1)} Z" fill="url(#wb-${uid})" stroke="${ink}" stroke-width="2" stroke-linejoin="round"/>` +
+    `<defs><linearGradient id="rp-${uid}" x1="20" y1="20" x2="72" y2="82" gradientUnits="userSpaceOnUse"><stop offset="0%" stop-color="${redHi}"/><stop offset="100%" stop-color="${red}"/></linearGradient></defs>` +
+    `<ellipse cx="${cx}" cy="86" rx="22" ry="3.8" fill="${ink}" opacity="${f.dark ? 0.5 : 0.18}"/>` +
+    `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${sway}) translate(${(-cx).toFixed(1)} ${(-cy).toFixed(1)})">` +
+    // Iconic Jagged Cyan Electric Rotom Horns/Ears on top & sides
+    `<polygon points="${(cx - 12).toFixed(1)},${(cy - 22).toFixed(1)} ${(cx - 24).toFixed(1)},${(cy - 34).toFixed(1)} ${(cx - 4).toFixed(1)},${(cy - 24).toFixed(1)}" fill="${cyan}" stroke="${ink}" stroke-width="2" stroke-linejoin="round" opacity="${zapFlick}"/>` +
+    `<polygon points="${(cx + 12).toFixed(1)},${(cy - 22).toFixed(1)} ${(cx + 24).toFixed(1)},${(cy - 34).toFixed(1)} ${(cx + 4).toFixed(1)},${(cy - 24).toFixed(1)}" fill="${cyan}" stroke="${ink}" stroke-width="2" stroke-linejoin="round" opacity="${zapFlick}"/>` +
+    `<polygon points="${(cx - 21).toFixed(1)},${(cy - 2).toFixed(1)} ${(cx - 31).toFixed(1)},${(cy + 4).toFixed(1)} ${(cx - 21).toFixed(1)},${(cy + 10).toFixed(1)}" fill="${cyan}" stroke="${ink}" stroke-width="1.8" stroke-linejoin="round"/>` +
+    // Crimson Rotom Phone Body
+    `<rect x="${(cx - 22).toFixed(1)}" y="${(cy - 25).toFixed(1)}" width="44" height="54" rx="11" fill="url(#rp-${uid})" stroke="${ink}" stroke-width="2.4"/>` +
+    // Top 3 tiny Pokédex LED dots
+    `<circle cx="${(cx - 12).toFixed(1)}" cy="${(cy - 19).toFixed(1)}" r="2" fill="${cyan}" stroke="${ink}" stroke-width="1"/>` +
+    `<circle cx="${(cx - 6).toFixed(1)}" cy="${(cy - 19).toFixed(1)}" r="1.5" fill="${gold}"/>` +
+    `<circle cx="${(cx - 1).toFixed(1)}" cy="${(cy - 19).toFixed(1)}" r="1.5" fill="${green}"/>` +
+    // Dark Rotom Face Screen
+    `<rect x="${(cx - 17).toFixed(1)}" y="${(cy - 13).toFixed(1)}" width="34" height="25" rx="6.5" fill="${ink}"/>` +
+    rotomEyes +
+    // Bottom Mini Poké Ball Home Button on Rotom Shell
+    `<circle cx="${cx.toFixed(1)}" cy="${(cy + 20.5).toFixed(1)}" r="4.5" fill="${white}" stroke="${ink}" stroke-width="1.6"/>` +
+    `<path d="M ${(cx - 4.4).toFixed(1)} ${(cy + 20.5).toFixed(1)} A 4.4 4.4 0 0 1 ${(cx + 4.4).toFixed(1)} ${(cy + 20.5).toFixed(1)} Z" fill="${blue}"/>` +
+    `<line x1="${(cx - 4.4).toFixed(1)}" y1="${(cy + 20.5).toFixed(1)}" x2="${(cx + 4.4).toFixed(1)}" y2="${(cy + 20.5).toFixed(1)}" stroke="${ink}" stroke-width="1.4"/>` +
+    `<circle cx="${cx.toFixed(1)}" cy="${(cy + 20.5).toFixed(1)}" r="1.4" fill="${white}" stroke="${ink}" stroke-width="1"/>` +
     '</g>' +
-    `<path d="M ${(cx - 25).toFixed(1)} ${(cy + 3).toFixed(1)} C ${(cx - 24).toFixed(1)} ${(cy - 16).toFixed(1)}, ${(cx - 5).toFixed(1)} ${(cy - 24).toFixed(1)}, ${(cx + 12).toFixed(1)} ${(cy - 20).toFixed(1)} C ${(cx + 26).toFixed(1)} ${(cy - 17).toFixed(1)}, ${(cx + 30).toFixed(1)} ${(cy - 5).toFixed(1)}, ${(cx + 28).toFixed(1)} ${(cy + 7).toFixed(1)} C ${(cx + 26).toFixed(1)} ${(cy + 18).toFixed(1)}, ${(cx + 13).toFixed(1)} ${(cy + 21).toFixed(1)}, ${(cx - 2).toFixed(1)} ${(cy + 20).toFixed(1)} C ${(cx - 16).toFixed(1)} ${(cy + 19).toFixed(1)}, ${(cx - 25).toFixed(1)} ${(cy + 12).toFixed(1)}, ${(cx - 25).toFixed(1)} ${(cy + 3).toFixed(1)} Z" fill="url(#wb-${uid})" stroke="${ink}" stroke-width="2.1" stroke-linejoin="round"/>` +
-    `<path d="M ${(cx - 9).toFixed(1)} ${(cy + 15.5).toFixed(1)} Q ${(cx + 8).toFixed(1)} ${(cy + 11).toFixed(1)} ${(cx + 25.5).toFixed(1)} ${(cy + 10).toFixed(1)} C ${(cx + 21.5).toFixed(1)} ${(cy + 17.5).toFixed(1)}, ${(cx + 10).toFixed(1)} ${(cy + 20).toFixed(1)}, ${(cx - 2).toFixed(1)} ${(cy + 19).toFixed(1)} C ${(cx - 6).toFixed(1)} ${(cy + 19).toFixed(1)}, ${(cx - 8).toFixed(1)} ${(cy + 17.5).toFixed(1)}, ${(cx - 9).toFixed(1)} ${(cy + 15.5).toFixed(1)} Z" fill="${belly}" opacity="0.96"/>` +
-    `<ellipse cx="${(cx + 4).toFixed(1)}" cy="${(cy - 12).toFixed(1)}" rx="7.8" ry="2.3" transform="rotate(14 ${(cx + 4).toFixed(1)} ${(cy - 12).toFixed(1)})" fill="#fff" opacity="0.45"/>` +
-    // Tiny Water-Type Poké-emblem dot on side flank
-    `<circle cx="${(cx - 7).toFixed(1)}" cy="${(cy + 4).toFixed(1)}" r="4.2" fill="#ffffff" stroke="${ink}" stroke-width="1.3"/>` +
-    `<path d="M ${(cx - 11.2).toFixed(1)} ${(cy + 4).toFixed(1)} A 4.2 4.2 0 0 1 ${(cx - 2.8).toFixed(1)} ${(cy + 4).toFixed(1)} Z" fill="${rotomRed}"/>` +
-    `<line x1="${(cx - 11.2).toFixed(1)}" y1="${(cy + 4).toFixed(1)}" x2="${(cx - 2.8).toFixed(1)}" y2="${(cy + 4).toFixed(1)}" stroke="${ink}" stroke-width="1.2"/>` +
-    `<circle cx="${(cx - 7).toFixed(1)}" cy="${(cy + 4).toFixed(1)}" r="1.4" fill="#ffffff" stroke="${ink}" stroke-width="1"/>` +
-    `<ellipse cx="${(cx + 11).toFixed(1)}" cy="${(cy + 6.5).toFixed(1)}" rx="3.4" ry="1.8" fill="${cheek}" opacity="0.78"/>` +
-    `<path d="M ${(cx + 18).toFixed(1)} ${(cy + 7.5).toFixed(1)} Q ${(cx + 22).toFixed(1)} ${(cy + 10).toFixed(1)} ${(cx + 25).toFixed(1)} ${(cy + 7).toFixed(1)}" stroke="${ink}" stroke-width="1.7" stroke-linecap="round" fill="none"/>` +
-    whaleEye +
-    '</g>'
+    pokeFx
   )
 }
 

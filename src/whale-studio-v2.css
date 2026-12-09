@@ -613,11 +613,14 @@ select:focus {
 }
 .whale-style-card[data-preview='cute'] {
   background:
-    linear-gradient(90deg, #ee4b59 0%, #ee4b59 24%, #1c8ef9 24%, #38b6ff 100%) top / 100% 3.5px no-repeat,
-    linear-gradient(135deg, #ffffff 0%, #eef7ff 68%, #e2f1ff 100%) !important;
-  border: 2px solid #a8d1f7 !important;
-  box-shadow: inset 0 0 0 2px rgba(255, 255, 255, 0.94), 0 4px 0 rgba(28, 142, 249, 0.16), 0 8px 18px -8px rgba(17, 34, 59, 0.14) !important;
-  color: #11223b !important;
+    radial-gradient(circle 3.5px at 26px 8px, #ff4757 99%, transparent),
+    radial-gradient(circle 3.5px at 38px 8px, #ffcb05 99%, transparent),
+    radial-gradient(circle 3.5px at 50px 8px, #2ed573 99%, transparent),
+    linear-gradient(180deg, #ee3b48 0 15px, #14223b 15px 17.5px, #ffffff 17.5px 100%) !important;
+  border: 2.5px solid #14223b !important;
+  box-shadow: 0 4px 0 #14223b !important;
+  color: #14223b !important;
+  padding-top: 23px !important;
 }
 .whale-style-card[data-preview='phantom'] {
   background: linear-gradient(135deg, #16161c 0%, #24070c 68%, #e60012 145%) !important;

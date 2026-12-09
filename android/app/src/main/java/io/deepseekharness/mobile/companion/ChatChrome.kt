@@ -102,11 +102,11 @@ internal object ChatChrome {
             )
             else -> Bubble(
                 fill = 0xFF2CA0FF.toInt(),
-                fillEnd = 0xFF1073E5.toInt(),
+                fillEnd = 0xFF1468C9.toInt(),
                 text = Color.WHITE,
-                stroke = argb(214, 255, 255, 255),
-                strokeDp = 2f,
-                radii = Radii(22, 22, 6, 22),
+                stroke = 0xFF14223B.toInt(),
+                strokeDp = 2.5f,
+                radii = Radii(20, 20, 6, 20),
                 padH = 14,
                 padTop = 10,
                 padBottom = 10,
@@ -151,12 +151,12 @@ internal object ChatChrome {
             )
             else -> Composer(
                 fill = tone.surface,
-                stroke = if (dark) 0xFF2C4E7E.toInt() else 0xFFB5D6F4.toInt(),
-                strokeDp = 2f,
-                radiusDp = 24,
-                sendFill = if (dark) 0xFFFF5765.toInt() else 0xFFEE4B59.toInt(),
+                stroke = if (dark) 0xFF3D6CA8.toInt() else 0xFF14223B.toInt(),
+                strokeDp = 2.5f,
+                radiusDp = 22,
+                sendFill = if (dark) 0xFFFF4D5B.toInt() else 0xFFEE3B48.toInt(),
                 sendText = Color.WHITE,
-                sendStroke = Color.WHITE,
+                sendStroke = 0xFF14223B.toInt(),
                 sendRadiusDp = 999,
             )
         }
@@ -241,18 +241,18 @@ internal object ChatChrome {
             )
         }
         if (style != "simple") {
-            // cute — Pokémon Rotom Phone Water-Type Pokédex Dialogue Frame
+            // cute — Pokémon Rotom Phone Battle Dialogue Frame
             return solid(
                 tone.surface,
                 tone.ink,
-                Radii(20, 20, 20, 6),
+                Radii(18, 18, 18, 6),
                 15,
-                11,
-                11,
+                12,
+                12,
                 1.62f,
                 false,
-                stroke = if (dark) 0xFF2C4E7E.toInt() else 0xFFB5D6F4.toInt(),
-                strokeDp = 2f,
+                stroke = if (dark) 0xFF3D6CA8.toInt() else 0xFF14223B.toInt(),
+                strokeDp = 2.5f,
             )
         }
         return Bubble(
