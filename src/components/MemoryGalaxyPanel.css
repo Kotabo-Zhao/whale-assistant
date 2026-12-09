@@ -35,6 +35,24 @@
   --mg-tag-border: rgba(148, 163, 184, 0.26);
 }
 
+:root[data-style='cute'] .mg-panel {
+  --mg-accent: #1c8ef9;
+  --mg-accent-2: #ee4b59;
+  --mg-orbit: rgba(28, 142, 249, 0.24);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, rgba(28, 142, 249, 0.10), rgba(238, 75, 89, 0.05) 58%, #ffffff 100%);
+  --mg-tag-bg: #ffffff;
+  --mg-tag-border: #b5d6f4;
+}
+
+:root[data-style='cute'][data-theme='dark'] .mg-panel {
+  --mg-accent: #38b6ff;
+  --mg-accent-2: #ff5765;
+  --mg-orbit: rgba(56, 182, 255, 0.28);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, #18345e 0%, #0f213d 62%, #0b172a 100%);
+  --mg-tag-bg: #13233e;
+  --mg-tag-border: #2c4e7e;
+}
+
 :root[data-style='phantom'] .mg-panel {
   --mg-accent: #e60012;
   --mg-accent-2: #ffe600;
@@ -140,6 +158,18 @@
   padding: 6px;
   overflow: hidden;
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
+}
+
+:root[data-style='cute'] .mg-canvas-card,
+:root[data-style='cute'] .mg-detail-box,
+:root[data-style='cute'] .mg-diff-box,
+:root[data-style='cute'] .mg-mem-card,
+:root[data-style='cute'] .mg-constellation-box,
+:root[data-style='cute'] .mg-cluster-hero,
+:root[data-style='cute'] .mg-empty {
+  border-radius: 20px;
+  border: 2px solid var(--pk-bezel, #b5d6f4);
+  box-shadow: var(--lg-shadow-sm, 0 3px 0 rgba(28, 142, 249, 0.14));
 }
 
 :root[data-style='phantom'] .mg-canvas-card,

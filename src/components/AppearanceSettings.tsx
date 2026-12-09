@@ -128,7 +128,7 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
           <div className="whale-style-picker" role="group" aria-label={t('界面风格')}>
             {([
               { value: 'simple' as const, title: '极简·静奢编辑', desc: '暖石白/深曜石 · 无框排版 · 克制留白', thumb: grokMark, swatches: ['#F4F5F7', '#0B0F17', '#0F52BA'] },
-              { value: 'cute' as const, title: '鲸鱼娘·雾面瓷白', desc: '低饱和冰雾瓷 · 柔雾玻璃 · 悬浮胶囊', thumb: whaleChanAvatar, swatches: ['#EEF6FF', '#1B7EF2', '#FF6B9D'] },
+              { value: 'cute' as const, title: '鲸鱼娘·宝可梦图鉴', desc: '洛托姆手机 · 水系双层图鉴框 · 精灵球点缀', thumb: whaleChanAvatar, swatches: ['#1C8EF9', '#EE4B59', '#FFCB05'] },
               { value: 'phantom' as const, title: '怪盗·女神异闻录', desc: 'P5 红黑斜切涂鸦 · 预告信 SNS · 极繁波普', thumb: phantomAvatar, swatches: ['#E60012', '#0D0D11', '#FFE600'] },
               { value: 'pixel' as const, title: '像素·最终幻想', desc: 'FF 星穹蓝窗 · 天野喜孝绘卷 · 16-Bit 水晶', thumb: pixelWhaleAvatar, swatches: ['#1B3180', '#D8B467', '#F4EDE0'] },
             ]).map(item => (

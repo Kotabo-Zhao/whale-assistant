@@ -62,8 +62,8 @@ internal object ChatChrome {
         else Tokens(0xFFF5F2EB.toInt(), 0xFF0F0F14.toInt(), 0xFF52525C.toInt(), 0xFFFFFFFF.toInt())
         "pixel" -> if (dark) Tokens(0xFF060917.toInt(), 0xFFF5F0E3.toInt(), 0xFFA6B2D8.toInt(), 0xFF0E1A4A.toInt())
         else Tokens(0xFFF4EDE0.toInt(), 0xFF171C36.toInt(), 0xFF525978.toInt(), 0xFFFBF7EC.toInt())
-        else -> if (dark) Tokens(0xFF061126.toInt(), 0xFFEEF5FF.toInt(), 0xFF98B2D8.toInt(), 0xFF101E3A.toInt())
-        else Tokens(0xFFDCEEFF.toInt(), 0xFF0F223D.toInt(), 0xFF516888.toInt(), 0xFFFFFFFF.toInt())
+        else -> if (dark) Tokens(0xFF0B172A.toInt(), 0xFFF0F7FF.toInt(), 0xFF8FB2DA.toInt(), 0xFF13233E.toInt())
+        else Tokens(0xFFEDF5FC.toInt(), 0xFF11223B.toInt(), 0xFF4E6B8F.toInt(), 0xFFFFFFFF.toInt())
     }
 
     fun bubble(style: String, dark: Boolean, user: Boolean): Bubble {
@@ -101,12 +101,12 @@ internal object ChatChrome {
                 bold = false,
             )
             else -> Bubble(
-                fill = argb(230, 24, 104, 242),
-                fillEnd = argb(219, 69, 182, 255),
+                fill = 0xFF2CA0FF.toInt(),
+                fillEnd = 0xFF1073E5.toInt(),
                 text = Color.WHITE,
-                stroke = argb(158, 255, 255, 255),
-                strokeDp = 1f,
-                radii = Radii(26, 26, 8, 26),
+                stroke = argb(214, 255, 255, 255),
+                strokeDp = 2f,
+                radii = Radii(22, 22, 6, 22),
                 padH = 14,
                 padTop = 10,
                 padBottom = 10,
@@ -150,13 +150,13 @@ internal object ChatChrome {
                 sendRadiusDp = 0,
             )
             else -> Composer(
-                fill = if (dark) argb(153, 16, 30, 58) else argb(153, 255, 255, 255),
-                stroke = if (dark) argb(76, 210, 236, 255) else argb(235, 255, 255, 255),
-                strokeDp = 1.25f,
-                radiusDp = 999,
-                sendFill = if (dark) 0xFF52A8FF.toInt() else 0xFF1868F2.toInt(),
+                fill = tone.surface,
+                stroke = if (dark) 0xFF2C4E7E.toInt() else 0xFFB5D6F4.toInt(),
+                strokeDp = 2f,
+                radiusDp = 24,
+                sendFill = if (dark) 0xFFFF5765.toInt() else 0xFFEE4B59.toInt(),
                 sendText = Color.WHITE,
-                sendStroke = argb(184, 255, 255, 255),
+                sendStroke = Color.WHITE,
                 sendRadiusDp = 999,
             )
         }
@@ -174,8 +174,8 @@ internal object ChatChrome {
                 ink = tone.ink,
                 muted = tone.muted,
                 stroke = composer.stroke,
-                strokeDp = 1.25f,
-                radiusDp = 24,
+                strokeDp = 2f,
+                radiusDp = 20,
                 primaryFill = composer.sendFill,
                 primaryText = Color.WHITE,
             )
@@ -240,8 +240,21 @@ internal object ChatChrome {
                 bold = false,
             )
         }
-        val padBottom = if (style == "simple") 8 else 6
-        val padH = if (style == "simple") 0 else 4
+        if (style != "simple") {
+            // cute — Pokémon Rotom Phone Water-Type Pokédex Dialogue Frame
+            return solid(
+                tone.surface,
+                tone.ink,
+                Radii(20, 20, 20, 6),
+                15,
+                11,
+                11,
+                1.62f,
+                false,
+                stroke = if (dark) 0xFF2C4E7E.toInt() else 0xFFB5D6F4.toInt(),
+                strokeDp = 2f,
+            )
+        }
         return Bubble(
             fill = Color.TRANSPARENT,
             fillEnd = Color.TRANSPARENT,
@@ -249,10 +262,10 @@ internal object ChatChrome {
             stroke = Color.TRANSPARENT,
             strokeDp = 0f,
             radii = Radii(0, 0, 0, 0),
-            padH = padH,
+            padH = 0,
             padTop = 4,
-            padBottom = padBottom,
-            lineHeight = if (style == "simple") 1.66f else 1.65f,
+            padBottom = 8,
+            lineHeight = 1.66f,
             bold = false,
         )
     }

@@ -20,7 +20,7 @@ internal data class WhaleDesign(
     val radius get() = when {
         pixel -> 0
         sea -> 12
-        else -> 26
+        else -> 20
     }
     val nativeStyle get() = when {
         pixel && dark -> R.style.WhaleFamilyPixelDark
@@ -71,9 +71,9 @@ internal data class WhaleDesign(
                 // Deep-Sea Precision Instrument (simple)
                 sea && dark -> listOf("#07090d", "#10151e", "#151c28", "#f1f4f9", "#8895aa", "#1f2837", "#5ca4ff", "#07090d", "#18253b")
                 sea -> listOf("#f7f8fa", "#ffffff", "#edf0f5", "#0d1117", "#5a6475", "#e2e7ef", "#1456d1", "#ffffff", "#e8f0fe")
-                // Pelagic Porcelain & Midnight Tide (cute)
-                dark -> listOf("#0b1220", "#131d32", "#192641", "#ecf2fc", "#8ea3c4", "#22324f", "#6bc3ff", "#0b1220", "#1c2d4d")
-                else -> listOf("#f3f7fc", "#ffffff", "#e8f0fa", "#16243a", "#5c7291", "#dce6f4", "#257af4", "#ffffff", "#e6f0ff")
+                // Pokémon Rotom Phone · Water-Type Pokédex (cute)
+                dark -> listOf("#0b172a", "#13233e", "#182d4f", "#f0f7ff", "#8fb2da", "#2c4e7e", "#38b6ff", "#071324", "#1b3154")
+                else -> listOf("#edf5fc", "#ffffff", "#e3f0fc", "#11223b", "#4e6b8f", "#b5d6f4", "#1c8ef9", "#ffffff", "#e3f0fc")
             }.map(Color::parseColor)
             return WhaleDesign(sea, dark, values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], pixel)
         }

@@ -43,7 +43,7 @@ describe('外观设置', () => {
     first.unmount()
     render(<AppearanceSettings />)
     expect(screen.getByRole('button', { name: '极简·静奢编辑' })).toHaveAttribute('aria-pressed', 'true')
-    fireEvent.click(screen.getByRole('button', { name: '鲸鱼娘·雾面瓷白' }))
+    fireEvent.click(screen.getByRole('button', { name: '鲸鱼娘·宝可梦图鉴' }))
     expect(document.documentElement.dataset.style).toBe('cute')
     expect(document.documentElement.dataset.theme).toBe(mode)
   })

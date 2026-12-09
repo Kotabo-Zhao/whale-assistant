@@ -1045,7 +1045,7 @@ class OverlayBallService : Service() {
         val style = getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
         val dark = AppThemePreference.isDark(AppThemePreference.current(this), AppThemePreference.systemNight(this))
 
-        // 4-World Native Floating Card Palette (simple = Editorial, cute = Liquid Glass, phantom = Persona 5, pixel = Final Fantasy)
+        // 4-World Native Floating Card Palette (simple = Editorial, cute = Pokémon Rotom Pokédex, phantom = Persona 5, pixel = Final Fantasy)
         val cardBg: Int
         val cardStroke: Int
         val cardStrokePx: Int
@@ -1110,21 +1110,21 @@ class OverlayBallService : Service() {
                 sendText = 0xFFFFFFFF.toInt()
                 mutedText = if (dark) 0xFFB4B4C4.toInt() else 0xFF52525C.toInt()
             }
-            else -> { // cute — Liquid Glass
-                cardBg = if (dark) 0xE60D203D.toInt() else 0xECF0F8FF.toInt()
-                cardStroke = if (dark) 0x80BAE8FF.toInt() else 0xE6FFFFFF.toInt()
-                cardStrokePx = (1.25f * dp).toInt().coerceAtLeast(1)
-                cardRadiusDp = 24f
-                titleColor = if (dark) 0xFFF2F8FF.toInt() else 0xFF0B1E3B.toInt()
-                bodyColor = if (dark) 0xFFC5DEF7.toInt() else 0xFF2A4A75.toInt()
-                optBg = if (dark) 0xCC1A3866.toInt() else 0xE8FFFFFF.toInt()
-                optStroke = if (dark) 0x668CD8FF.toInt() else 0x4D1474FF.toInt()
-                optText = if (dark) 0xFF7BD0FF.toInt() else 0xFF1474FF.toInt()
+            else -> { // cute — Pokémon Rotom Phone Water-Type Pokédex
+                cardBg = if (dark) 0xFA13233E.toInt() else 0xFCFFFFFF.toInt()
+                cardStroke = if (dark) 0xFF2C4E7E.toInt() else 0xFFB5D6F4.toInt()
+                cardStrokePx = (2f * dp).toInt().coerceAtLeast(2)
+                cardRadiusDp = 20f
+                titleColor = if (dark) 0xFFF0F7FF.toInt() else 0xFF11223B.toInt()
+                bodyColor = if (dark) 0xFFCCE2FB.toInt() else 0xFF234066.toInt()
+                optBg = if (dark) 0xFF182D4F.toInt() else 0xFFF4FAFF.toInt()
+                optStroke = if (dark) 0xFF38B6FF.toInt() else 0xFFB5D6F4.toInt()
+                optText = if (dark) 0xFF38B6FF.toInt() else 0xFF1C8EF9.toInt()
                 optRadiusDp = 999f
-                inputBg = if (dark) 0xB8142B50.toInt() else 0xD9FFFFFF.toInt()
-                sendBg = if (dark) 0xFF58C6FF.toInt() else 0xFF1474FF.toInt()
-                sendText = if (dark) 0xFF041224.toInt() else 0xFFFFFFFF.toInt()
-                mutedText = if (dark) 0xFF9BC4EE.toInt() else 0xFF355885.toInt()
+                inputBg = if (dark) 0xFF0D1A30.toInt() else 0xFFE3F0FC.toInt()
+                sendBg = if (dark) 0xFFFF5765.toInt() else 0xFFEE4B59.toInt()
+                sendText = 0xFFFFFFFF.toInt()
+                mutedText = if (dark) 0xFF8FB2DA.toInt() else 0xFF4E6B8F.toInt()
             }
         }
 

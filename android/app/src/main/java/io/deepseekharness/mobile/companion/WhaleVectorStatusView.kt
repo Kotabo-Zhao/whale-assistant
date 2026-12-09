@@ -15,7 +15,7 @@ import kotlin.math.sin
 /**
  * 桌宠端 3 套主题 × 10 种状态独立极简微光矢量动画（60 FPS 原生 Canvas）：
  * - phantom（怪盗团·女神异闻录 5）：绯红锯齿五角星 / 怪盗白面具剪影 / 预告信锐角闪光
- * - cute（鲸鱼娘）：海蓝鲸尾水泡/双层海浪/航海罗盘/珍珠光晕
+ * - cute（鲸鱼娘·宝可梦洛托姆图鉴）：轻晃精灵球 / 水系双层海浪 / 洛托姆雷达指针 / 星芒脉冲
  * - simple（极简）：Grok 同款六瓣星花/菱形棱镜/声呐雷达/双齿轮
  */
 internal class WhaleVectorStatusView(context: Context) : View(context) {
@@ -23,7 +23,7 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
     private val baseColor = when (stylePref) {
         "phantom" -> Color.parseColor("#E60012")
         "pixel" -> Color.parseColor("#D8B467")
-        "cute" -> Color.parseColor("#38BDF8")
+        "cute" -> Color.parseColor("#1C8EF9")
         else -> Color.parseColor("#2DD4BF")
     }
 
@@ -42,6 +42,10 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
     private val fillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
         style = Paint.Style.FILL
         color = baseColor
+    }
+    private val rotomRedPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+        style = Paint.Style.FILL
+        color = Color.parseColor("#EE4B59")
     }
     private val rect = RectF()
     private val path = Path()
@@ -214,19 +218,16 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
                     canvas.drawCircle(cx + r * 0.36f, cy + r * 0.04f, sw * 0.8f, fillPaint)
                     canvas.restore()
                 } else if (stylePref == "cute") {
-                    // 鲸鱼娘轻摆尾鳍 + 冒升小水泡
-                    canvas.save(); canvas.rotate(rock, cx, cy + r * 0.4f)
-                    path.reset()
-                    path.moveTo(cx, cy + r * 0.75f)
-                    path.lineTo(cx, cy)
-                    path.quadTo(cx - r * 0.65f, cy - r * 0.12f, cx - r * 0.85f, cy - r * 0.68f)
-                    path.quadTo(cx - r * 0.25f, cy - r * 0.55f, cx, cy - r * 0.18f)
-                    path.quadTo(cx + r * 0.25f, cy - r * 0.55f, cx + r * 0.85f, cy - r * 0.68f)
-                    path.quadTo(cx + r * 0.65f, cy - r * 0.12f, cx, cy)
-                    canvas.drawPath(path, strokePaint)
+                    // 宝可梦洛托姆轻晃精灵球 + 冒升水系小泡泡
+                    canvas.save(); canvas.rotate(rock * 1.4f, cx, cy)
+                    rect.set(cx - r * 0.85f, cy - r * 0.85f, cx + r * 0.85f, cy + r * 0.85f)
+                    canvas.drawArc(rect, 180f, 180f, true, rotomRedPaint)
+                    canvas.drawCircle(cx, cy, r * 0.85f, strokePaint)
+                    canvas.drawLine(cx - r * 0.85f, cy, cx + r * 0.85f, cy, strokePaint)
+                    canvas.drawCircle(cx, cy, r * 0.28f, fillPaint)
                     canvas.restore()
-                    val by = ((t * 1.4f) % 1f) * r * 0.5f
-                    canvas.drawCircle(cx - r * 0.55f, cy + r * 0.55f - by, sw * 0.65f, fillPaint)
+                    val by = ((t * 1.4f) % 1f) * r * 0.55f
+                    canvas.drawCircle(cx + r * 0.72f, cy - r * 0.4f - by, sw * 0.65f, fillPaint)
                 } else {
                     drawSpokes(canvas, cx, cy, r, ang * 0.85f, 6)
                     val pulse = 0.78f + 0.3f * sin(rad * 2.0).toFloat()

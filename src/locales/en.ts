@@ -2417,6 +2417,8 @@ export const english: Readonly<Record<string, string>> = {
   '怪盗团': 'Phantom Thieves',
   '怪盗·女神异闻录': 'Phantom · Persona 5',
   'P5 红黑斜切涂鸦 · 预告信 SNS · 极繁波普': 'P5 Crimson Pop · Calling Card SNS · Skewed Graffiti',
+  '鲸鱼娘·宝可梦图鉴': 'Whale-Chan · Rotom Pokédex',
+  '洛托姆手机 · 水系双层图鉴框 · 精灵球点缀': 'Rotom Phone · Water Pokédex bezel · Poké Ball accents',
   '预告信已送达——今天要攻略哪座殿堂？': 'Calling card sent — which Palace shall we infiltrate today?',
   '编辑重发': 'Edit & resend',
   '文件与图片': 'Files & images',

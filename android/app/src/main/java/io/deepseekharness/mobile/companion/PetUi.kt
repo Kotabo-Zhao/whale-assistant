@@ -37,69 +37,69 @@ internal class PetUi(private val context: Context) {
         pixel -> Color.parseColor(if (dark) "#0E1A4A" else "#FBF7EC")
         phantom -> Color.parseColor(if (dark) "#17171F" else "#FFFFFF")
         simple -> Color.parseColor(if (dark) "#141517" else "#FFFFFF")
-        else -> Color.parseColor(if (dark) "#111D30" else "#FFFFFF")
+        else -> Color.parseColor(if (dark) "#13233E" else "#FFFFFF")
     }
     val canvas: Int = when {
         pixel -> Color.parseColor(if (dark) "#060917" else "#F4EDE0")
         phantom -> Color.parseColor(if (dark) "#0D0D11" else "#F5F2EB")
         simple -> Color.parseColor(if (dark) "#0C0D0F" else "#F7F6F2")
-        else -> Color.parseColor(if (dark) "#09111D" else "#DCEEFF")
+        else -> Color.parseColor(if (dark) "#0B172A" else "#EDF5FC")
     }
     val ink: Int = when {
         pixel -> Color.parseColor(if (dark) "#F5F0E3" else "#171C36")
         phantom -> Color.parseColor(if (dark) "#FAFAFA" else "#0F0F14")
         simple -> Color.parseColor(if (dark) "#F2F2F0" else "#111214")
-        else -> Color.parseColor(if (dark) "#EAF1FB" else "#0F223D")
+        else -> Color.parseColor(if (dark) "#F0F7FF" else "#11223B")
     }
     val muted: Int = when {
         pixel -> Color.parseColor(if (dark) "#A6B2D8" else "#525978")
         phantom -> Color.parseColor(if (dark) "#B4B4C4" else "#52525C")
         simple -> Color.parseColor(if (dark) "#96989E" else "#6A6D73")
-        else -> Color.parseColor(if (dark) "#8AA2C2" else "#5C7394")
+        else -> Color.parseColor(if (dark) "#8FB2DA" else "#4E6B8F")
     }
     val accent: Int = when {
         pixel -> Color.parseColor(if (dark) "#D8B467" else "#1E3A8A")
         phantom -> Color.parseColor(if (dark) "#FFE600" else "#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
-        else -> Color.parseColor(if (dark) "#67B8FF" else "#2E7CF6")
+        else -> Color.parseColor(if (dark) "#38B6FF" else "#1C8EF9")
     }
     val rose: Int = when {
         pixel -> Color.parseColor(if (dark) "#9FD3FF" else "#B83B42")
         phantom -> Color.parseColor("#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
-        else -> Color.parseColor(if (dark) "#F59BB9" else "#F27AA3")
+        else -> Color.parseColor(if (dark) "#FF5765" else "#EE4B59")
     }
     val honey: Int = palette.getColor(R.color.pet_honey)
     val soft: Int = when {
         pixel -> Color.parseColor(if (dark) "#162768" else "#EBE1CB")
         phantom -> Color.parseColor(if (dark) "#1F1F29" else "#EBE6DC")
         simple -> Color.parseColor(if (dark) "#1C1E22" else "#EFECE6")
-        else -> Color.parseColor(if (dark) "#142238" else "#E8F0F9")
+        else -> Color.parseColor(if (dark) "#1B3154" else "#E3F0FC")
     }
     val primary: Int = when {
         pixel -> Color.parseColor(if (dark) "#D8B467" else "#1E3A8A")
         phantom -> Color.parseColor("#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
-        else -> Color.parseColor(if (dark) "#3B8EF5" else "#2E7CF6")
+        else -> Color.parseColor(if (dark) "#FF5765" else "#EE4B59")
     }
     val onPrimary: Int = when {
         pixel -> Color.parseColor(if (dark) "#090C1F" else "#F8F4E8")
         phantom -> Color.parseColor("#FFFFFF")
         else -> Color.parseColor("#FFFFFF")
     }
-    // Theme-aligned stroke/border alpha (Final Fantasy frame, Persona 5 ink, Simple/Cute hairline)
+    // Theme-aligned stroke/border alpha (Final Fantasy frame, Persona 5 ink, Rotom Pokédex bezel, Simple hairline)
     val line: Int = when {
         pixel -> Color.parseColor(if (dark) "#E6DEC8" else "#1E2752")
         phantom -> Color.parseColor(if (dark) "#FAFAFA" else "#0D0D11")
         simple -> if (dark) Color.argb(26, 255, 255, 255) else Color.argb(24, 17, 18, 20)
-        else -> if (dark) Color.argb(28, 180, 216, 255) else Color.argb(22, 15, 34, 61)
+        else -> Color.parseColor(if (dark) "#2C4E7E" else "#B5D6F4")
     }
     val alert: Int = palette.getColor(R.color.pet_alert)
     val answer: Int = when {
         pixel -> Color.parseColor(if (dark) "#142466" else "#F5EEDC")
         phantom -> Color.parseColor(if (dark) "#1A1A23" else "#FFFFFF")
         simple -> Color.parseColor(if (dark) "#18191C" else "#F7F6F2")
-        else -> Color.parseColor(if (dark) "#16263F" else "#F4F8FD")
+        else -> Color.parseColor(if (dark) "#182D4F" else "#F4FAFF")
     }
 
     fun dp(n: Int) = (n * context.resources.displayMetrics.density).roundToInt()
@@ -112,7 +112,7 @@ internal class PetUi(private val context: Context) {
             simple -> dp(minOf(6, radius)).toFloat()
             else -> dp(radius).toFloat()
         }
-        if (stroke != null) setStroke(if (pixel || phantom) dp(2) else 1, stroke)
+        if (stroke != null) setStroke(if (simple) 1 else dp(2), stroke)
     }
 
     fun action(fill: Int, radius: Int, stroke: Int? = null) =

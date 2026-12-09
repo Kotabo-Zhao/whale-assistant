@@ -2,9 +2,9 @@
  * Whale Assistant — Google Stitch 4-Theme Flagship UI Redesign (v5)
  * Generated & Audited via Google Stitch (GEMINI_3_8_FLASH)
  * Stitch Project: projects/10047438991289423173
- *   1. cute   — VisionOS Iridescent Liquid Glass (84871f2aa8f94d2e850e3ec07a5d0cf3)
+ *   1. cute   — Pokémon Rotom Phone · Water-Type Pokédex (宝可梦 · 洛托姆水系图鉴)
  *   2. simple — Dieter Rams × Braun Swiss Editorial (30a3a4b96bf448a79434f29be8bb15df)
- *   3. usagi  — Chiikawa × Hobonichi Hand-Inked Manga (a3d07504a5034a16ad611903c799df6d)
+ *   3. phantom — Persona 5 Phantom Thieves Pop-Graffiti SNS (女神异闻录 5 · 怪盗团)
  *   4. pixel  — Final Fantasy × Yoshitaka Amano 16-Bit Pixel Art (最终幻想 · 天野幻想绘卷)
  *
  * Loaded after whale-studio-v2.css in src/main.tsx for full cascade authority.
@@ -35,161 +35,307 @@
 }
 
 /* ============================================================================
- * THEME 1: CUTE — VisionOS Iridescent Liquid Glass (梦境深海液态琉璃)
+ * THEME 1: CUTE — Pokémon Rotom Phone · Water-Type Pokédex (宝可梦 · 洛托姆水系图鉴)
  * ============================================================================ */
 :root[data-style='cute']:not([data-theme='dark']) {
-  --bg: #dceeff;
-  --surface: rgba(255, 255, 255, 0.62);
-  --surface-raised: rgba(255, 255, 255, 0.78);
-  --surface-muted: rgba(242, 248, 255, 0.66);
-  --surface-hover: rgba(255, 255, 255, 0.88);
-  --surface-sunken: rgba(226, 240, 255, 0.56);
-  --header-bg: rgba(255, 255, 255, 0.62);
-  --nav-bg: rgba(255, 255, 255, 0.68);
-  --ink: #0f223d;
-  --muted: #516888;
-  --field-label: #2c4364;
-  --icon-muted: #4b6589;
-  --line: rgba(255, 255, 255, 0.78);
-  --line-alt: rgba(24, 104, 242, 0.10);
-  --line-strong: rgba(255, 255, 255, 0.92);
-  --line-faint: rgba(15, 34, 61, 0.06);
-  --accent: #1868f2;
-  --accent-strong: #0d4ec4;
-  --accent-secondary: #ff8bc0;
-  --blue: #1868f2;
-  --blue-hover: #0d4ec4;
-  --blue-soft: rgba(24, 104, 242, 0.12);
-  --blue-line: rgba(24, 104, 242, 0.24);
+  --bg: #edf5fc;
+  --surface: #ffffff;
+  --surface-raised: #ffffff;
+  --surface-muted: #e3f0fc;
+  --surface-hover: #d8ebfb;
+  --surface-sunken: #e4effa;
+  --header-bg: #ffffff;
+  --nav-bg: #ffffff;
+  --ink: #11223b;
+  --muted: #4e6b8f;
+  --field-label: #234066;
+  --icon-muted: #3c5f8a;
+  --line: #c7dff5;
+  --line-alt: rgba(28, 142, 249, 0.14);
+  --line-strong: #9ccbf5;
+  --line-faint: rgba(17, 34, 59, 0.07);
+  --accent: #1c8ef9;
+  --accent-strong: #0e6fe0;
+  --accent-secondary: #ee4b59;
+  --blue: #1c8ef9;
+  --blue-hover: #0e6fe0;
+  --blue-soft: rgba(28, 142, 249, 0.12);
+  --blue-line: rgba(28, 142, 249, 0.30);
   --on-accent: #ffffff;
+  --ok: #22c58b;
+  --ok-soft: rgba(34, 197, 139, 0.15);
+  --warn: #f5b400;
+  --warn-soft: rgba(255, 203, 5, 0.18);
+  --danger: #ee4b59;
+  --danger-soft: rgba(238, 75, 89, 0.14);
   --radius-control: 999px;
-  --radius-inner: 20px;
-  --radius-card: 28px;
-  --lg-surface: rgba(255, 255, 255, 0.60);
-  --lg-pill: rgba(255, 255, 255, 0.72);
+  --radius-inner: 16px;
+  --radius-card: 20px;
+  --pk-water: #1c8ef9;
+  --pk-water-deep: #0e6fe0;
+  --pk-rotom: #ee4b59;
+  --pk-rotom-deep: #d43143;
+  --pk-star: #ffcb05;
+  --pk-hp: #22c58b;
+  --pk-bezel: #b5d6f4;
+  --pk-bezel-inner: #ffffff;
+  --pk-ledge: rgba(28, 142, 249, 0.16);
+  --lg-surface: #ffffff;
+  --lg-pill: #f4faff;
   --lg-shadow:
-    inset 0 1.5px 0 rgba(255, 255, 255, 0.94),
-    inset 0 -1px 0 rgba(120, 168, 232, 0.18),
-    0 18px 40px -12px rgba(20, 66, 138, 0.14);
+    inset 0 0 0 2px #ffffff,
+    0 4px 0 rgba(28, 142, 249, 0.14),
+    0 12px 24px -10px rgba(17, 34, 59, 0.14);
   --lg-shadow-sm:
-    inset 0 1px 0 rgba(255, 255, 255, 0.90),
-    0 8px 22px -8px rgba(20, 66, 138, 0.12);
+    inset 0 0 0 1.5px #ffffff,
+    0 3px 0 rgba(28, 142, 249, 0.14),
+    0 6px 14px -6px rgba(17, 34, 59, 0.10);
 }
 
 :root[data-style='cute'][data-theme='dark'] {
-  --bg: #061126;
-  --surface: rgba(16, 30, 58, 0.62);
-  --surface-raised: rgba(22, 40, 74, 0.76);
-  --surface-muted: rgba(18, 34, 64, 0.58);
-  --surface-hover: rgba(30, 52, 92, 0.78);
-  --surface-sunken: rgba(10, 20, 42, 0.72);
-  --header-bg: rgba(12, 24, 48, 0.68);
-  --nav-bg: rgba(12, 24, 48, 0.74);
-  --ink: #eef5ff;
-  --muted: #98b2d8;
-  --field-label: #c9dbf5;
-  --icon-muted: #8aa7d2;
-  --line: rgba(190, 224, 255, 0.18);
-  --line-alt: rgba(130, 180, 255, 0.14);
-  --line-strong: rgba(210, 236, 255, 0.30);
-  --line-faint: rgba(255, 255, 255, 0.06);
-  --accent: #52a8ff;
-  --accent-strong: #7ec2ff;
-  --accent-secondary: #ff8dc4;
-  --blue: #52a8ff;
-  --blue-hover: #7ec2ff;
-  --blue-soft: rgba(82, 168, 255, 0.16);
-  --blue-line: rgba(82, 168, 255, 0.30);
-  --on-accent: #061126;
-  --lg-surface: rgba(16, 30, 58, 0.60);
-  --lg-pill: rgba(24, 44, 82, 0.68);
+  --bg: #0b172a;
+  --surface: #13233e;
+  --surface-raised: #182d4f;
+  --surface-muted: #1b3154;
+  --surface-hover: #213c66;
+  --surface-sunken: #0d1a30;
+  --header-bg: #13233e;
+  --nav-bg: #13233e;
+  --ink: #f0f7ff;
+  --muted: #8fb2da;
+  --field-label: #cce2fb;
+  --icon-muted: #84aad6;
+  --line: #284875;
+  --line-alt: rgba(56, 182, 255, 0.18);
+  --line-strong: #39659f;
+  --line-faint: rgba(240, 247, 255, 0.08);
+  --accent: #38b6ff;
+  --accent-strong: #67cbff;
+  --accent-secondary: #ff5765;
+  --blue: #38b6ff;
+  --blue-hover: #67cbff;
+  --blue-soft: rgba(56, 182, 255, 0.16);
+  --blue-line: rgba(56, 182, 255, 0.34);
+  --on-accent: #071324;
+  --ok: #34d399;
+  --ok-soft: rgba(52, 211, 153, 0.16);
+  --warn: #ffd633;
+  --warn-soft: rgba(255, 214, 51, 0.18);
+  --danger: #ff5765;
+  --danger-soft: rgba(255, 87, 101, 0.16);
+  --pk-water: #38b6ff;
+  --pk-water-deep: #1582e6;
+  --pk-rotom: #ff5765;
+  --pk-rotom-deep: #db3547;
+  --pk-star: #ffd633;
+  --pk-hp: #34d399;
+  --pk-bezel: #2c4e7e;
+  --pk-bezel-inner: rgba(112, 198, 255, 0.16);
+  --pk-ledge: rgba(4, 10, 24, 0.64);
+  --lg-surface: #13233e;
+  --lg-pill: #182d4f;
   --lg-shadow:
-    inset 0 1px 0 rgba(210, 238, 255, 0.34),
-    0 20px 44px -12px rgba(2, 8, 22, 0.58);
+    inset 0 0 0 1.5px rgba(112, 198, 255, 0.16),
+    0 4px 0 rgba(4, 10, 24, 0.72),
+    0 14px 28px -10px rgba(2, 6, 18, 0.62);
   --lg-shadow-sm:
-    inset 0 1px 0 rgba(210, 238, 255, 0.28),
-    0 10px 24px -8px rgba(2, 8, 22, 0.46);
+    inset 0 0 0 1px rgba(112, 198, 255, 0.16),
+    0 3px 0 rgba(4, 10, 24, 0.66),
+    0 8px 18px -6px rgba(2, 6, 18, 0.50);
 }
 
 :root[data-style='cute']:not([data-theme='dark']) body,
 :root[data-style='cute']:not([data-theme='dark']) .app-shell,
 :root[data-style='cute']:not([data-theme='dark']) .whale-chat-screen {
   background:
-    radial-gradient(64% 40% at 10% 8%, rgba(107, 197, 255, 0.52) 0%, transparent 62%),
-    radial-gradient(56% 38% at 92% 30%, rgba(197, 179, 255, 0.44) 0%, transparent 60%),
-    radial-gradient(60% 38% at 14% 78%, rgba(255, 179, 209, 0.38) 0%, transparent 62%),
-    radial-gradient(58% 36% at 88% 86%, rgba(124, 232, 245, 0.38) 0%, transparent 60%),
-    linear-gradient(162deg, #e5f3ff 0%, #dceeff 52%, #ebe7ff 100%) !important;
+    repeating-linear-gradient(
+      -45deg,
+      rgba(28, 142, 249, 0.032) 0 12px,
+      transparent 12px 24px
+    ),
+    radial-gradient(60% 34% at 14% 6%, rgba(56, 182, 255, 0.22) 0%, transparent 62%),
+    radial-gradient(48% 30% at 92% 90%, rgba(238, 75, 89, 0.09) 0%, transparent 60%),
+    linear-gradient(180deg, #f3f9ff 0%, #eaf4fc 54%, #e4f0fb 100%) !important;
 }
 
 :root[data-style='cute'][data-theme='dark'] body,
 :root[data-style='cute'][data-theme='dark'] .app-shell,
 :root[data-style='cute'][data-theme='dark'] .whale-chat-screen {
   background:
-    radial-gradient(62% 38% at 12% 10%, rgba(56, 172, 255, 0.34) 0%, transparent 60%),
-    radial-gradient(54% 36% at 90% 26%, rgba(154, 128, 255, 0.28) 0%, transparent 58%),
-    radial-gradient(58% 38% at 18% 82%, rgba(244, 114, 182, 0.24) 0%, transparent 60%),
-    radial-gradient(56% 36% at 86% 84%, rgba(45, 212, 235, 0.24) 0%, transparent 60%),
-    linear-gradient(162deg, #040c1d 0%, #071630 52%, #0c122e 100%) !important;
+    repeating-linear-gradient(
+      -45deg,
+      rgba(56, 182, 255, 0.045) 0 12px,
+      transparent 12px 24px
+    ),
+    radial-gradient(58% 34% at 14% 6%, rgba(56, 182, 255, 0.18) 0%, transparent 62%),
+    radial-gradient(46% 30% at 92% 90%, rgba(255, 87, 101, 0.12) 0%, transparent 60%),
+    linear-gradient(180deg, #091324 0%, #0b172a 55%, #0e1d36 100%) !important;
 }
 
+/* Rotom Phone Top Status Bar */
 :root[data-style='cute'] .whale-chat-header,
 :root[data-style='cute'] .whale-chat-header.is-minimal {
   width: calc(100% - 20px) !important;
   margin: 6px 10px 0 !important;
-  border-radius: 999px !important;
-  padding: 6px 12px !important;
-  background: var(--lg-surface) !important;
-  backdrop-filter: blur(28px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
-  border: 1.25px solid var(--line-strong) !important;
+  border-radius: 22px !important;
+  padding: 8px 12px 6px !important;
+  background:
+    linear-gradient(90deg, var(--pk-rotom) 0%, var(--pk-rotom) 22%, var(--pk-water) 22%, #59c8ff 100%) top / 100% 3px no-repeat,
+    var(--lg-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
   box-shadow: var(--lg-shadow-sm) !important;
 }
 
-:root[data-style='cute'] .whale-msg-user .whale-msg-bubble {
-  background: linear-gradient(142deg, rgba(24, 104, 242, 0.90) 0%, rgba(69, 182, 255, 0.86) 100%) !important;
-  backdrop-filter: blur(18px) saturate(185%) !important;
-  -webkit-backdrop-filter: blur(18px) saturate(185%) !important;
-  color: #ffffff !important;
-  border-radius: 26px 26px 8px 26px !important;
-  border: 1px solid rgba(255, 255, 255, 0.62) !important;
-  box-shadow:
-    inset 0 1.5px 2px rgba(255, 255, 255, 0.68),
-    0 10px 24px -8px rgba(24, 104, 242, 0.38) !important;
+/* Iconic Poké Ball Split Ring around Whale-Chan Avatar & Hero Portrait */
+:root[data-style='cute'] .whale-chat-brand-avatar,
+:root[data-style='cute'] .whale-chat-hero-mark {
+  padding: 2.5px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(180deg, #ee4b59 0%, #ee4b59 45%, #11223b 45%, #11223b 55%, #ffffff 55%, #ffffff 100%) !important;
+  border: 0 !important;
+  box-shadow: 0 0 0 2px var(--pk-bezel), 0 6px 14px -3px rgba(28, 142, 249, 0.34) !important;
 }
 
-/* Borderless breathing assistant prose on luminous aurora canvas */
-:root[data-style='cute'] .whale-msg-assistant .whale-msg-bubble {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
+:root[data-style='cute'] .whale-cute-greeting {
+  display: inline-flex !important;
+  align-items: center !important;
+  gap: 6px !important;
+  padding: 5px 13px !important;
+  border-radius: 999px !important;
+  background: var(--lg-surface) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  color: var(--ink) !important;
+  font-weight: 700 !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+}
+
+:root[data-style='cute'] .whale-cute-greeting::before {
+  content: '' !important;
+  width: 9px !important;
+  height: 9px !important;
+  border-radius: 999px !important;
+  background: linear-gradient(180deg, #ee4b59 0%, #ee4b59 45%, #11223b 45%, #11223b 55%, #ffffff 55%, #ffffff 100%) !important;
+  box-shadow: 0 0 0 1px #11223b !important;
+  flex-shrink: 0 !important;
+}
+
+/* Water-Type Pokédex Badge Pill + HP Emerald Dot */
+:root[data-style='cute'] .whale-chat-mood-pill {
+  border-radius: 999px !important;
+  background: var(--surface-muted) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  color: var(--ink) !important;
+  font-weight: 700 !important;
+  box-shadow: inset 0 1px 0 var(--pk-bezel-inner) !important;
+}
+
+:root[data-style='cute'] .whale-mood-dot {
+  background: var(--pk-hp) !important;
+  box-shadow: 0 0 0 2px rgba(34, 197, 139, 0.24), 0 0 8px rgba(34, 197, 139, 0.72) !important;
+}
+
+:root[data-style='cute'] .whale-icon-chip {
+  background: var(--lg-pill) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  border-radius: 999px !important;
+  box-shadow: inset 0 1px 0 var(--pk-bezel-inner), 0 2px 0 var(--pk-ledge) !important;
+  color: var(--ink) !important;
+}
+
+:root[data-style='cute'] .whale-worker-capsule {
+  margin: 8px 14px 2px !important;
+  border-radius: 999px !important;
+  background: var(--lg-surface) !important;
+  border: 2px solid var(--pk-bezel) !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+  padding: 5px 12px !important;
+}
+
+:root[data-style='cute'] .whale-worker-capsule-dot {
+  background: var(--pk-rotom) !important;
+  box-shadow: 0 0 8px rgba(238, 75, 89, 0.75) !important;
+}
+
+:root[data-style='cute'] .whale-worker-capsule-btn {
+  background: linear-gradient(180deg, #32a1ff 0%, #1479eb 100%) !important;
+  color: #ffffff !important;
+  border: 1.5px solid rgba(255, 255, 255, 0.85) !important;
+  box-shadow: 0 2.5px 0 rgba(14, 111, 224, 0.36) !important;
+}
+
+/* Water-Type Move User Bubble */
+:root[data-style='cute'] .whale-msg-user .whale-msg-bubble {
+  background: linear-gradient(148deg, #2ca0ff 0%, #1073e5 100%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
-  padding: 4px 4px 6px !important;
-  color: var(--ink) !important;
-  line-height: 1.65 !important;
+  color: #ffffff !important;
+  border-radius: 22px 22px 6px 22px !important;
+  border: 2px solid rgba(255, 255, 255, 0.84) !important;
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, 0.34),
+    0 4px 0 rgba(14, 111, 224, 0.28),
+    0 10px 20px -8px rgba(16, 115, 229, 0.36) !important;
 }
 
+/* Pokédex Entry Double-Bezel Assistant Dialogue Box */
+:root[data-style='cute'] .whale-msg-assistant .whale-msg-bubble {
+  background: var(--lg-surface) !important;
+  border: 2px solid var(--pk-bezel) !important;
+  border-left: 4px solid var(--pk-water) !important;
+  border-radius: 20px 20px 20px 6px !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 11px 15px !important;
+  color: var(--ink) !important;
+  line-height: 1.62 !important;
+}
+
+/* Double-Bezel Pokédex Cards & Panels */
 :root[data-style='cute'] .whale-a2ui-card,
 :root[data-style='cute'] .whale-starter-card,
 :root[data-style='cute'] .settings-section,
 :root[data-style='cute'] .workspace-card,
 :root[data-style='cute'] .companion-card,
-:root[data-style='cute'] .workspace-dialog {
+:root[data-style='cute'] .workspace-dialog,
+:root[data-style='cute'] .whale-ios-group {
   background: var(--lg-surface) !important;
-  backdrop-filter: blur(30px) saturate(210%) !important;
-  -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
-  border: 1.25px solid var(--line-strong) !important;
-  border-radius: 28px !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
+  border-radius: 20px !important;
   box-shadow: var(--lg-shadow) !important;
 }
 
-:root[data-style='cute'] .whale-a2ui-check-row.is-done {
-  background: linear-gradient(125deg, rgba(107, 197, 255, 0.24) 0%, rgba(255, 179, 209, 0.28) 100%) !important;
-  border: 1.25px solid rgba(255, 255, 255, 0.88) !important;
-  box-shadow: inset 0 1px 1px rgba(255, 255, 255, 0.85), 0 8px 20px -8px rgba(24, 104, 242, 0.22) !important;
+:root[data-style='cute'] .whale-a2ui-head {
+  background: linear-gradient(90deg, rgba(238, 75, 89, 0.08) 0%, rgba(28, 142, 249, 0.10) 100%) !important;
+  border-bottom: 1.5px solid var(--pk-bezel) !important;
 }
 
+:root[data-style='cute'] .whale-a2ui-check-row {
+  border-radius: 16px !important;
+  background: var(--lg-pill) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  box-shadow: inset 0 1px 0 var(--pk-bezel-inner) !important;
+}
+
+:root[data-style='cute'] .whale-a2ui-check-row.is-done {
+  background: linear-gradient(120deg, rgba(34, 197, 139, 0.14) 0%, rgba(28, 142, 249, 0.12) 100%) !important;
+  border: 1.5px solid var(--pk-hp) !important;
+  box-shadow: inset 0 1px 0 var(--pk-bezel-inner), 0 3px 0 rgba(34, 197, 139, 0.18) !important;
+}
+
+:root[data-style='cute'] .whale-next-chip,
+:root[data-style='cute'] .whale-msg-steps-pill {
+  border-radius: 999px !important;
+  background: var(--lg-pill) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  box-shadow: inset 0 1px 0 var(--pk-bezel-inner), 0 2px 0 var(--pk-ledge) !important;
+}
+
+/* Rotom Phone Command Composer & Poké Ball Vermilion Send Button */
 :root[data-style='cute'] .whale-chat-composer-wrap {
   background: transparent !important;
   border-top: 0 !important;
@@ -199,40 +345,111 @@
 :root[data-style='cute'] .whale-chat-composer {
   border-radius: 24px !important;
   background: var(--lg-surface) !important;
-  backdrop-filter: blur(30px) saturate(210%) !important;
-  -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
-  border: 1.25px solid var(--line-strong) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
   box-shadow: var(--lg-shadow) !important;
 }
 
-:root[data-style='cute'] .whale-send-btn:not(:disabled):not(.is-stop) {
-  background: linear-gradient(142deg, #1868f2 0%, #45b6ff 100%) !important;
-  color: #ffffff !important;
-  border: 1px solid rgba(255, 255, 255, 0.72) !important;
-  box-shadow: inset 0 1.5px 2px rgba(255, 255, 255, 0.70), 0 8px 18px -5px rgba(24, 104, 242, 0.50) !important;
+:root[data-style='cute'] .whale-chat-composer:focus-within {
+  border-color: var(--pk-water) !important;
+  box-shadow:
+    inset 0 0 0 1.5px var(--pk-bezel-inner),
+    0 0 0 3px rgba(28, 142, 249, 0.18),
+    0 4px 0 rgba(28, 142, 249, 0.20) !important;
 }
 
+:root[data-style='cute'] .whale-composer-icon {
+  background: var(--lg-pill) !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  box-shadow: 0 2px 0 var(--pk-ledge) !important;
+}
+
+:root[data-style='cute'] .whale-send-btn:not(:disabled):not(.is-stop) {
+  background: linear-gradient(180deg, #ff6370 0%, #ee4b59 52%, #d43143 100%) !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  box-shadow:
+    0 3px 0 #a31f30,
+    0 8px 16px -4px rgba(238, 75, 89, 0.45) !important;
+}
+
+:root[data-style='cute'] .whale-send-btn:not(:disabled):not(.is-stop):active {
+  transform: translateY(2px) !important;
+  box-shadow: 0 1px 0 #a31f30 !important;
+}
+
+/* Settings Type-Color Tiles & Poké-Toggle Switch */
+:root[data-style='cute'] .whale-setting-ico {
+  width: 32px;
+  height: 32px;
+  border-radius: 12px;
+  color: #ffffff;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  border: 1.5px solid rgba(255, 255, 255, 0.85);
+  box-shadow: 0 3px 0 rgba(17, 34, 59, 0.14);
+}
+:root[data-style='cute'] .whale-setting-ico.c-blue { background: linear-gradient(145deg, #2da1ff, #1073e5); }
+:root[data-style='cute'] .whale-setting-ico.c-green { background: linear-gradient(145deg, #2cd497, #149e6b); }
+:root[data-style='cute'] .whale-setting-ico.c-orange { background: linear-gradient(145deg, #ffd438, #f29d0a); }
+:root[data-style='cute'] .whale-setting-ico.c-purple { background: linear-gradient(145deg, #ff6270, #dc3345); }
+
+:root[data-style='cute'] .whale-switch {
+  width: 50px;
+  height: 28px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  border: 2px solid var(--pk-bezel);
+  position: relative;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+:root[data-style='cute'] .whale-switch.is-on {
+  background: linear-gradient(135deg, var(--pk-water), #38b6ff);
+  border-color: var(--pk-water-deep);
+}
+:root[data-style='cute'] .whale-switch::after {
+  content: '';
+  position: absolute;
+  top: 2px;
+  left: 2px;
+  width: 20px;
+  height: 20px;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ee4b59 0%, #ee4b59 46%, #11223b 46%, #11223b 54%, #ffffff 54%, #ffffff 100%);
+  box-shadow: 0 2px 5px rgba(17, 34, 59, 0.28);
+  transition: transform 220ms cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+:root[data-style='cute'] .whale-switch.is-on::after {
+  transform: translateX(22px);
+}
+
+/* Floating Rotom Phone Dock */
 :root[data-style='cute'] .bottom-navigation {
   margin: 2px 18px 8px !important;
   border-radius: 999px !important;
   background: var(--nav-bg) !important;
-  backdrop-filter: blur(30px) saturate(210%) !important;
-  -webkit-backdrop-filter: blur(30px) saturate(210%) !important;
-  border: 1.25px solid var(--line-strong) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
   box-shadow: var(--lg-shadow-sm) !important;
   padding: 4px 6px !important;
 }
 
 :root[data-style='cute'] .bottom-navigation-item.is-active {
-  background: rgba(255, 255, 255, 0.88) !important;
-  color: #1868f2 !important;
+  background: linear-gradient(180deg, #2ca0ff 0%, #1073e5 100%) !important;
+  color: #ffffff !important;
   border-radius: 999px !important;
-  box-shadow: 0 4px 12px -4px rgba(24, 104, 242, 0.25) !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 0 rgba(14, 111, 224, 0.34) !important;
 }
 
 :root[data-style='cute'][data-theme='dark'] .bottom-navigation-item.is-active {
-  background: rgba(82, 168, 255, 0.24) !important;
-  color: #8cc9ff !important;
+  background: linear-gradient(180deg, #38b6ff 0%, #1582e6 100%) !important;
+  color: #071324 !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.4), 0 3px 0 rgba(4, 10, 24, 0.65) !important;
 }
 
 /* ============================================================================
@@ -1844,11 +2061,13 @@ body {
 }
 
 :root[data-style='cute'] .quiet-day-card {
-  background: var(--lg-surface) !important;
-  backdrop-filter: blur(28px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
-  border: 1.25px solid var(--line-strong) !important;
-  border-radius: 26px !important;
+  background:
+    linear-gradient(90deg, var(--pk-rotom) 0%, var(--pk-rotom) 20%, var(--pk-water) 20%, #59c8ff 100%) top / 100% 3px no-repeat,
+    var(--lg-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
+  border-radius: 20px !important;
   box-shadow: var(--lg-shadow) !important;
 }
 
@@ -2018,12 +2237,13 @@ body {
 .whale-status-pulse-dots i:nth-child(2) { animation-delay: 0.16s; }
 .whale-status-pulse-dots i:nth-child(3) { animation-delay: 0.32s; }
 
-/* Theme 1: Cute — VisionOS Iridescent Liquid Glass Presence Capsule */
+/* Theme 1: Cute — Pokémon Rotom Phone Scanner Status Capsule */
 :root[data-style='cute'] .whale-grok-status-row {
   background: var(--lg-surface) !important;
-  backdrop-filter: blur(22px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(22px) saturate(200%) !important;
-  border: 1px solid var(--line-strong) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
+  border-radius: 999px !important;
   box-shadow: var(--lg-shadow-sm) !important;
 }
 
@@ -2031,28 +2251,28 @@ body {
   content: '';
   position: absolute;
   inset: 0;
-  width: 42%;
+  width: 44%;
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(255, 255, 255, 0.55) 50%,
+    rgba(28, 142, 249, 0.18) 50%,
     transparent 100%
   );
   pointer-events: none;
-  animation: whaleCapsuleSheen 2.8s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+  animation: whaleCapsuleSheen 2.4s cubic-bezier(0.4, 0, 0.2, 1) infinite;
 }
 
 :root[data-style='cute'][data-theme='dark'] .whale-grok-status-row.is-shimmering::after {
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(130, 200, 255, 0.22) 50%,
+    rgba(56, 182, 255, 0.26) 50%,
     transparent 100%
   );
 }
 
 :root[data-style='cute'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
-  background: linear-gradient(90deg, #1868f2 0%, #3cb5ff 42%, #e86ca8 72%, #1868f2 100%) !important;
+  background: linear-gradient(90deg, #0e6fe0 0%, #1c8ef9 42%, #ee4b59 74%, #0e6fe0 100%) !important;
   background-size: 240% 100% !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -2060,7 +2280,7 @@ body {
 }
 
 :root[data-style='cute'][data-theme='dark'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
-  background: linear-gradient(90deg, #7cc4ff 0%, #c8b6ff 45%, #ff9dce 75%, #7cc4ff 100%) !important;
+  background: linear-gradient(90deg, #67cbff 0%, #38b6ff 42%, #ff707d 74%, #67cbff 100%) !important;
   background-size: 240% 100% !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
@@ -2255,12 +2475,12 @@ body {
   background: transparent !important;
 }
 
-/* Match bottom navigation glass materiality identically with top header */
+/* Match bottom navigation Rotom Phone dock identically with top bar */
 :root[data-style='cute'] .bottom-navigation {
   background: var(--lg-surface) !important;
-  backdrop-filter: blur(28px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(28px) saturate(200%) !important;
-  border: 1.25px solid var(--line-strong) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
   box-shadow: var(--lg-shadow-sm) !important;
 }
 
@@ -2281,9 +2501,14 @@ body {
   box-shadow: 0 -14px 40px rgba(0, 0, 0, 0.28) !important;
 }
 
+:root[data-style='cute'] .whale-page-modal-card {
+  border-top: 3px solid var(--pk-rotom) !important;
+  background: var(--lg-surface) !important;
+}
+
 :root[data-style='cute'][data-theme='dark'] .whale-page-modal-card {
-  background: #101d36 !important;
-  color: #eef5ff !important;
+  background: #13233e !important;
+  color: #f0f7ff !important;
 }
 
 :root[data-style='simple'][data-theme='dark'] .whale-page-modal-card {
@@ -2430,18 +2655,29 @@ body {
 
 :root[data-style='cute'] .whale-approval-card,
 :root[data-style='cute'] .whale-page-card {
-  background: var(--lg-surface) !important;
-  backdrop-filter: blur(26px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
-  border: 1.25px solid var(--line-strong) !important;
-  border-radius: 24px !important;
+  background:
+    linear-gradient(90deg, var(--pk-rotom) 0%, var(--pk-rotom) 22%, var(--pk-water) 22%, #59c8ff 100%) top / 100% 3px no-repeat,
+    var(--lg-surface) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 2px solid var(--pk-bezel) !important;
+  border-radius: 20px !important;
   box-shadow: var(--lg-shadow) !important;
+}
+
+:root[data-style='cute'] .whale-approval-card .whale-receipt-btn.is-primary {
+  background: linear-gradient(180deg, #ff6370 0%, #ee4b59 100%) !important;
+  color: #ffffff !important;
+  border: 1.5px solid #ffffff !important;
+  box-shadow: 0 3px 0 #a31f30 !important;
 }
 
 :root[data-style='cute'][data-theme='dark'] .whale-approval-card,
 :root[data-style='cute'][data-theme='dark'] .whale-page-card {
-  background: rgba(16, 30, 58, 0.82) !important;
-  color: #eef5ff !important;
+  background:
+    linear-gradient(90deg, var(--pk-rotom) 0%, var(--pk-rotom) 22%, var(--pk-water) 22%, #67cbff 100%) top / 100% 3px no-repeat,
+    #13233e !important;
+  color: #f0f7ff !important;
 }
 
 :root[data-style='simple'] .whale-approval-card,
@@ -2641,9 +2877,14 @@ body {
 :root[data-style='cute'] .whale-header-hud,
 :root[data-style='cute'] .whale-hud-popover {
   background: var(--lg-surface) !important;
-  backdrop-filter: blur(26px) saturate(200%) !important;
-  -webkit-backdrop-filter: blur(26px) saturate(200%) !important;
-  border: 1px solid var(--line-strong) !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  border: 1.5px solid var(--pk-bezel) !important;
+  box-shadow: var(--lg-shadow-sm) !important;
+}
+
+:root[data-style='cute'] .whale-header-hud .whale-hud-arc {
+  stroke: var(--pk-hp) !important;
 }
 
 :root[data-style='simple'] .whale-header-hud,
@@ -3276,15 +3517,21 @@ body {
 }
 
 :root[data-style='cute'] .whale-party-hud {
-  background: var(--lg-surface, rgba(255, 255, 255, 0.72));
-  backdrop-filter: blur(18px) saturate(160%);
-  -webkit-backdrop-filter: blur(18px) saturate(160%);
-  border: 1px solid var(--line-strong, rgba(148, 163, 184, 0.28));
+  background:
+    linear-gradient(90deg, var(--pk-rotom) 0%, var(--pk-rotom) 18%, var(--pk-water) 18%, #59c8ff 100%) top / 100% 3px no-repeat,
+    var(--lg-surface, #ffffff);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 2px solid var(--pk-bezel, #b5d6f4);
   border-radius: 20px;
+  box-shadow: var(--lg-shadow-sm);
 }
 
 :root[data-style='cute'] .whale-party-member {
-  border-radius: 14px !important;
+  border-radius: 15px !important;
+  border: 1.5px solid var(--pk-bezel, #b5d6f4) !important;
+  border-left: 4px solid var(--pk-water, #1c8ef9) !important;
+  background: var(--lg-pill, #f4faff) !important;
 }
 
 :root[data-style='phantom'] .whale-party-hud {

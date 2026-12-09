@@ -106,34 +106,18 @@ export function AgentStatusIcon({ style, category }: AgentStatusIconProps) {
     const isWork = cat === 'code' || cat === 'file' || cat === 'worker' || cat === 'analyzing'
     return (
       <svg className={cls} viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
-        {/* 拟人小气泡 / 灵感水花 */}
-        <circle className="gv-fill gv-float-1" cx="10.2" cy="4.4" r="1.15" />
-        <circle className="gv-fill gv-float-2" cx="13.8" cy="3.5" r="1.45" />
-        {/* 会呼吸轻浮的 Q 版小鲸鱼 */}
+        {/* 宝可梦水系泡泡与洛托姆星芒 */}
+        <circle className="gv-float-1" cx="7.4" cy="4.2" r="1.35" fill="#1c8ef9" />
+        <polygon className="gv-float-2" points="16.5,1.8 17.3,3.5 19,4.2 17.3,4.9 16.5,6.6 15.7,4.9 14,4.2 15.7,3.5" fill="#ffcb05" />
+        {/* 精灵球徽章环 + 水系小鲸鱼 */}
         <g className="gv-bob">
-          {/* 圆滚滚鲸鱼身体 */}
-          <path
-            className="gv-main"
-            d="M4.2 14.2C4.2 10.2 7.2 7.6 11.4 7.6C15.2 7.6 17.6 9.8 18.2 12.8C19.6 12.6 20.6 11.6 21.2 10.4C21.6 12.1 21 13.7 19.6 14.6C20.8 15.2 21.4 16.4 21 17.6C19.8 17 18.8 16.2 18.1 15.5C17 17.9 14.4 19.2 11.1 19.2C6.9 19.2 4.2 17.2 4.2 14.2Z"
-            fill="none"
-            strokeWidth="1.75"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-          {/* 会眨眼/左右张望的萌眼 */}
+          <circle cx="12" cy="14" r="7.6" fill="#ffffff" stroke="#102342" strokeWidth="1.6" />
+          <path d="M 4.5 14 A 7.5 7.5 0 0 1 19.5 14 Z" fill="#ee4b59" stroke="#102342" strokeWidth="1.4" />
+          <line x1="4.5" y1="14" x2="19.5" y2="14" stroke="#102342" strokeWidth="1.8" />
           <g className={isScan ? 'gv-eye-scan' : 'gv-blink-eye'}>
-            <circle className="gv-fill" cx="8.6" cy="13.4" r="1.2" />
-            <circle className="gv-fill" cx="13.6" cy="13.4" r="1.2" />
+            <circle cx="12" cy="14" r="2.7" fill="#ffffff" stroke="#102342" strokeWidth="1.5" />
+            <circle cx="12" cy="14" r="1.2" fill={isWork ? '#ffcb05' : '#1c8ef9'} />
           </g>
-          {/* 樱花粉小腮红 */}
-          <ellipse fill="#ff8bc0" cx="6.8" cy="15.2" rx="1.2" ry="0.68" opacity="0.78" />
-          <ellipse fill="#ff8bc0" cx="15.4" cy="15.2" rx="1.2" ry="0.68" opacity="0.78" />
-          {/* 微笑 / 专注小表情 */}
-          {isWork ? (
-            <path className="gv-main" d="M10.1 15.6H12.1" fill="none" strokeWidth="1.4" strokeLinecap="round" />
-          ) : (
-            <path className="gv-main" d="M10 15.4Q11.1 16.6 12.2 15.4" fill="none" strokeWidth="1.4" strokeLinecap="round" />
-          )}
         </g>
       </svg>
     )

@@ -229,9 +229,11 @@ export function AgentRoleAvatar({ role, style, state, accent }: AgentRoleAvatarP
     )
   }
 
-  // cute：Q 版圆润矢量萌系角色
-  const ink = '#1e293b'
-  const strokeW = 1.2
+  // cute：宝可梦洛托姆图鉴 · 精灵球属性勋章伙伴
+  const ink = '#102342'
+  const rotomRed = '#ee4b59'
+  const waterBlue = '#1c8ef9'
+  const starGold = '#ffcb05'
 
   return (
     <svg
@@ -243,65 +245,33 @@ export function AgentRoleAvatar({ role, style, state, accent }: AgentRoleAvatarP
       aria-hidden="true"
     >
       <g className="wra-body">
-        {/* 头部与萌系腮红 */}
-        <circle cx="15" cy="17" r="7.5" fill="#fff4eb" stroke={ink} strokeWidth={strokeW} />
-        <circle cx="12.2" cy="17.2" r="1.2" fill={ink} />
-        <circle cx="17.8" cy="17.2" r="1.2" fill={ink} />
-        <ellipse cx="10.4" cy="19.2" rx="1.4" ry="0.8" fill="#fda4af" fillOpacity="0.7" />
-        <ellipse cx="19.6" cy="19.2" rx="1.4" ry="0.8" fill="#fda4af" fillOpacity="0.7" />
-        <path d="M13.6 19.6Q15 20.8 16.4 19.6" stroke={ink} strokeWidth="1.1" strokeLinecap="round" />
+        {/* 宝可梦双层精灵球属性徽章底座 */}
+        <circle cx="16" cy="16" r="13.5" fill="#ffffff" stroke={ink} strokeWidth="1.8" />
+        <path d="M 2.8 16 A 13.2 13.2 0 0 1 29.2 16 Z" fill={rotomRed} />
+        <line x1="2.8" y1="16" x2="29.2" y2="16" stroke={ink} strokeWidth="2.1" />
+        <circle cx="16" cy="16" r="6.4" fill="#ffffff" stroke={ink} strokeWidth="1.8" />
+        <circle cx="16" cy="16" r="4.1" fill={role === 'verifier' ? '#22c58b' : waterBlue} />
 
-        {/* 职阶专属头饰与道具 */}
-        {role === 'planner' && (
-          <>
-            <path d="M8.5 12.2L15 4.5L21.5 12.2Z" fill={accent} stroke={ink} strokeWidth={strokeW} strokeLinejoin="round" />
-            <g className="wra-prop">
-              <path d="M25.5 7.5L26.5 10L29 11L26.5 12L25.5 14.5L24.5 12L22 11L24.5 10Z" fill="#fde047" stroke={ink} strokeWidth="0.9" />
-            </g>
-          </>
-        )}
-        {role === 'researcher' && (
-          <>
-            <rect x="9.8" y="15.2" width="4.5" height="3.8" rx="1.9" stroke={accent} strokeWidth="1.4" fill="#e0f2fe" fillOpacity="0.4" />
-            <rect x="15.7" y="15.2" width="4.5" height="3.8" rx="1.9" stroke={accent} strokeWidth="1.4" fill="#e0f2fe" fillOpacity="0.4" />
-            <path d="M14.3 17H15.7" stroke={accent} strokeWidth="1.3" />
-            <path d="M9 11.2Q15 7 21 11.2" fill={accent} stroke={ink} strokeWidth={strokeW} />
-            <g className="wra-prop">
-              <rect x="22.5" y="15" width="6" height="7.5" rx="1.5" fill={accent} stroke={ink} strokeWidth="1.1" />
-              <path d="M24.2 17.6H26.8M24.2 20H26.2" stroke="#ffffff" strokeWidth="1.1" strokeLinecap="round" />
-            </g>
-          </>
-        )}
-        {role === 'operator' && (
-          <>
-            <rect x="8.5" y="9.2" width="13" height="4.2" rx="2.1" fill={accent} stroke={ink} strokeWidth={strokeW} />
-            <circle cx="12.2" cy="11.3" r="1.6" fill="#fef08a" stroke={ink} strokeWidth="1" />
-            <circle cx="17.8" cy="11.3" r="1.6" fill="#fef08a" stroke={ink} strokeWidth="1" />
-            <g className="wra-prop">
-              <circle cx="25.5" cy="18.5" r="3.4" fill={accent} stroke={ink} strokeWidth="1.2" />
-              <circle cx="25.5" cy="18.5" r="1.2" fill="#ffffff" />
-            </g>
-          </>
-        )}
-        {role === 'verifier' && (
-          <>
-            <path d="M9 11.5C10.5 7.5 19.5 7.5 21 11.5Z" fill="#cbd5e1" stroke={ink} strokeWidth={strokeW} />
-            <path d="M15 5.5L16.8 8.8H13.2Z" fill={accent} stroke={ink} strokeWidth="1" />
-            <g className="wra-prop">
-              <path d="M25.2 14L29 15.6V19C29 21.3 27.3 23 25.2 23.8C23.1 23 21.4 21.3 21.4 19V15.6L25.2 14Z" fill={accent} stroke={ink} strokeWidth="1.2" />
-              <path d="M23.6 18.8L24.8 20L27 17.5" stroke="#ffffff" strokeWidth="1.3" strokeLinecap="round" strokeLinejoin="round" />
-            </g>
-          </>
-        )}
-        {role === 'general' && (
-          <>
-            <path d="M9 11.6Q15 6.5 21 11.6Z" fill={accent} stroke={ink} strokeWidth={strokeW} />
-            <g className="wra-prop">
-              <circle cx="25.5" cy="15.5" r="3" fill="#fde047" stroke={ink} strokeWidth="1.1" />
-              <circle cx="25.5" cy="15.5" r="1.2" fill="#ffffff" />
-            </g>
-          </>
-        )}
+        {/* 职阶专属宝可梦道馆徽章符号 */}
+        <g className="wra-prop">
+          {role === 'planner' && (
+            <polygon points="16,12.4 17.1,14.8 19.6,15.1 17.7,16.8 18.2,19.2 16,18 13.8,19.2 14.3,16.8 12.4,15.1 14.9,14.8" fill={starGold} stroke={ink} strokeWidth="0.9" />
+          )}
+          {role === 'researcher' && (
+            <path d="M16 12.6C17.8 14.6 18.7 15.8 18.7 17.1A2.7 2.7 0 0 1 13.3 17.1C13.3 15.8 14.2 14.6 16 12.6Z" fill="#ffffff" />
+          )}
+          {role === 'operator' && (
+            <polygon points="16.8,12.2 13.4,16.4 15.8,16.4 15.2,19.8 18.6,15.6 16.2,15.6" fill={starGold} />
+          )}
+          {role === 'verifier' && (
+            <path d="M13.6 16.2L15.3 17.9L18.6 14.2" stroke="#ffffff" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round" />
+          )}
+          {role === 'general' && (
+            <circle cx="16" cy="16" r="2.1" fill="#ffffff" />
+          )}
+        </g>
+        {/* 顶部光泽高光 */}
+        <path d="M8.5 7.6A9.5 9.5 0 0 1 15 5.4" stroke="#ffffff" strokeWidth="1.6" strokeLinecap="round" opacity="0.7" />
       </g>
     </svg>
   )

@@ -59,6 +59,23 @@
   border-color: var(--accent, #3b82f6);
 }
 
+:root[data-style='cute'] .md-card,
+:root[data-style='cute'] .md-empty {
+  border-radius: 20px;
+  border: 2px solid var(--pk-bezel, #b5d6f4);
+  border-left: 4px solid var(--pk-water, #1c8ef9);
+  box-shadow: var(--lg-shadow-sm, 0 3px 0 rgba(28, 142, 249, 0.14));
+}
+
+:root[data-style='cute'] .md-card.is-today {
+  border-left-color: var(--pk-rotom, #ee4b59);
+}
+
+:root[data-style='cute'] .md-today-tag {
+  background: var(--pk-rotom, #ee4b59);
+  color: #ffffff;
+}
+
 :root[data-style='phantom'] .md-card {
   border-radius: 0;
   border: 2.5px solid var(--p5-ink, #0d0d11);

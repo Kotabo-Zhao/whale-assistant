@@ -8,16 +8,19 @@ import org.junit.Test
 /** 桌宠气泡、输入条和批准卡文案跟 App 主对话的 stitch 主题对齐。 */
 class ChatChromeTest {
     @Test
-    fun cuteUserIsAGlassPillAndAssistantIsBorderlessProse() {
+    fun cuteUsesRotomPokedexWaterBubblesAndComposer() {
         val user = ChatChrome.bubble("cute", dark = false, user = true)
         val assistant = ChatChrome.bubble("cute", dark = false, user = false)
-        assertEquals(ChatChrome.Radii(26, 26, 8, 26), user.radii)
+        val composer = ChatChrome.composer("cute", dark = false)
+        assertEquals(ChatChrome.Radii(22, 22, 6, 22), user.radii)
         assertEquals(Color.WHITE, user.text)
         assertTrue(user.fill != user.fillEnd)
-        assertEquals(Color.TRANSPARENT, assistant.fill)
-        assertEquals(Color.TRANSPARENT, assistant.stroke)
-        assertEquals(1.65f, assistant.lineHeight)
-        assertEquals(999, ChatChrome.composer("cute", dark = false).radiusDp)
+        assertEquals(0xFFFFFFFF.toInt(), assistant.fill)
+        assertEquals(0xFFB5D6F4.toInt(), assistant.stroke)
+        assertEquals(ChatChrome.Radii(20, 20, 20, 6), assistant.radii)
+        assertEquals(1.62f, assistant.lineHeight)
+        assertEquals(24, composer.radiusDp)
+        assertEquals(0xFFEE4B59.toInt(), composer.sendFill)
     }
 
     @Test
@@ -62,7 +65,7 @@ class ChatChromeTest {
         assertEquals("已批准，正在执行。", ChatChrome.approvalDetail("accepted"))
         assertEquals("已取消这次操作。", ChatChrome.approvalDetail("declined"))
         assertEquals("任务已停止，这次确认不再执行。", ChatChrome.approvalDetail("cancelled"))
-        assertEquals(24, ChatChrome.approval("cute", dark = false).radiusDp)
+        assertEquals(20, ChatChrome.approval("cute", dark = false).radiusDp)
         assertEquals(4, ChatChrome.approval("simple", dark = false).radiusDp)
     }
 }
