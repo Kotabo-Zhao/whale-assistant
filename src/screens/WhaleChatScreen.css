@@ -3620,3 +3620,65 @@
   max-width: calc(100% - 24px);
   z-index: 20;
 }
+
+.whale-takeover-banner {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 12px 6px;
+  padding: 8px 10px;
+  border-radius: 12px;
+  background: rgba(245, 158, 11, 0.14);
+  border: 1px solid rgba(245, 158, 11, 0.42);
+  font-size: 12px;
+}
+.whale-takeover-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+  flex: 1;
+}
+.whale-takeover-text span {
+  opacity: 0.88;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.whale-takeover-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+.whale-live-mood-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin: 0 14px 4px;
+  font-size: 11px;
+  opacity: 0.85;
+}
+.whale-live-mood-pill {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: rgba(126, 194, 255, 0.12);
+  border: 1px solid rgba(126, 194, 255, 0.28);
+}
+.whale-live-voice-toggle {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  background: transparent;
+  color: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.whale-live-voice-toggle.is-active {
+  background: rgba(94, 224, 160, 0.18);
+  border-color: rgba(94, 224, 160, 0.55);
+}

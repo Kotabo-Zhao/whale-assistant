@@ -1,0 +1,206 @@
+package io.deepseekharness.mobile.companion
+
+import org.json.JSONArray
+import org.json.JSONObject
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * Personal Agent 端到端核心场景自动化回归 Eval 套件（25 项核心能力断言）。
+ *
+ * 覆盖五大本地高价值能力：
+ * 1. 后台共享浏览器阻断检测与人工接管握手（Shared Browser + Human Takeover）
+ * 2. 长期目标账本里程碑与进度计算（Goal Ledger v2）
+ * 3. L3 程序性技能词法匹配与结构化序列化（Procedural Skills）
+ * 4. 多 Agent 防假完成门禁、独立验收裁决与 TTL 回收（Multi-Agent v2）
+ * 5. L1/L2 分层分类与情感羁绊演进（Memory & Emotion）
+ */
+class WhalePersonalAgentEvalTest {
+
+    // --- 1. Shared Browser Blocker Detection & Takeover Handshake ---
+
+    @Test
+    fun eval01_sharedBrowserDetectsCaptchaPaymentAndLoginBlockers() {
+        val captcha = WhaleWebRenderer.detectBlocker(
+            url = "https://example.com/search",
+            title = "安全验证",
+            content = "请完成滑动验证以继续访问",
+        )
+        assertTrue(captcha.blocked)
+        assertEquals("captcha", captcha.kind)
+
+        val payment = WhaleWebRenderer.detectBlocker(
+            url = "https://shop.example.com/checkout",
+            title = "收银台",
+            content = "请确认支付金额 ¥199.00",
+        )
+        assertTrue(payment.blocked)
+        assertEquals("payment", payment.kind)
+
+        val login = WhaleWebRenderer.detectBlocker(
+            url = "https://passport.example.com/login",
+            title = "账号登录",
+            content = "请先登录后查看订单",
+        )
+        assertTrue(login.blocked)
+        assertEquals("login", login.kind)
+
+        val normal = WhaleWebRenderer.detectBlocker(
+            url = "https://kotlinlang.org/docs/coroutines-guide.html",
+            title = "Coroutines guide",
+            content = "Asynchronous or non-blocking programming is an important part of the development landscape.",
+        )
+        assertFalse(normal.blocked)
+    }
+
+    @Test
+    fun eval02_sharedBrowserHumanTakeoverHandshakeResolvesCleanly() {
+        val ticket = WhaleWebRenderer.requestHumanTakeover(
+            url = "https://example.com/verify",
+            reason = "需要完成短信验证码",
+            kind = "captcha",
+            waitTimeoutMs = 0L,
+        )
+        assertFalse(ticket.resolved)
+        assertNotNull(WhaleWebRenderer.getTakeover(ticket.id))
+
+        val ok = WhaleWebRenderer.resolveTakeover(ticket.id, continued = true, note = "用户已完成验证")
+        assertTrue(ok)
+        val updated = WhaleWebRenderer.getTakeover(ticket.id)
+        assertNotNull(updated)
+        assertTrue(updated!!.resolved)
+        assertTrue(updated.continued)
+        assertEquals("用户已完成验证", updated.note)
+    }
+
+    // --- 2. Goal Ledger v2 Progress & Backward Compatibility ---
+
+    @Test
+    fun eval03_goalLedgerComputesProgressPctAndRoundTripsV2Fields() {
+        val g = WhaleGoalGraphStore.Goal(
+            id = "goal-japan",
+            title = "筹备 10 月日本旅行",
+            status = "active",
+            nextAction = "比价机票并锁定酒店",
+            subTasks = listOf("办签证", "订机票", "订酒店", "做行程表"),
+            blockers = "等待确认同行人数",
+            updatedAt = 1_700_000_000_000L,
+            completedSubTasks = listOf("办签证", "订机票"),
+            targetDate = "2026-10-01",
+            linkedTopics = listOf("旅行", "预算"),
+            autonomyLevel = "auto_prep",
+            lastProgressNote = "已完成签证材料核对",
+            lastReviewedAt = 1_700_000_000_000L,
+        )
+        assertEquals(50, g.progressPct)
+
+        val json = g.json()
+        assertEquals(50, json.getInt("progressPct"))
+        val restored = WhaleGoalGraphStore.Goal.fromJson(json)
+        assertNotNull(restored)
+        assertEquals("2026-10-01", restored!!.targetDate)
+        assertEquals("auto_prep", restored.autonomyLevel)
+        assertEquals(2, restored.completedSubTasks.size)
+        assertEquals(50, restored.progressPct)
+
+        // 兼容旧版未含 v2 字段的 JSON
+        val legacy = JSONObject()
+            .put("id", "goal-old")
+            .put("title", "旧版目标")
+            .put("status", "active")
+            .put("nextAction", "继续推进")
+            .put("subTasks", JSONArray(listOf("步骤一")))
+            .put("blockers", "")
+            .put("updatedAt", 100L)
+        val parsedLegacy = WhaleGoalGraphStore.Goal.fromJson(legacy)
+        assertNotNull(parsedLegacy)
+        assertEquals("ask_first", parsedLegacy!!.autonomyLevel)
+        assertEquals(0, parsedLegacy.progressPct)
+    }
+
+    // --- 3. L3 Procedural Skills Tokenization & Serialization ---
+
+    @Test
+    fun eval04_proceduralSkillsTokenizeMixedQueriesAndRoundTripMetadata() {
+        val tokens = WhalePlaybookStore.tokenize("统计 11 月电费并导出 CSV 报表")
+        assertTrue(tokens.contains("11"))
+        assertTrue(tokens.contains("csv"))
+        assertTrue(tokens.contains("电费"))
+        assertTrue(tokens.contains("统计"))
+
+        val pb = WhalePlaybookStore.Playbook(
+            id = "pb-1",
+            trigger = "统计月度电费账单",
+            steps = "优先按已验证工具链执行：whale_recall → whale_code_run",
+            updatedAt = 1_700_000_000_000L,
+            toolChain = listOf("whale_recall", "whale_code_run"),
+            successCount = 3,
+            source = "auto_distilled",
+            verified = true,
+        )
+        val restored = WhalePlaybookStore.Playbook.fromJson(pb.json())
+        assertNotNull(restored)
+        assertEquals(3, restored!!.successCount)
+        assertEquals("auto_distilled", restored.source)
+        assertEquals(listOf("whale_recall", "whale_code_run"), restored.toolChain)
+        assertTrue(restored.verified)
+    }
+
+    // --- 4. Multi-Agent Reliability v2 ---
+
+    @Test
+    fun eval05_multiAgentPowGuardAndVerificationGateEnforceHonestCompletion() {
+        val fake203ms = WhaleSuperagentCore.ProofOfWorkGuard.verify("完成", elapsedMs = 203L, toolCallCount = 0)
+        assertFalse(fake203ms.ok)
+        assertTrue(fake203ms.retryable)
+
+        val realWork = WhaleSuperagentCore.ProofOfWorkGuard.verify(
+            reply = "已完成 5 项帧率优化并写入黑板 artifact/perf_report",
+            elapsedMs = 8200L,
+            toolCallCount = 4,
+        )
+        assertTrue(realWork.ok)
+
+        val criteria = WhaleSuperagentCore.VerificationGate.parseCriteria("1. 输出黑板报告；2. 无编译错误；3. 实测 55fps")
+        assertEquals(3, criteria.size)
+        val verdictFail = WhaleSuperagentCore.VerificationGate.parseVerdict(
+            """{"verdict":"fail","summary":"缺少真机帧率证据","checks":[{"item":"实测 55fps","passed":false,"evidence":"仅有静态推测"}]}""",
+            criteria,
+        )
+        assertFalse(verdictFail.passed)
+        assertTrue(verdictFail.failedItems.first().contains("实测 55fps"))
+        assertEquals(
+            WhaleSuperagentCore.TicketStage.WORKING_VERIFYING,
+            WhaleSuperagentCore.computeStage(reportState = "verifying", assignmentState = "verifying"),
+        )
+    }
+
+    // --- 5. Memory Classification & Bond Stage Evolution ---
+
+    @Test
+    fun eval06_emotionBondLadderAndMemoryTaxonomyStayAccurate() {
+        var state = WhaleEmotionEngine.defaultState("default", "鲸鱼娘")
+        assertEquals(WhaleEmotionEngine.BondStage.NEW, state.bondStage)
+
+        repeat(6) {
+            state = WhaleEmotionEngine.evolveFromTurn(state, "谢谢你帮我整理代码架构，太靠谱啦！", hourOfDay = 20)
+        }
+        assertTrue(state.interactions >= 6)
+        assertTrue(state.bondLevel >= 2)
+        val prompt = WhaleEmotionEngine.buildDynamicPrompt(state)
+        assertTrue(prompt.contains("当前情感与性格养成状态"))
+        assertTrue(prompt.contains("关系阶段"))
+
+        assertEquals(
+            WhaleMemoryTaxonomy.Category.PREFERENCE,
+            WhaleMemoryTaxonomy.classify("我比较喜欢深色像素主题，不喜欢太花哨的弹窗"),
+        )
+        assertEquals(
+            WhaleMemoryTaxonomy.Category.CONSTRAINT,
+            WhaleMemoryTaxonomy.classify("我对花生严重过敏，严禁推荐含花生的食物"),
+        )
+    }
+}

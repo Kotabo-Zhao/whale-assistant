@@ -2396,7 +2396,16 @@ export interface WhaleNativeChatRequest {
 }
 
 export interface WhaleAppControlEvent {
-  action: 'navigate' | 'appearance' | 'language' | 'autonomy' | 'refresh' | 'ask' | 'assistant_push'
+  action: 'navigate' | 'appearance' | 'language' | 'autonomy' | 'refresh' | 'ask' | 'assistant_push' | 'browser_takeover' | 'emotion_sync'
+  takeoverId?: string
+  url?: string
+  reason?: string
+  kind?: string
+  mood?: string
+  moodLabel?: string
+  bondStage?: string
+  bondLevel?: number
+  energy?: number
   reply?: string
   source?: string
   title?: string

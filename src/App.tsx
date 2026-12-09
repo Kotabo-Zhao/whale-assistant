@@ -4005,6 +4005,25 @@ export function App() {
             window.dispatchEvent(new CustomEvent('whale-miniapp-ask', { detail: payload }))
           }, 80)
         }
+      } else if (event.action === 'browser_takeover' && typeof event.takeoverId === 'string') {
+        window.dispatchEvent(new CustomEvent('whale:browser-takeover', {
+          detail: {
+            takeoverId: event.takeoverId,
+            url: event.url || '',
+            reason: event.reason || '',
+            kind: event.kind || 'manual',
+          },
+        }))
+      } else if (event.action === 'emotion_sync' && typeof event.mood === 'string') {
+        window.dispatchEvent(new CustomEvent('whale:emotion-sync', {
+          detail: {
+            mood: event.mood,
+            moodLabel: event.moodLabel || '',
+            bondStage: event.bondStage || '',
+            bondLevel: event.bondLevel,
+            energy: event.energy,
+          },
+        }))
       } else if (event.action === 'refresh') {
         window.dispatchEvent(new CustomEvent('whale:ui-refresh'))
       }

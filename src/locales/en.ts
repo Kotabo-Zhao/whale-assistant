@@ -2469,4 +2469,10 @@ export const english: Readonly<Record<string, string>> = {
   '执行异常已中止': 'Stopped due to error',
   '等待你决定是否继续': 'Waiting for your confirmation',
   "独立验收中…": "Verifying independently…",
+  "后台浏览器等待接管": "Shared browser needs your takeover",
+  "请完成网页登录或验证后交回继续": "Complete login or verification, then hand back to continue",
+  "打开网页": "Open page",
+  "交回继续": "Hand back",
+  "语音播报：开": "Voice readout: On",
+  "语音播报：关": "Voice readout: Off",
 }

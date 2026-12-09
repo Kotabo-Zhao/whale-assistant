@@ -517,8 +517,24 @@ internal class WhaleNativeAgentEngine(
                 val recentUserMsgs = recentHistory.filter { it.first == "user" }.map { it.second }.takeLast(7) + trimmed
                 scheduleEmotionReflection(pid, pname, recentUserMsgs, emotionState)
             }
+            if (emotionState != null && !isWorkerSession) {
+                runCatching {
+                    WhaleAppControlBus.emit(
+                        JSONObject()
+                            .put("action", "emotion_sync")
+                            .put("mood", emotionState.mood.name)
+                            .put("moodLabel", emotionState.mood.label)
+                            .put("bondStage", emotionState.bondStage.label)
+                            .put("bondLevel", emotionState.bondLevel)
+                            .put("energy", emotionState.energy),
+                    )
+                }
+            }
             val rawEmotionPrompt = if (emotionState != null) WhaleEmotionEngine.buildDynamicPrompt(emotionState) else ""
             val emotionPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "emotion", rawEmotionPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
+            val rawGoalBrief = runCatching { WhaleGoalGraphStore.buildDailyGoalBrief(app, maxItems = 3) }.getOrDefault("")
+            val goalBriefPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "goal_brief", rawGoalBrief).let { if (it.isNotBlank()) "\n" + it else "" }
+            val l3SkillPrompt = runCatching { WhalePlaybookStore.formatMatchedSkillsPrompt(app, trimmed, limit = 2) }.getOrDefault("").let { if (it.isNotBlank()) "\n" + it else "" }
             runCatching {
                 val recentTexts = recentHistory.takeLast(5).map { it.second } + trimmed
                 WhaleProactiveEngine.reconsiderBeforeFire(app, recentTexts)
@@ -528,9 +544,9 @@ internal class WhaleNativeAgentEngine(
             val rawWatchPrompt = runCatching { WhaleProactiveEngine.buildDynamicWatchlistPrompt(app) }.getOrDefault("")
             val watchPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "watch", rawWatchPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
             val primerPrompt = WhaleCapabilityPrimer.buildPrimer(trimmed).let { if (it.isNotBlank()) "\n" + it else "" }
-            rawDynamicCtxChars = built.first + silentNotices.length + emotionPrompt.length + watchPrompt.length + primerPrompt.length
+            rawDynamicCtxChars = built.first + silentNotices.length + emotionPrompt.length + goalBriefPrompt.length + l3SkillPrompt.length + watchPrompt.length + primerPrompt.length
             ragSkippedByGate = built.third
-            built.second + silentNotices + emotionPrompt + watchPrompt + primerPrompt
+            built.second + silentNotices + emotionPrompt + goalBriefPrompt + l3SkillPrompt + watchPrompt + primerPrompt
         }
         var toolPayloadRawChars = 0
         var toolPayloadCompactChars = 0
@@ -1217,6 +1233,20 @@ internal class WhaleNativeAgentEngine(
             state.hardErrorStreak = 0
             state.lastCompactedTurn = lastCompactedUserTurn
             transcriptStore.save(sessionId, state)
+        }
+        if (!wasCancelled && !budgetPaused && !isWorkerSession) {
+            val okSteps = steps.filter { it.ok }
+            if (okSteps.size >= 2) {
+                runCatching {
+                    WhalePlaybookStore.distillFromExecution(
+                        context = app,
+                        userQuery = trimmed,
+                        succeededToolNames = okSteps.map { it.tool },
+                        stepLabels = okSteps.map { it.label },
+                        verified = true,
+                    )
+                }
+            }
         }
         return ChatResult(
             reply = cleanReply,

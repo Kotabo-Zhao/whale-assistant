@@ -783,7 +783,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             ),
             emptyList(),
         ))
-        array.put(schema("whale_web_render", "使用手机原生离屏 WebView 执行 JS 渲染后提取动态网页正文与链接（专治小红书笔记/搜索页、B站动态页、SPA 前端渲染网站，自动复用已授权登录态 Cookie）。", mapOf("url" to "完整 https:// 或 http:// 网址", "waitMs" to "可选等待 JS 渲染毫秒数（1000-8000，默认 2600）", "maxChars" to "可选最大字符数（默认 6000）"), listOf("url")))
+        array.put(schema("whale_web_render", "本地后台共享浏览器（不抢占用户屏幕）：支持离屏 JS 渲染提取、持久会话 click/fill 表单交互，自动复用加密登录态 Cookie，并在遇到登录墙/验证码/支付时发起人工 5 秒接管。", mapOf("url" to "完整 https:// 或 http:// 网址（持久会话续操作时可省略）", "action" to "可选动作：extract（默认提取正文）/ click（点击元素）/ fill（填写输入框）/ takeover（主动请用户接管）/ close（关闭会话）", "selector" to "action=click/fill 时的 CSS 选择器或按钮文字", "value" to "action=fill 时的输入内容，或 takeover 时的接管说明", "sessionId" to "可选持久会话 ID（默认 default）", "waitMs" to "可选等待 JS 渲染毫秒数（1000-8000，默认 2600）", "maxChars" to "可选最大字符数（默认 6000）"), emptyList()))
             array.put(schema("whale_site_auth", "管理通用站点登录态凭据库（Android Keystore 加密存储 Cookie，明文永不暴露给模型）：支持拉起内嵌 WebView 供用户自行登录并授权保存站点 Cookie、查看已授权域名列表或撤销授权。", mapOf("action" to "open_login（拉起站点登录页）/ list（查看已授权域名）/ revoke（撤销指定域名授权）", "url" to "open_login 时的目标 https:// 网址（如 https://www.bilibili.com）或 revoke 时的域名", "label" to "可选站点名称备注（如 B站）"), listOf("action")))
             array.put(schema("whale_web_fetch", "联网抓取指定 HTTPS/HTTP 网页或文本接口的正文内容（已授权站点自动携带加密登录态 Cookie）。", mapOf("url" to "完整网页 URL", "maxChars" to "可选最大字符数，默认 6000"), listOf("url")))
             array.put(schema("whale_memory_delete", "按 ID 删除一条本地长期记忆。", mapOf("id" to "记忆 UUID"), listOf("id")))
@@ -1484,7 +1484,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val nextAction = args.optString("nextAction", "").trim()
                     val subTasks = args.optString("subTasks", "").split(',', '，', ';', '；').map(String::trim).filter(String::isNotEmpty)
                     val blockers = args.optString("blockers", "").trim()
-                    val g = WhaleGoalGraphStore.create(app, title, nextAction, subTasks, blockers)
+                    val targetDate = args.optString("targetDate", "").trim()
+                    val linkedTopics = args.optString("linkedTopics", "").split(',', '，', ';', '；').map(String::trim).filter(String::isNotEmpty)
+                    val autonomyLevel = args.optString("autonomyLevel", "ask_first").trim()
+                    val g = WhaleGoalGraphStore.create(app, title, nextAction, subTasks, blockers, targetDate, linkedTopics, autonomyLevel)
                     ToolOutcome(name, "已建立目标：${g.title}", true, JSONObject().put("ok", true).put("goal", g.json()).toString())
                 }
                 "whale_goal_update" -> {
@@ -1492,9 +1495,21 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val status = args.optString("status", "").takeIf(String::isNotBlank)
                     val nextAction = args.optString("nextAction", "").takeIf(String::isNotBlank)
                     val blockers = if (args.has("blockers")) args.optString("blockers", "") else null
-                    val updated = WhaleGoalGraphStore.update(app, idOrTitle, status = status, nextAction = nextAction, blockers = blockers)
+                    val completeSubTask = args.optString("completeSubTask", "").takeIf(String::isNotBlank)
+                    val progressNote = args.optString("progressNote", "").takeIf(String::isNotBlank)
+                    val targetDate = args.optString("targetDate", "").takeIf(String::isNotBlank)
+                    val updated = WhaleGoalGraphStore.update(
+                        app,
+                        idOrTitle,
+                        status = status,
+                        nextAction = nextAction,
+                        blockers = blockers,
+                        completeSubTask = completeSubTask,
+                        progressNote = progressNote,
+                        targetDate = targetDate,
+                    )
                     if (updated != null) {
-                        ToolOutcome(name, "已更新目标：${updated.title}", true, JSONObject().put("ok", true).put("goal", updated.json()).toString())
+                        ToolOutcome(name, "已更新目标：${updated.title}（${updated.progressPct}%）", true, JSONObject().put("ok", true).put("goal", updated.json()).toString())
                     } else {
                         ToolOutcome(name, "未找到匹配目标", false, JSONObject().put("ok", false).put("error", "未找到目标：$idOrTitle").toString())
                     }
@@ -1504,7 +1519,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val list = WhaleGoalGraphStore.list(app, includeCompleted = inc)
                     val arr = JSONArray()
                     list.forEach { arr.put(it.json()) }
-                    ToolOutcome(name, "读取目标图（${list.size} 项）", true, JSONObject().put("ok", true).put("count", list.size).put("goals", arr).toString())
+                    val brief = WhaleGoalGraphStore.buildDailyGoalBrief(app)
+                    ToolOutcome(name, "读取目标账本（${list.size} 项）", true, JSONObject().put("ok", true).put("count", list.size).put("goals", arr).put("dailyBrief", brief).toString())
                 }
                 "whale_playbook_save" -> {
                     val trigger = args.optString("trigger", "").trim()
@@ -2342,12 +2358,35 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, if (cnt > 0) "搜到 $cnt 张相关图片" else "已完成以图搜图查询", res.optBoolean("ok", false), res.toString())
                 }
                 "whale_web_render" -> {
+                    val action = args.str("action", "extract").trim().lowercase().ifBlank { "extract" }
                     val rawUrl = args.str("url").trim()
-                    require(rawUrl.isNotEmpty()) { "缺少要渲染的网页 url" }
+                    val selector = args.str("selector", "").trim()
+                    val value = args.str("value", "")
+                    val sessionId = args.str("sessionId", "default").trim().ifBlank { "default" }
                     val waitMs = args.optLong("waitMs", 2600L).coerceIn(1000L, 8000L)
                     val maxChars = args.optInt("maxChars", 6000).coerceIn(500, 12_000)
-                    val res = WhaleWebRenderer.renderAndExtract(app, rawUrl, waitMs, maxChars)
-                    ToolOutcome(name, "浏览器渲染读取网页", res.optBoolean("ok", false), res.toString())
+                    val res = if (action == "extract" && sessionId == "default" && rawUrl.isNotEmpty() && WhaleWebRenderer.activeSessionCount() == 0) {
+                        WhaleWebRenderer.renderAndExtract(app, rawUrl, waitMs, maxChars)
+                    } else {
+                        WhaleWebRenderer.executeSessionAction(
+                            context = app,
+                            action = action,
+                            rawUrl = rawUrl,
+                            selector = selector,
+                            value = value,
+                            sessionId = sessionId,
+                            waitMs = waitMs,
+                            maxChars = maxChars,
+                        )
+                    }
+                    val label = when {
+                        res.optBoolean("needsHumanTakeover", false) -> "后台浏览器等待你接管确认"
+                        action == "click" -> "后台共享浏览器点击元素"
+                        action == "fill" -> "后台共享浏览器填写表单"
+                        action == "close" -> "关闭后台共享浏览器会话"
+                        else -> "后台共享浏览器读取网页"
+                    }
+                    ToolOutcome(name, label, res.optBoolean("ok", false), res.toString())
                 }
                 "whale_web_fetch" -> {
                     val rawUrl = args.str("url").trim()

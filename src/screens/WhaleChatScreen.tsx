@@ -470,6 +470,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
+  const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
+  const [syncedBondStage, setSyncedBondStage] = useState('')
+  const [liveVoiceReadout, setLiveVoiceReadout] = useState(false)
+  const lastSpokenIdRef = useRef<string>('')
   const activeRequestRef = useRef<string | null>(null)
   const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
@@ -495,6 +499,30 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     inst.renderer.rules.table_open = () => '<div class="whale-table-wrap"><table>'
     inst.renderer.rules.table_close = () => '</table></div>'
     return inst
+  }, [])
+  useEffect(() => {
+    const onTakeover = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ takeoverId: string; url: string; reason: string; kind: string }>).detail
+      if (detail?.takeoverId) setBrowserTakeover(detail)
+    }
+    const onEmotion = (ev: Event) => {
+      const detail = (ev as CustomEvent<{ mood: string; moodLabel: string; bondStage: string; bondLevel?: number }>).detail
+      if (detail?.mood) {
+        setLiveMood(prev => ({
+          mood: detail.mood,
+          moodLabel: detail.moodLabel || prev?.moodLabel || '平静陪伴',
+          bondLevel: typeof detail.bondLevel === 'number' ? detail.bondLevel : (prev?.bondLevel ?? 1),
+          interactions: prev?.interactions ?? 0,
+        }))
+        if (detail.bondStage) setSyncedBondStage(detail.bondStage)
+      }
+    }
+    window.addEventListener('whale:browser-takeover', onTakeover)
+    window.addEventListener('whale:emotion-sync', onEmotion)
+    return () => {
+      window.removeEventListener('whale:browser-takeover', onTakeover)
+      window.removeEventListener('whale:emotion-sync', onEmotion)
+    }
   }, [])
   const renderedHtmlCache = useRef<Map<string, string>>(new Map())
   const widgetExtractCache = useRef<Map<string, ReturnType<typeof extractWhaleWidgets>>>(new Map())
@@ -670,6 +698,23 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     [sessions, activeId],
   )
   const messages = currentSession.messages
+  useEffect(() => {
+    if (!liveVoiceReadout || sending) return
+    const lastAssistant = [...messages].reverse().find(m => m.role === 'assistant' && m.text.trim().length > 0)
+    if (!lastAssistant || lastAssistant.id === lastSpokenIdRef.current) return
+    lastSpokenIdRef.current = lastAssistant.id
+    try {
+      if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
+        window.speechSynthesis.cancel()
+        const plain = lastAssistant.text.replace(/```[\s\S]*?```/g, ' ').replace(/[*#`_~>-]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 220)
+        if (plain) {
+          const u = new SpeechSynthesisUtterance(plain)
+          u.lang = 'zh-CN'
+          window.speechSynthesis.speak(u)
+        }
+      }
+    } catch { /* ignore local TTS unsupported */ }
+  }, [liveVoiceReadout, sending, messages])
   // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
   // 避免流式气泡画在后发的用户消息上面。
   const transcript = useMemo(() => orderTranscript([
@@ -2043,6 +2088,59 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               {t(act.label)}
             </button>
           ))}
+        </div>
+      )}
+
+      {browserTakeover && (
+        <div className="whale-takeover-banner" role="alert">
+          <div className="whale-takeover-text">
+            <strong>{t('后台浏览器等待接管')}</strong>
+            <span>{browserTakeover.reason || t('请完成网页登录或验证后交回继续')}</span>
+          </div>
+          <div className="whale-takeover-actions">
+            {browserTakeover.url && (
+              <button
+                type="button"
+                className="whale-worker-capsule-btn"
+                onClick={() => {
+                  try { window.open(browserTakeover.url, '_blank', 'noopener,noreferrer') } catch { /* ignore */ }
+                }}
+              >
+                {t('打开网页')}
+              </button>
+            )}
+            <button
+              type="button"
+              className="whale-worker-capsule-btn is-primary"
+              onClick={() => {
+                setBrowserTakeover(null)
+                void sendText('我已完成网页接管确认，请继续刚才的任务。')
+              }}
+            >
+              {t('交回继续')}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {liveMood && (
+        <div className="whale-live-mood-strip" data-mood={liveMood.mood}>
+          <span className="whale-live-mood-pill">
+            {liveMood.moodLabel}{syncedBondStage ? ` · ${syncedBondStage}` : ''}
+          </span>
+          <button
+            type="button"
+            className={`whale-live-voice-toggle${liveVoiceReadout ? ' is-active' : ''}`}
+            onClick={() => {
+              const next = !liveVoiceReadout
+              setLiveVoiceReadout(next)
+              if (!next && typeof window !== 'undefined' && 'speechSynthesis' in window) {
+                try { window.speechSynthesis.cancel() } catch { /* ignore */ }
+              }
+            }}
+          >
+            {liveVoiceReadout ? t('语音播报：开') : t('语音播报：关')}
+          </button>
         </div>
       )}
 
