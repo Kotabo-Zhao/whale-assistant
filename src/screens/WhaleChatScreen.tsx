@@ -480,6 +480,16 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const pendingFollowUpRef = useRef<string[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  useEffect(() => {
+    const el = inputRef.current
+    if (!el) return
+    if (!input) {
+      el.style.height = ''
+      return
+    }
+    el.style.height = 'auto'
+    el.style.height = `${Math.min(el.scrollHeight, 112)}px`
+  }, [input])
   const fileInputRef = useRef<HTMLInputElement>(null)
   const md = useMemo(() => {
     const inst = new MarkdownIt({ html: false, linkify: true, breaks: true })
@@ -2261,9 +2271,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           onChange={event => {
             const val = event.target.value
             setInput(val)
-            const el = event.currentTarget
-            el.style.height = 'auto'
-            el.style.height = `${Math.min(el.scrollHeight, 120)}px`
             if (val === '/') setSlashOpen(true)
             else if (val === '') setSlashOpen(false)
           }}

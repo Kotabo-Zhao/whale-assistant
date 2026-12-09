@@ -60,12 +60,18 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             handoffKey: String = "",
             acceptanceCriteria: List<String> = emptyList(),
             verifyCommand: String = "",
+            replaceExisting: Boolean = false,
         ): JSONObject {
             val app = context.applicationContext
             val store = WorkerDashboardStore(app)
             val effects = WhaleSuperagentCore.WhaleEffectsQueue(app)
-            BubbleSessionRegistry(app).record("session-whale-task-desk")
-            val receipt = store.submit(task, mode, commandId, title, needs, sourceSession)
+            val registry = BubbleSessionRegistry(app)
+            registry.record("session-whale-task-desk")
+            val safeSourceSession = sourceSession?.takeIf {
+                mode in setOf("read", "create") && it.startsWith("session-") && BubbleSessionRegistry.valid(it)
+            }?.also { registry.record(it) }
+            val safeTask = task.trim().take(2000)
+            val receipt = store.submit(safeTask, mode, commandId, title, needs, safeSourceSession, replaceExisting = replaceExisting)
             val hasRunningHarness = runCatching { RuntimeHost.controllerOrNull()?.openHarnessAccess() }.isSuccess
             if (hasRunningHarness) {
                 executor.execute {
@@ -252,13 +258,15 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             val priorSummary = WhaleNativeWorkerPool.readFullResult(id)?.takeIf(String::isNotBlank)
                 ?: cp?.progressDigest?.takeIf(String::isNotBlank)
                 ?: dashRow?.optString("summary").orEmpty()
+            TaskBudgetLedger.reset("whale-worker-$id")
+            TaskBudgetLedger.reset(id)
             val resumedTask = buildString {
-                append(origTask.take(1200))
+                append(origTask.take(700))
                 if (priorSummary.isNotBlank()) {
-                    append("\n\n[前序产出摘要]\n").append(priorSummary.take(800))
+                    append("\n\n[前序产出摘要]\n").append(priorSummary.take(500))
                 }
-                append("\n\n[用户最新追问/回复（请基于前序产出直接继续或修改）]\n").append(cleanMsg.take(1800))
-            }
+                append("\n\n[用户最新追问/回复（请基于前序产出直接继续或修改）]\n").append(cleanMsg.take(650))
+            }.take(1980)
             submit(
                 context = app,
                 task = resumedTask,
@@ -272,6 +280,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 handoffKey = cp?.handoffKey ?: existing?.optString("handoffKey", "").orEmpty(),
                 acceptanceCriteria = cp?.acceptanceCriteria.orEmpty(),
                 verifyCommand = cp?.verifyCommand.orEmpty(),
+                replaceExisting = true,
             )
             return JSONObject()
                 .put("id", id)

@@ -215,6 +215,7 @@ internal class WhaleNativeAgentEngine(
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
         activeScene = if (isWorkerSession) "worker" else "chat"
+        if (isWorkerSession) TaskBudgetLedger.reset(sessionId)
         activeBudgetKey.set(if (isWorkerSession) sessionId else "")
         val trimmed = userMessage.trim().ifEmpty { if (images.isNotEmpty()) "请帮我看看这张图片并给出实用建议。" else "" }
         require(trimmed.isNotEmpty()) { "请输入内容后再发送" }

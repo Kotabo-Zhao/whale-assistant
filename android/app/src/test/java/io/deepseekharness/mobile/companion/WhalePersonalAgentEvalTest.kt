@@ -203,4 +203,20 @@ class WhalePersonalAgentEvalTest {
             WhaleMemoryTaxonomy.classify("我对花生严重过敏，严禁推荐含花生的食物"),
         )
     }
+
+    @Test
+    fun eval_taskBudgetCapAndResetOnResume() {
+        assertTrue(TaskBudgetPolicy.TOKEN_CAP >= 500_000L)
+        assertTrue(TaskBudgetPolicy.TIME_CAP_MS >= 20L * 60L * 1000L)
+        val key = "whale-worker-eval-budget-reset"
+        TaskBudgetLedger.reset(key)
+        TaskBudgetLedger.note(key, 150_000L, nowMs = 1_000L)
+        assertEquals(TaskBudgetPolicy.Verdict.CONTINUE, TaskBudgetPolicy.evaluate(5_000L, TaskBudgetLedger.tokens(key)))
+        TaskBudgetLedger.note(key, 500_000L, nowMs = 2_000L)
+        assertEquals(TaskBudgetPolicy.Verdict.PAUSE, TaskBudgetPolicy.evaluate(5_000L, TaskBudgetLedger.tokens(key)))
+        TaskBudgetLedger.reset(key)
+        assertEquals(0L, TaskBudgetLedger.tokens(key))
+        assertEquals(0L, TaskBudgetLedger.elapsed(key, 10_000L))
+        assertEquals(TaskBudgetPolicy.Verdict.CONTINUE, TaskBudgetPolicy.evaluate(0L, TaskBudgetLedger.tokens(key)))
+    }
 }

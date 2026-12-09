@@ -296,7 +296,7 @@ internal class WorkerDashboardStore(private val context: Context, private val co
             }
         })
     }
-    fun submit(task: String, mode: String, commandId: String = UUID.randomUUID().toString(), title: String? = null, needs: String = "none", sourceSession: String? = null): JSONObject {
+    fun submit(task: String, mode: String, commandId: String = UUID.randomUUID().toString(), title: String? = null, needs: String = "none", sourceSession: String? = null, replaceExisting: Boolean = false): JSONObject {
         val text = task.trim()
         require(text.isNotEmpty() && text.length <= 2000 && mode in setOf("read", "device", "create"))
         require(UUID.fromString(commandId).toString() == commandId && needs in setOf("none","library","memory","both"))
@@ -305,7 +305,7 @@ internal class WorkerDashboardStore(private val context: Context, private val co
             .put("task", text).put("mode", mode).put("needs",needs).put("createdAt", System.currentTimeMillis())
             .apply { title?.takeIf(String::isNotBlank)?.let { put("title", it.take(120)) } }
             .apply { sourceSession?.let { put("sourceSession",it) } }
-        if (enqueue(command)) {
+        if (enqueue(command, replaceExisting = replaceExisting)) {
             acceptedListeners.forEach { it() }
             listeners.forEach { it() }
         }
@@ -380,11 +380,23 @@ internal class WorkerDashboardStore(private val context: Context, private val co
         JSONObject().put("message",if (action == "resume") "已提交原任务" else "已移除待授权请求")
     }
 
-    private fun enqueue(command: JSONObject): Boolean = synchronized(commandLock) {
+    private fun enqueue(command: JSONObject, replaceExisting: Boolean = false): Boolean = synchronized(commandLock) {
         val items = pending()
         val id = command.getString("commandId")
         val existing = (0 until items.length()).firstOrNull { items.getJSONObject(it).optString("commandId") == id }?.let(items::getJSONObject)
         if (existing != null) {
+            if (replaceExisting) {
+                existing.put("action", command.optString("action"))
+                existing.put("task", command.optString("task"))
+                existing.put("mode", command.optString("mode"))
+                existing.put("needs", command.optString("needs", "none"))
+                existing.put("updatedAt", System.currentTimeMillis())
+                if (command.has("title")) existing.put("title", command.getString("title"))
+                if (command.has("sourceSession")) existing.put("sourceSession", command.getString("sourceSession"))
+                else existing.remove("sourceSession")
+                write(File(dir, "commands.json"), items.toString())
+                return@synchronized true
+            }
             check(existing.optString("action") == command.optString("action") &&
                 existing.optString("task") == command.optString("task") && existing.optString("mode") == command.optString("mode"))
             check(existing.optString("sourceSession") == command.optString("sourceSession"))
