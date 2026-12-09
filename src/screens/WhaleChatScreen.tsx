@@ -505,7 +505,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
       .map((seg, idx) => {
         if (idx % 2 === 1) return seg
-        return seg.replace(/\*\*([^\*\n]+?)\*\*/g, (match, inner: string) => {
+        return seg.replace(/\*\*([^*\n]+?)\*\*/g, (match, inner: string) => {
           const first = inner[0] || ''
           const last = inner[inner.length - 1] || ''
           if (/[「」『』《》【】（）()“”‘’'"：；，。！？、:!;,.?]/.test(first + last)) {
