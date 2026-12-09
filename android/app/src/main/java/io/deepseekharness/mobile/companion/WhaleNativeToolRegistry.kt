@@ -120,10 +120,11 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         return minified
     }
 
-    /** 按域或关键词检索全部内置 + 自造 + MCP 工具的精简目录（供 whale_tool_catalog 使用）。 */
+    /** 按域或意图关键词检索全部内置 + 自造 + MCP 工具（多词分词 + 同义词扩展 + 相关度排序，供 whale_tool_catalog 使用）。 */
     fun lookupToolCatalog(domain: String = "all", query: String = ""): JSONObject {
         val d = domain.trim().lowercase().ifEmpty { "all" }
         val q = query.trim().lowercase()
+        val tokens = expandIntentTokens(q)
         val full = buildDynamicBaselineSchemas(
             userText = "",
             expandedCategories = setOf(if (d in setOf("custom", "mcp")) "all" else d),
@@ -131,7 +132,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             explicitDynamicNames = emptySet(),
             includeAllDynamic = true,
         )
-        val items = JSONArray()
+        data class ScoredTool(val score: Int, val json: JSONObject)
+        val ranked = mutableListOf<ScoredTool>()
         val seen = HashSet<String>()
         for (i in 0 until full.schemas.length()) {
             val fn = full.schemas.optJSONObject(i)?.optJSONObject("function") ?: continue
@@ -140,33 +142,109 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             if (d == "custom" && !tName.startsWith("custom_")) continue
             if (d == "mcp" && !tName.startsWith("mcp__")) continue
             val desc = fn.optString("description", "")
-            if (q.isNotEmpty() && !tName.lowercase().contains(q) && !desc.lowercase().contains(q)) continue
             val props = fn.optJSONObject("parameters")?.optJSONObject("properties")
             val paramNames = mutableListOf<String>()
+            val paramHints = mutableListOf<String>()
             if (props != null) {
                 val it = props.keys()
-                while (it.hasNext()) paramNames.add(it.next())
+                while (it.hasNext()) {
+                    val key = it.next()
+                    paramNames.add(key)
+                    val pDesc = props.optJSONObject(key)?.optString("description", "").orEmpty().take(36)
+                    if (pDesc.isNotBlank()) paramHints.add("$key:$pDesc")
+                }
             }
+            val score = if (q.isEmpty()) {
+                1
+            } else {
+                scoreToolMatch(tName.lowercase(), desc.lowercase(), paramNames.joinToString(" ").lowercase(), paramHints.joinToString(" ").lowercase(), q, tokens)
+            }
+            if (q.isNotEmpty() && score <= 0) continue
             val req = fn.optJSONObject("parameters")?.optJSONArray("required")
             val reqNames = mutableListOf<String>()
             if (req != null) {
                 for (r in 0 until req.length()) req.optString(r).takeIf(String::isNotBlank)?.let(reqNames::add)
             }
-            items.put(
-                JSONObject()
-                    .put("name", tName)
-                    .put("desc", desc)
-                    .put("params", paramNames.joinToString(","))
-                    .put("required", reqNames.joinToString(",")),
-            )
-            if (items.length() >= 128) break
+            val obj = JSONObject()
+                .put("name", tName)
+                .put("desc", desc)
+                .put("params", paramNames.joinToString(","))
+                .put("required", reqNames.joinToString(","))
+                .apply {
+                    if (q.isNotEmpty() && paramHints.isNotEmpty()) {
+                        put("paramHints", paramHints.take(6).joinToString(" | "))
+                        put("score", score)
+                    }
+                }
+            ranked.add(ScoredTool(score, obj))
         }
+        val limit = if (q.isNotEmpty()) 24 else 128
+        val ordered = if (q.isNotEmpty()) ranked.sortedByDescending { it.score }.take(limit) else ranked.take(limit)
+        val items = JSONArray()
+        ordered.forEach { items.put(it.json) }
         return JSONObject()
             .put("ok", true)
             .put("domain", d)
+            .put("query", q)
             .put("count", items.length())
             .put("tools", items)
             .put("usage", "使用 whale_call(tool=\"工具名\", argsJson=\"{...}\") 立即调用上述任意工具。")
+    }
+
+    private fun expandIntentTokens(rawQuery: String): Set<String> {
+        if (rawQuery.isBlank()) return emptySet()
+        val out = LinkedHashSet<String>()
+        rawQuery.split(Regex("[\\s,，。；;/_-]+"))
+            .map { it.trim() }
+            .filter { it.length >= 2 }
+            .forEach { tok ->
+                out.add(tok)
+                if (tok.length > 3 && tok.any { it.code > 127 }) {
+                    for (idx in 0..tok.length - 2) {
+                        out.add(tok.substring(idx, idx + 2))
+                    }
+                }
+            }
+        val synonymGroups = listOf(
+            listOf("click", "tap", "点击", "控屏", "操作", "phone_action", "vision"),
+            listOf("screenshot", "screen", "vision", "看图", "截屏", "识屏"),
+            listOf("file", "code", "文件", "代码", "读写", "python", "脚本"),
+            listOf("calendar", "todo", "schedule", "日程", "待办", "提醒", "闹钟", "secretary"),
+            listOf("memory", "recall", "记忆", "知识", "笔记", "资料"),
+            listOf("mcp", "resource", "插件", "外部", "服务器"),
+            listOf("worker", "party", "board", "队员", "后台", "协作", "黑板"),
+            listOf("web", "search", "fetch", "网页", "搜索", "检索", "链接"),
+            listOf("voice", "speak", "audio", "语音", "朗读", "声音"),
+        )
+        val snapshot = out.toList()
+        for (group in synonymGroups) {
+            if (snapshot.any { s -> group.any { g -> s.contains(g) || g.contains(s) } }) {
+                out.addAll(group)
+            }
+        }
+        return out
+    }
+
+    private fun scoreToolMatch(
+        nameLower: String,
+        descLower: String,
+        paramsLower: String,
+        paramHintsLower: String,
+        rawQuery: String,
+        tokens: Set<String>,
+    ): Int {
+        var score = 0
+        if (nameLower == rawQuery) score += 120
+        else if (nameLower.contains(rawQuery)) score += 60
+        if (descLower.contains(rawQuery)) score += 35
+        for (tok in tokens) {
+            if (tok.length < 2) continue
+            if (nameLower.contains(tok)) score += 18
+            if (paramsLower.contains(tok)) score += 10
+            if (descLower.contains(tok)) score += 8
+            if (paramHintsLower.contains(tok)) score += 5
+        }
+        return score
     }
 
     /**
@@ -3201,6 +3279,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         "enable" -> WhaleMcpManager.setEnabled(app, id, true)
                         "disable" -> WhaleMcpManager.setEnabled(app, id, false)
                         "remove", "delete" -> WhaleMcpManager.removeServer(app, id)
+                        "list_resources", "resources" -> WhaleMcpManager.listResources(app, id)
+                        "read_resource" -> WhaleMcpManager.readResource(app, id, args.str("uri").trim())
                         else -> throw IllegalArgumentException("不支持的 MCP 操作：$action")
                     }
                     ToolOutcome(name, "管理 MCP：$id", true, res.toString(), mutating = true)

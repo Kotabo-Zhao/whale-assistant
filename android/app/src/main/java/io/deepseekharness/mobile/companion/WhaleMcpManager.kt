@@ -427,6 +427,83 @@ print("__WHALE_MCP_RES__" + json.dumps(res, ensure_ascii=False, default=str))
         return out
     }
 
+    fun listResources(context: Context, serverId: String): JSONObject {
+        val target = findServer(context, serverId)
+        val url = target.getString("url")
+        if (target.optString("transport") == "python_inproc" || url.startsWith("python://")) {
+            return JSONObject().put("ok", true).put("server", target.getString("id")).put("resources", JSONArray())
+        }
+        val auth = target.optString("authHeader")
+        val res = postWithSessionRetry(url, auth, "resources/list", JSONObject())
+        val resources = res.json.optJSONObject("result")?.optJSONArray("resources") ?: JSONArray()
+        return JSONObject()
+            .put("ok", true)
+            .put("server", target.getString("id"))
+            .put("count", resources.length())
+            .put("resources", resources)
+    }
+
+    fun readResource(context: Context, serverId: String, uri: String): JSONObject {
+        val cleanUri = uri.trim()
+        require(cleanUri.isNotEmpty()) { "读取 MCP 资源需要提供 uri" }
+        val target = findServer(context, serverId)
+        val url = target.getString("url")
+        if (target.optString("transport") == "python_inproc" || url.startsWith("python://")) {
+            throw IllegalArgumentException("本地 Python MCP 暂不支持 resources/read：$cleanUri")
+        }
+        val auth = target.optString("authHeader")
+        val res = postWithSessionRetry(url, auth, "resources/read", JSONObject().put("uri", cleanUri))
+        val contents = res.json.optJSONObject("result")?.optJSONArray("contents") ?: JSONArray()
+        val textParts = mutableListOf<String>()
+        for (i in 0 until contents.length()) {
+            val item = contents.optJSONObject(i) ?: continue
+            val txt = item.optString("text", "")
+            if (txt.isNotBlank()) textParts.add(txt)
+            else if (item.has("blob")) textParts.add("[binary blob mime=${item.optString("mimeType", "application/octet-stream")}]")
+        }
+        return JSONObject()
+            .put("ok", true)
+            .put("server", target.getString("id"))
+            .put("uri", cleanUri)
+            .put("content", textParts.joinToString("
+").take(12_000))
+    }
+
+    private fun findServer(context: Context, serverId: String): JSONObject {
+        val servers = loadServers(context)
+        val targetId = sanitizeId(serverId)
+        for (i in 0 until servers.length()) {
+            val s = servers.optJSONObject(i) ?: continue
+            if (s.optString("id") == targetId || s.optString("name").equals(serverId.trim(), ignoreCase = true)) {
+                return s
+            }
+        }
+        throw IllegalArgumentException("未找到 MCP 服务器：$serverId")
+    }
+
+    private fun postWithSessionRetry(url: String, auth: String, method: String, params: JSONObject): RpcResponse {
+        val cacheKey = "$url|$auth"
+        val cachedSession = sessionCache[cacheKey]
+        val sessionId = cachedSession ?: runCatching { initializeSession(url, auth) }.getOrNull()?.also { sid ->
+            sessionCache[cacheKey] = sid
+        }
+        val res = try {
+            postRpc(url = url, authHeader = auth, sessionId = sessionId, method = method, params = params)
+        } catch (err: Throwable) {
+            if (cachedSession != null) {
+                sessionCache.remove(cacheKey)
+                val freshSession = runCatching { initializeSession(url, auth) }.getOrNull()?.also { sid ->
+                    sessionCache[cacheKey] = sid
+                }
+                postRpc(url = url, authHeader = auth, sessionId = freshSession, method = method, params = params)
+            } else {
+                throw err
+            }
+        }
+        res.sessionId?.takeIf(String::isNotBlank)?.let { sessionCache[cacheKey] = it }
+        return res
+    }
+
     fun callTool(context: Context, serverId: String, toolName: String, arguments: JSONObject): JSONObject {
         val servers = loadServers(context)
         val targetId = sanitizeId(serverId)

@@ -106,17 +106,52 @@ internal object WhaleVisionToolHandlers {
         val tapJson = JSONObject().put("action", "click")
         if (loc.ref != null) tapJson.put("ref", loc.ref)
         if (loc.x != null && loc.y != null) tapJson.put("x", loc.x).put("y", loc.y)
-        val tapRes = withTapNotice("视觉点击「${loc.text.take(10)}」") { service.fastControl("fastAct", tapJson.toString()) }
+        var tapRes = withTapNotice("视觉点击「${loc.text.take(10)}」") { service.fastControl("fastAct", tapJson.toString()) }
 
-        // Post-Action Verification：等待 450ms 后对比控件树变化，识别点击未生效或被弹窗遮挡
+        // Post-Action Dual-Mode Closed-Loop Verification：
+        // 1) 等待 450ms 对比无障碍控件树变化；
+        // 2) 若通过 #ref 点击后控件树无变化且持有视觉归一化坐标 (x, y)，自动触发一次精确坐标回退点击（绕过失效/伪装节点）；
+        // 3) 若控件树仍无变化（常见于 Canvas/WebView/Flutter/游戏），执行 16×16 像素亮度差分确认画面是否真实变化。
+        var groundingMode = if (loc.ref != null) "som_ref" else "som_coord"
+        var fallbackCoordTap = false
+        var visualChangeRatio = -1.0
         var screenChanged = false
         var verifyHint = ""
         if (tapRes.ok) {
             runCatching { Thread.sleep(450L) }
-            val afterTree = runCatching { service.fastControl("fastTree", "").takeIf { it.ok }?.text.orEmpty() }.getOrDefault("")
+            var afterTree = runCatching { service.fastControl("fastTree", "").takeIf { it.ok }?.text.orEmpty() }.getOrDefault("")
             screenChanged = beforeTree.isBlank() || afterTree.isBlank() || afterTree != beforeTree
+
+            if (!screenChanged && loc.ref != null && loc.x != null && loc.y != null) {
+                val coordOnly = JSONObject()
+                    .put("action", "click")
+                    .put("x", loc.x)
+                    .put("y", loc.y)
+                val retryRes = withTapNotice("坐标复核点击「${loc.text.take(10)}」") {
+                    service.fastControl("fastAct", coordOnly.toString())
+                }
+                if (retryRes.ok) {
+                    tapRes = retryRes
+                    fallbackCoordTap = true
+                    groundingMode = "som_coord_fallback"
+                    runCatching { Thread.sleep(400L) }
+                    afterTree = runCatching { service.fastControl("fastTree", "").takeIf { it.ok }?.text.orEmpty() }.getOrDefault("")
+                    screenChanged = beforeTree.isBlank() || afterTree.isBlank() || afterTree != beforeTree
+                }
+            }
+
             if (!screenChanged) {
-                verifyHint = "点击手势已派发，但 450ms 后页面控件树未检测到变化（可能被遮挡、目标不可点或坐标略有偏移），建议重新看屏确认。"
+                val afterCap = runCatching { service.captureScreenJpeg(annotateRefs = false) }.getOrNull()
+                if (afterCap != null && afterCap.ok && afterCap.jpeg != null) {
+                    visualChangeRatio = computeVisualChangeRatio(cap.jpeg, afterCap.jpeg)
+                    if (visualChangeRatio >= 0.035) {
+                        screenChanged = true
+                    }
+                }
+            }
+
+            if (!screenChanged) {
+                verifyHint = "已尝试双模视觉点击与坐标复核，但控件树与画面像素均未检测到显著变化（可能被遮挡或目标不可点），建议重新看屏确认。"
                 if (cap.packageName.isNotBlank()) {
                     runCatching {
                         WhaleMobileAppTipsStore.recordTip(app, cap.packageName, "点击「${loc.text.take(18)}」后页面未立即变化，需注意弹窗遮挡或先刷新控件树")
@@ -124,7 +159,7 @@ internal object WhaleVisionToolHandlers {
                 }
             }
         }
-        val posDesc = if (loc.ref != null) "#${loc.ref}" else "(${loc.x},${loc.y})"
+        val posDesc = if (loc.ref != null && !fallbackCoordTap) "#${loc.ref}" else "(${loc.x},${loc.y})"
         return WhaleNativeToolRegistry.ToolOutcome(
             name,
             "视觉点击「${loc.text}」$posDesc",
@@ -132,6 +167,9 @@ internal object WhaleVisionToolHandlers {
             JSONObject()
                 .put("clicked", tapRes.ok)
                 .put("verifiedScreenChanged", screenChanged)
+                .put("groundingMode", groundingMode)
+                .put("fallbackCoordTap", fallbackCoordTap)
+                .apply { if (visualChangeRatio >= 0.0) put("visualChangeRatio", Math.round(visualChangeRatio * 1000.0) / 1000.0) }
                 .put("label", loc.text)
                 .put("ref", loc.ref ?: JSONObject.NULL)
                 .put("x", loc.x ?: JSONObject.NULL)
@@ -141,6 +179,32 @@ internal object WhaleVisionToolHandlers {
                 .toString(),
             mutating = true,
         )
+    }
+
+    /** 轻量 16×16 亮度差分，用于 Canvas/WebView/游戏等无障碍树静态场景的点击后画面变化检测。 */
+    internal fun computeVisualChangeRatio(beforeJpeg: ByteArray, afterJpeg: ByteArray): Double {
+        return runCatching {
+            val b1 = BitmapFactory.decodeByteArray(beforeJpeg, 0, beforeJpeg.size) ?: return -1.0
+            val b2 = BitmapFactory.decodeByteArray(afterJpeg, 0, afterJpeg.size) ?: run { b1.recycle(); return -1.0 }
+            val s1 = android.graphics.Bitmap.createScaledBitmap(b1, 16, 16, true)
+            val s2 = android.graphics.Bitmap.createScaledBitmap(b2, 16, 16, true)
+            b1.recycle()
+            b2.recycle()
+            var changed = 0
+            val total = 16 * 16
+            for (y in 0 until 16) {
+                for (x in 0 until 16) {
+                    val p1 = s1.getPixel(x, y)
+                    val p2 = s2.getPixel(x, y)
+                    val l1 = (Color.red(p1) * 30 + Color.green(p1) * 59 + Color.blue(p1) * 11) / 100
+                    val l2 = (Color.red(p2) * 30 + Color.green(p2) * 59 + Color.blue(p2) * 11) / 100
+                    if (kotlin.math.abs(l1 - l2) >= 18) changed += 1
+                }
+            }
+            s1.recycle()
+            s2.recycle()
+            changed.toDouble() / total.toDouble()
+        }.getOrDefault(-1.0)
     }
 
     /** 给副屏 JPEG 叠加与主屏一致的极淡 10×10 归一化（0–1000）坐标网格与 200/500/800 刻度。 */
