@@ -92,6 +92,9 @@ internal object WhaleNativeWorkerPool {
         @Volatile var control: WhaleNativeAgentEngine.RunControl? = null,
         val deliveredInputs: MutableList<Pair<String, String>> = mutableListOf(),
         val readInputIds: MutableSet<String> = mutableSetOf(),
+        @Volatile var verificationState: String = "",
+        @Volatile var verificationSummary: String = "",
+        @Volatile var acceptanceCriteria: List<String> = emptyList(),
     ) {
         fun stage(): WhaleSuperagentCore.TicketStage = WhaleSuperagentCore.computeStage(
             deliveryFailed = deliveryFailed,
@@ -100,6 +103,7 @@ internal object WhaleNativeWorkerPool {
                 when (state) {
                     "completed" -> "ready"
                     "failed" -> "failed"
+                    "verifying" -> "verifying"
                     else -> ""
                 }
             },
@@ -142,6 +146,9 @@ internal object WhaleNativeWorkerPool {
                         put("totalChars", truncated.getInt("chars"))
                     }
                 }
+                .put("verificationState", verificationState)
+                .put("verificationSummary", verificationSummary)
+                .put("acceptanceCriteria", JSONArray(acceptanceCriteria))
                 .put("startedAtMs", startedAtMs)
                 .put("updatedAtMs", updatedAtMs)
                 .put("finishedAtMs", finishedAtMs)
@@ -167,9 +174,12 @@ internal object WhaleNativeWorkerPool {
         priorityBy: String = "launch",
         role: String = "general",
         handoffKey: String = "",
+        acceptanceCriteria: List<String> = emptyList(),
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
+        // 顺手按 TTL 回收过期终态槽位，避免常驻内存与 HUD 残留堆积
+        reapExpired()
         entries[id]?.let { existing ->
             if (existing.state == "queued") {
                 existing.state = "cancelled"
@@ -186,6 +196,7 @@ internal object WhaleNativeWorkerPool {
             state = "queued",
             currentStep = "排队等待槽位",
             updatedAtMs = now,
+            acceptanceCriteria = acceptanceCriteria,
         )
         entries[id] = entry
 
@@ -200,11 +211,19 @@ internal object WhaleNativeWorkerPool {
                 entry.updatedAtMs = System.currentTimeMillis()
                 try {
                     val result = block()
-                    if (entry.state == "running") {
-                        entry.state = "completed"
-                        entry.reportState = "ready"
-                        entry.currentStep = "已完成"
-                        entry.summary = result.take(24_000)
+                    if (entry.state == "running" || entry.state == "verifying") {
+                        val cleanResult = result.trim()
+                        if (cleanResult.isEmpty()) {
+                            entry.state = "failed"
+                            entry.reportState = "failed"
+                            entry.currentStep = "空产出已拦截"
+                            entry.summary = "执行异常：Worker 未产生有效输出，已拦截防假完成"
+                        } else {
+                            entry.state = "completed"
+                            entry.reportState = "ready"
+                            entry.currentStep = if (entry.verificationState == "passed") "已验收通过" else "已完成"
+                            entry.summary = result.take(24_000)
+                        }
                     }
                 } catch (error: Throwable) {
                     if (entry.state != "cancelled") {
@@ -277,9 +296,36 @@ internal object WhaleNativeWorkerPool {
         entry.updatedAtMs = System.currentTimeMillis()
     }
 
+    fun markVerifying(id: String, step: String = "圣骑正在独立验收产物…") {
+        val entry = entries[id] ?: return
+        if (entry.state == "cancelled") return
+        entry.state = "verifying"
+        entry.reportState = "verifying"
+        entry.verificationState = "verifying"
+        entry.currentStep = step.take(120)
+        entry.updatedAtMs = System.currentTimeMillis()
+    }
+
+    fun markVerificationResult(id: String, passed: Boolean, summary: String) {
+        val entry = entries[id] ?: return
+        entry.verificationState = if (passed) "passed" else "failed"
+        entry.verificationSummary = summary.take(400)
+        entry.updatedAtMs = System.currentTimeMillis()
+    }
+
+    fun markFailed(id: String, reason: String) {
+        val entry = entries[id] ?: return
+        if (entry.state == "cancelled") return
+        entry.state = "failed"
+        entry.reportState = "failed"
+        entry.currentStep = "执行失败"
+        entry.summary = reason.take(2000)
+        entry.updatedAtMs = System.currentTimeMillis()
+    }
+
     fun isLiveRunning(id: String): Boolean {
         val entry = entries[id] ?: return false
-        return entry.state == "running"
+        return entry.state == "running" || entry.state == "verifying"
     }
 
     /** 追问透传（Pass-through）：直接将用户追加指令送达目标 Worker，绕过主对话重读上下文。 */
@@ -341,11 +387,13 @@ internal object WhaleNativeWorkerPool {
 
     fun readFullResult(id: String): String? = entries[id]?.let { it.summary.ifBlank { it.livePreview } }
 
-    fun activeIds(): Set<String> = entries.values.filter { it.state == "running" }.mapTo(mutableSetOf()) { it.id }
+    fun activeIds(): Set<String> = entries.values
+        .filter { it.state == "running" || it.state == "verifying" }
+        .mapTo(mutableSetOf()) { it.id }
 
     fun cancelAllRunning(): List<String> {
         val ids = entries.values
-            .filter { it.state == "running" || it.state == "queued" }
+            .filter { it.state == "running" || it.state == "queued" || it.state == "verifying" }
             .map { it.id }
         ids.forEach { cancel(it) }
         return ids
@@ -368,12 +416,46 @@ internal object WhaleNativeWorkerPool {
     fun remove(id: String): Boolean = entries.remove(id) != null
 
     fun clearFinished(): Int {
-        val finishedIds = entries.values.filter { it.state != "running" && it.state != "queued" }.map { it.id }
+        val finishedIds = entries.values
+            .filter { it.state != "running" && it.state != "queued" && it.state != "verifying" }
+            .map { it.id }
         finishedIds.forEach { entries.remove(it) }
         return finishedIds.size
     }
 
-    fun activeCount(): Int = entries.values.count { it.state == "running" || it.state == "queued" }
+    /**
+     * 自动生命周期回收（TTL GC）：
+     * 清理超过 maxAgeMs 的终态槽位（completed/failed/cancelled），并将终态保留数限制在 maxRetainedFinished 以内，
+     * 彻底解决“回收还要手动清”与失效槽位长期占屏问题。
+     */
+    fun reapExpired(
+        maxAgeMs: Long = 10 * 60 * 1000L,
+        maxRetainedFinished: Int = 12,
+        nowMs: Long = System.currentTimeMillis(),
+    ): Int {
+        val terminal = entries.values.filter {
+            it.state == "completed" || it.state == "failed" || it.state == "cancelled"
+        }
+        val toRemove = LinkedHashSet<String>()
+        terminal.forEach { e ->
+            val ts = e.finishedAtMs.takeIf { it > 0L } ?: e.updatedAtMs
+            if (nowMs - ts >= maxAgeMs) {
+                toRemove.add(e.id)
+            }
+        }
+        val remaining = terminal
+            .filter { it.id !in toRemove }
+            .sortedByDescending { it.finishedAtMs.takeIf { ts -> ts > 0L } ?: it.updatedAtMs }
+        if (remaining.size > maxRetainedFinished) {
+            remaining.drop(maxRetainedFinished).forEach { toRemove.add(it.id) }
+        }
+        toRemove.forEach { entries.remove(it) }
+        return toRemove.size
+    }
+
+    fun activeCount(): Int = entries.values.count {
+        it.state == "running" || it.state == "queued" || it.state == "verifying"
+    }
 
     fun snapshot(): JSONArray {
         val arr = JSONArray()
@@ -409,7 +491,7 @@ internal object WhaleNativeWorkerPool {
     }
 
     fun activeWorkers(): List<WhaleExecutionRouter.WorkerSnapshot> = entries.values
-        .filter { it.state == "running" || it.state == "queued" || it.attention.isNotBlank() }
+        .filter { it.state == "running" || it.state == "queued" || it.state == "verifying" || it.attention.isNotBlank() }
         .sortedByDescending { it.startedAtMs }
         .map { toSnapshot(it) }
 

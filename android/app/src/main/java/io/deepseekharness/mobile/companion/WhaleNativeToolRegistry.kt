@@ -735,7 +735,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 array.put(schema(
                     "whale_worker_submit",
                     "派发一个独立后台 Worker 异步执行长耗时任务（写代码、整理资料、多步查证或后台手机任务）。派发成功后请直接简短告知用户并等待回传，切勿在主会话重复动手执行。",
-                    mapOf("task" to "完整清晰的后台任务说明（<=1800字）", "title" to "可选简短任务标题", "mode" to "可选模式：create / read / device，默认 create", "role" to "可选小队角色分工：planner（军师）/ researcher（学者）/ operator（工匠）/ verifier（圣骑）/ general", "handoffKey" to "可选共享黑板交接键（如 research/topic_a），完成后自动沉淀结果供下游队员读取", "dependsOn" to "可选前置依赖任务 ID（逗号分隔）", "inheritContext" to "可选：true 时附带近期父对话摘要，默认 false"),
+                    mapOf("task" to "完整清晰的后台任务说明（<=1800字）", "title" to "可选简短任务标题", "mode" to "可选模式：create / read / device，默认 create", "role" to "可选小队角色分工：planner（军师）/ researcher（学者）/ operator（工匠）/ verifier（圣骑）/ general", "handoffKey" to "可选共享黑板交接键（如 research/topic_a），完成后自动沉淀结果供下游队员读取", "dependsOn" to "可选前置依赖任务 ID（逗号分隔）", "acceptanceCriteria" to "可选：可测验收标准（多条用分号或换行分隔），填写后完成后强制进入独立圣骑验收与自动返工闭环", "verifyCommand" to "可选：确定性校验指令（如 board:<key> 或 file:<相对路径>）", "inheritContext" to "可选：true 时附带近期父对话摘要，默认 false"),
                     listOf("task"),
                 ))
             }
@@ -764,7 +764,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 mapOf("action" to "status / set_mode / list_drafts / record_draft / dismiss_draft", "mode" to "set_mode 时可选：off / observe / auto", "id" to "dismiss_draft 时的草稿 ID", "title" to "record_draft 时的草稿标题", "draftAction" to "record_draft 时的预备动作/草稿内容", "reason" to "record_draft 时的触发原因"),
                 listOf("action"),
             ))
-            array.put(schema("whale_worker_manage", "管理与清理后台 Worker 历史及桌宠红点徽标（解决界面残余数字与历史记录删不掉的问题）。", mapOf("action" to "clear_completed（清理已完成与残留徽标）/ delete（按 id 删除单条）/ clear_badge（仅清零桌宠待办红点）", "id" to "action=delete 时的 Worker ID"), listOf("action")))
+            array.put(schema("whale_worker_manage", "管理、续跑与清理后台 Worker 槽位及桌宠红点徽标。", mapOf("action" to "resume（原位断点续跑 paused/failed 任务，需传 id）/ reap（按 TTL 立即自动回收过期槽位）/ clear_completed（清理已完成与残留徽标）/ delete（按 id 删除单条）/ clear_badge（仅清零桌宠待办红点）", "id" to "action=resume 或 delete 时的 Worker ID", "instruction" to "action=resume 时可选追加续跑指令"), listOf("action")))
             array.put(schema("whale_context_search", "检索当前会话已被增量折叠归档的历史记忆块（返回 rangeId 与摘要，不消耗大上下文）。", mapOf("query" to "检索关键词", "sessionId" to "可选：会话 ID，默认 whale-main"), listOf("query")))
             array.put(schema("whale_emotion_state", "读取或更新当前角色卡的情感与性格养成状态（6 维性格、实时心境、羁绊等级与成长里程碑）。", mapOf("action" to "get（查询当前性格与心境）/ note_growth（记录一条新的相处默契里程碑）", "note" to "action=note_growth 时的简短里程碑说明"), listOf("action")))
             array.put(schema("whale_worker_handback", "当后台 Worker 发现收到的用户追问与当前任务无关时，将其退回给 Router 走旁路快答（每个输入限退回一次防循环）。", mapOf("workerId" to "当前 Worker ID", "userMessage" to "被误投递的用户原话", "reason" to "退回原因"), listOf("workerId", "userMessage")))
@@ -2196,6 +2196,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         .take(6)
                     val roleArg = args.str("role", "").trim()
                     val handoffKeyArg = args.str("handoffKey", "").trim()
+                    val criteriaList = WhaleSuperagentCore.VerificationGate.parseCriteria(args.str("acceptanceCriteria", ""))
+                    val verifyCmd = args.str("verifyCommand", "").trim()
                     val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(roleArg, mode = mode, title = title, task = fullTask)
                     val receipt = WorkerRuntimeWake.submit(
                         context = app,
@@ -2207,6 +2209,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         dependsOn = dependsOn,
                         role = resolvedRole.code,
                         handoffKey = handoffKeyArg,
+                        acceptanceCriteria = criteriaList,
+                        verifyCommand = verifyCmd,
                     )
                     val workerId = receipt.optString("commandId")
                     ToolOutcome(
@@ -2732,6 +2736,19 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val action = args.str("action", "clear_completed").trim().lowercase()
                     val dashboard = WorkerDashboardStore(app)
                     val out = when (action) {
+                        "resume" -> {
+                            val id = args.str("id").trim()
+                            require(id.isNotEmpty()) { "缺少要续跑的 Worker ID" }
+                            val instruction = args.str("instruction", "").trim().ifBlank {
+                                "请从上次断点继续完成剩余任务并满足既定验收标准。"
+                            }
+                            WorkerRuntimeWake.followupOrResume(app, id, instruction).put("action", "resume")
+                        }
+                        "reap" -> {
+                            val reaped = WhaleNativeWorkerPool.reapExpired(maxAgeMs = 60_000L)
+                            val dashCleared = dashboard.clearStaleAndFinished(forceAll = false)
+                            JSONObject().put("action", "reap").put("reapedCount", reaped + dashCleared)
+                        }
                         "delete" -> {
                             val id = args.str("id").trim()
                             require(id.isNotEmpty()) { "缺少要删除的 Worker ID" }

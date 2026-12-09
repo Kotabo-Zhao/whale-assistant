@@ -114,6 +114,7 @@ internal object WhaleSuperagentCore {
         PERSON_REVIEW("person/review", "待你审阅", true),
         PERSON_BLOCKED("person/blocked", "已受阻", true),
         PERSON_FAILED("person/failed", "执行失败", true),
+        WORKING_VERIFYING("working/verifying", "验收中", false),
         WORKING_QUEUED("working/queued", "排队中", false),
         IDLE("idle", "等待触发", false),
         WORKING("working", "执行中", false),
@@ -131,6 +132,7 @@ internal object WhaleSuperagentCore {
         reportState == "ready" -> TicketStage.PERSON_REVIEW
         reportState == "blocked" && !hasHumanMessageSinceReport -> TicketStage.PERSON_BLOCKED
         reportState == "failed" && !hasHumanMessageSinceReport -> TicketStage.PERSON_FAILED
+        reportState == "verifying" || assignmentState == "verifying" -> TicketStage.WORKING_VERIFYING
         assignmentState == "pending" || assignmentState == "queued" -> TicketStage.WORKING_QUEUED
         reportState == "waiting" || assignmentState in setOf("ended", "completed", "done", "cancelled") -> TicketStage.IDLE
         else -> TicketStage.WORKING
@@ -413,6 +415,171 @@ internal object WhaleSuperagentCore {
             }
             if (removed) prefs.edit().putString(KEY_DRAFTS, next.toString()).apply()
             return removed
+        }
+    }
+
+    /**
+     * Proof-of-Work 防假完成门禁：
+     * 拦截“203ms 零 token 空转假达标”、空文本或仅返回兜底话术的异常结果，避免误标 completed 污染黑板与主对话。
+     */
+    object ProofOfWorkGuard {
+        data class CheckResult(
+            val ok: Boolean,
+            val reason: String = "",
+            val retryable: Boolean = false,
+        )
+
+        private val FALLBACK_MARKERS = listOf(
+            "时间或额度到上限",
+            "已达本阶段额度上限",
+            "任务已执行完成。",
+            "任务执行失败。",
+            "暂时无法处理",
+            "empty response",
+        )
+
+        fun looksLikeFallback(text: String): Boolean {
+            val clean = text.trim()
+            if (clean.isEmpty()) return true
+            return FALLBACK_MARKERS.any { marker -> clean.contains(marker, ignoreCase = true) }
+        }
+
+        fun verify(
+            reply: String,
+            elapsedMs: Long,
+            toolCallCount: Int,
+            minChars: Int = 6,
+        ): CheckResult {
+            val clean = reply.trim()
+            if (clean.isEmpty()) {
+                return CheckResult(
+                    ok = false,
+                    reason = "执行异常：Worker 返回空结果（耗时 ${elapsedMs}ms，工具调用 ${toolCallCount} 次），已拦截防假完成",
+                    retryable = true,
+                )
+            }
+            if (looksLikeFallback(clean)) {
+                return CheckResult(
+                    ok = false,
+                    reason = "执行异常：Worker 仅返回兜底/错误占位文本，未产生实质交付",
+                    retryable = true,
+                )
+            }
+            if (toolCallCount == 0 && elapsedMs < 450L && clean.length < 24) {
+                return CheckResult(
+                    ok = false,
+                    reason = "执行异常：疑似空转假完成（耗时 ${elapsedMs}ms，0 次工具调用，产出仅 ${clean.length} 字），已拦截",
+                    retryable = true,
+                )
+            }
+            if (toolCallCount == 0 && clean.length < minChars) {
+                return CheckResult(
+                    ok = false,
+                    reason = "执行异常：产出过短且未调用任何工具（${clean.length} 字）",
+                    retryable = true,
+                )
+            }
+            return CheckResult(ok = true)
+        }
+    }
+
+    /**
+     * 结构化验收门禁（Evaluator-Optimizer）：
+     * 解析可测验收标准并校验独立审阅模型返回的 JSON 证据裁决，杜绝“口头宣称完成、实际未验收”。
+     */
+    object VerificationGate {
+        data class CheckItem(
+            val item: String,
+            val passed: Boolean,
+            val evidence: String,
+        )
+
+        data class Outcome(
+            val passed: Boolean,
+            val summary: String,
+            val failedItems: List<String>,
+            val checks: List<CheckItem>,
+        ) {
+            fun formatReport(): String = buildString {
+                append(if (passed) "[独立验收通过] " else "[独立验收未通过] ").append(summary)
+                if (checks.isNotEmpty()) {
+                    append("
+")
+                    checks.forEachIndexed { idx, c ->
+                        append("${idx + 1}. [${if (c.passed) "PASS" else "FAIL"}] ${c.item}")
+                        if (c.evidence.isNotBlank()) append(" — ${c.evidence}")
+                        append("
+")
+                    }
+                }
+            }.trim()
+        }
+
+        fun parseCriteria(raw: String): List<String> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split('
+', ';', '；')
+                .map { it.trim().replaceFirst(Regex("^(?:[-*•]|\d+[.)、])\s*"), "").trim() }
+                .filter { it.length >= 2 }
+                .distinct()
+                .take(8)
+        }
+
+        fun buildVerifierPrompt(
+            title: String,
+            task: String,
+            criteria: List<String>,
+            workerOutput: String,
+            deterministicNotes: List<String>,
+        ): UnderstandingPrompt.Value {
+            val payload = JSONObject()
+                .put("title", title.take(120))
+                .put("task", task.take(1200))
+                .put("criteria", JSONArray(criteria))
+                .put("deterministicChecks", JSONArray(deterministicNotes))
+                .put("workerOutput", workerOutput.take(2600))
+            return UnderstandingPrompt.Value(
+                "你是独立验收官（圣骑 / Verifier）。请严格对照 criteria 与 deterministicChecks 核验 workerOutput 是否真正满足每一条验收标准。" +
+                    "注意：不要轻信口头“已完成/已测试”，若缺少实质内容或确定性检查失败，对应条目必须判 passed=false。" +
+                    "只返回合法 JSON：{"verdict":"pass"|"fail","summary":"一句话总评","checks":[{"item":"标准","passed":true|false,"evidence":"具体依据"}]}。",
+                payload.toString(),
+            )
+        }
+
+        fun parseVerdict(rawOutput: String, criteria: List<String>): Outcome {
+            val clean = rawOutput.trim()
+                .removePrefix("```json")
+                .removePrefix("```")
+                .removeSuffix("```")
+                .trim()
+            val start = clean.indexOf('{')
+            val end = clean.lastIndexOf('}')
+            require(start >= 0 && end > start) { "验收输出缺少 JSON 对象" }
+            val obj = JSONObject(clean.substring(start, end + 1))
+            val verdict = obj.optString("verdict", "").trim().lowercase()
+            require(verdict == "pass" || verdict == "fail") { "非法 verdict: $verdict" }
+            val summary = obj.optString("summary", "").trim().ifBlank {
+                if (verdict == "pass") "全部验收标准已通过核验" else "部分验收标准未通过"
+            }
+            val checksArr = obj.optJSONArray("checks") ?: JSONArray()
+            val checks = ArrayList<CheckItem>()
+            for (i in 0 until checksArr.length()) {
+                val c = checksArr.optJSONObject(i) ?: continue
+                val item = c.optString("item", "").trim().ifBlank { criteria.getOrElse(i) { "标准 ${i + 1}" } }
+                val passed = c.optBoolean("passed", verdict == "pass")
+                val evidence = c.optString("evidence", "").trim().take(200)
+                checks.add(CheckItem(item, passed, evidence))
+            }
+            val failedItems = checks.filter { !it.passed }.map {
+                if (it.evidence.isNotBlank()) "${it.item}（${it.evidence}）" else it.item
+            }
+            val finalPassed = verdict == "pass" && failedItems.isEmpty()
+            return Outcome(
+                passed = finalPassed,
+                summary = summary.take(240),
+                failedItems = if (finalPassed) emptyList() else failedItems.ifEmpty { listOf(summary) },
+                checks = checks,
+            )
         }
     }
 }

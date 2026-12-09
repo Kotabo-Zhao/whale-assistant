@@ -58,6 +58,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             dependsOn: List<String> = emptyList(),
             role: String = "",
             handoffKey: String = "",
+            acceptanceCriteria: List<String> = emptyList(),
+            verifyCommand: String = "",
         ): JSONObject {
             val app = context.applicationContext
             val store = WorkerDashboardStore(app)
@@ -174,11 +176,20 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("handoffKey", cleanHandoffKey),
                     )
                 }
+                val cleanCriteria = acceptanceCriteria.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
+                val cleanVerifyCmd = verifyCommand.trim().take(240)
                 val roleEnrichedTask = buildString {
                     append("[小队角色分工] ").append(resolvedRole.charter)
                     append("\n[共享黑板交接键] ").append(cleanHandoffKey)
-                    append("（执行过程中也可随时用 whale_worker_board 写入或读取其他队员的中间产物）\n\n")
-                    append(task)
+                    append("（执行过程中也可随时用 whale_worker_board 写入或读取其他队员的中间产物）")
+                    if (cleanCriteria.isNotEmpty()) {
+                        append("\n[硬性验收标准（完成后将由独立圣骑/校验器逐条核验）]")
+                        cleanCriteria.forEachIndexed { idx, c -> append("\n${idx + 1}. $c") }
+                    }
+                    if (cleanVerifyCmd.isNotBlank()) {
+                        append("\n[确定性校验指令] ").append(cleanVerifyCmd)
+                    }
+                    append("\n\n").append(task)
                 }
                 launchNativeLongWorker(
                     app = app,
@@ -197,6 +208,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     dependsOn = dependsOn,
                     role = resolvedRole.code,
                     handoffKey = cleanHandoffKey,
+                    acceptanceCriteria = cleanCriteria,
+                    verifyCommand = cleanVerifyCmd,
                     publishCallback = ::publishCallback,
                 )
             }
@@ -255,6 +268,10 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 needs = "none",
                 sourceSession = cp?.ownerSession,
                 priorityBy = "person",
+                role = cp?.role ?: existing?.optString("role", "").orEmpty(),
+                handoffKey = cp?.handoffKey ?: existing?.optString("handoffKey", "").orEmpty(),
+                acceptanceCriteria = cp?.acceptanceCriteria.orEmpty(),
+                verifyCommand = cp?.verifyCommand.orEmpty(),
             )
             return JSONObject()
                 .put("id", id)
@@ -389,9 +406,12 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             dependsOn: List<String> = emptyList(),
             role: String = "general",
             handoffKey: String = "",
+            acceptanceCriteria: List<String> = emptyList(),
+            verifyCommand: String = "",
             publishCallback: (String, String) -> Unit,
         ) {
             val maxStages = 6
+            val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(role, mode = mode, title = workerTitle, task = task)
             var cp = WhaleLongTaskStore.Checkpoint(
                 id = commandId,
                 title = workerTitle,
@@ -409,16 +429,20 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 deliveredInputs = deliveredInputs,
                 readInputIds = readInputIds,
                 dependsOn = dependsOn,
+                role = resolvedRole.code,
+                handoffKey = handoffKey,
+                acceptanceCriteria = acceptanceCriteria,
+                verifyCommand = verifyCommand,
             )
             WhaleLongTaskStore.save(app, cp)
 
-            val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(role, mode = mode, title = workerTitle, task = task)
             WhaleNativeWorkerPool.submit(
                 title = workerTitle,
                 id = commandId,
                 priorityBy = priorityBy,
                 role = resolvedRole.code,
                 handoffKey = handoffKey,
+                acceptanceCriteria = acceptanceCriteria,
             ) {
                 val pm = runCatching { app.getSystemService(android.os.PowerManager::class.java) }.getOrNull()
                 val wakeLock = runCatching {
@@ -500,62 +524,207 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     emitHealth("原生后台 Worker 启动执行")
                     val engine = WhaleNativeAgentEngine(app)
                     var finalReply = ""
-                    for (stage in initialStage..maxStages) {
-                        if (Thread.currentThread().isInterrupted || control.cancelled.get()) throw InterruptedException("cancelled")
-                        // 合并磁盘最新已投递但未读入的追问，确保本阶段一并读入
-                        val diskLatest = WhaleLongTaskStore.read(app, commandId)
-                        if (diskLatest != null) {
-                            cp = cp.copy(
-                                deliveredInputs = diskLatest.deliveredInputs,
-                                readInputIds = diskLatest.readInputIds,
+                    var totalToolCalls = 0
+                    var lastElapsedMs = 0L
+                    var reworkFeedback = ""
+                    var verifyAttempt = cp.verifyAttempts
+
+                    fun runDeterministicCheck(cmd: String): Pair<Boolean, List<String>> {
+                        val notes = ArrayList<String>()
+                        var ok = true
+                        val clean = cmd.trim()
+                        if (clean.startsWith("board:", ignoreCase = true)) {
+                            val bKey = clean.substringAfter(":").trim()
+                            val hit = WhaleWorkerBoard.get(app, bKey)
+                            if (hit != null && hit.optString("value").isNotBlank()) {
+                                notes.add("确定性校验 PASS：共享黑板 [$bKey] 已写入非空产物（${hit.optString("value").length} 字）")
+                            } else {
+                                ok = false
+                                notes.add("确定性校验 FAIL：共享黑板 [$bKey] 缺失或内容为空")
+                            }
+                        } else if (clean.startsWith("file:", ignoreCase = true)) {
+                            val rel = clean.substringAfter(":").trim().trimStart('/')
+                            val candidate = java.io.File(app.filesDir, rel)
+                            if (candidate.isFile && candidate.length() > 0L) {
+                                notes.add("确定性校验 PASS：文件 [$rel] 存在且非空（${candidate.length()} bytes）")
+                            } else {
+                                ok = false
+                                notes.add("确定性校验 FAIL：文件 [$rel] 不存在或为空")
+                            }
+                        } else if (clean.isNotBlank()) {
+                            notes.add("已记录校验指令：$clean（待独立验收核对）")
+                        }
+                        if (handoffKey.isNotBlank()) {
+                            val b = WhaleWorkerBoard.get(app, handoffKey)
+                            if (b != null && b.optString("value").isNotBlank()) {
+                                notes.add("黑板交接键 [$handoffKey] 已有产物（${b.optString("value").length} 字）")
+                            }
+                        }
+                        return ok to notes
+                    }
+
+                    var attemptLoop = 0
+                    while (attemptLoop <= 1) {
+                        var runCancelled = false
+                        val runStartMs = System.currentTimeMillis()
+                        var powRetries = 0
+                        while (true) {
+                            for (stage in initialStage..maxStages) {
+                                if (Thread.currentThread().isInterrupted || control.cancelled.get()) throw InterruptedException("cancelled")
+                                val diskLatest = WhaleLongTaskStore.read(app, commandId)
+                                if (diskLatest != null) {
+                                    cp = cp.copy(
+                                        deliveredInputs = diskLatest.deliveredInputs,
+                                        readInputIds = diskLatest.readInputIds,
+                                    )
+                                }
+                                val unreadBeforeStage = cp.unreadInputs().map { it.first }
+                                cp = cp.copy(stage = stage, updatedAt = System.currentTimeMillis())
+                                WhaleLongTaskStore.save(app, cp)
+                                val rawStagePrompt = WhaleLongTaskStore.buildStagePrompt(cp)
+                                val stagePrompt = buildString {
+                                    if (dagPrefix.isNotBlank() && stage == initialStage) append(dagPrefix).append("\n\n")
+                                    append(rawStagePrompt)
+                                    if (reworkFeedback.isNotBlank() && stage == initialStage) {
+                                        append("\n\n[独立验收未通过 · 请按以下缺口返工修补]\n").append(reworkFeedback)
+                                    }
+                                    if (powRetries > 0 && stage == initialStage) {
+                                        append("\n\n[系统纠偏] 上一次执行返回空结果或空转，请务必真正调用所需工具并输出完整、可验证的交付结论。")
+                                    }
+                                }
+                                val res = engine.send(
+                                    userMessage = stagePrompt,
+                                    history = emptyList(),
+                                    sessionId = "whale-worker-$commandId-a$attemptLoop-r$powRetries-s$stage",
+                                    control = control,
+                                    onProgress = { round, step, preview ->
+                                        val totalRound = (stage - 1) * 20 + round
+                                        val stageLabel = if (stage > 1) "阶段 $stage · $step" else step
+                                        WhaleNativeWorkerPool.updateProgress(commandId, round = totalRound, step = stageLabel, preview = preview)
+                                        emitHealth(stageLabel)
+                                        if (round % 4 == 0 && preview.isNotBlank()) {
+                                            cp = cp.copy(progressDigest = preview.take(1600), updatedAt = System.currentTimeMillis())
+                                            WhaleLongTaskStore.save(app, cp)
+                                        }
+                                    },
+                                )
+                                val newlyReadPool = WhaleNativeWorkerPool.markInputsRead(commandId)
+                                val allRead = (unreadBeforeStage + newlyReadPool).distinct()
+                                if (allRead.isNotEmpty()) {
+                                    WhaleLongTaskStore.markInputsRead(app, commandId, allRead)
+                                    cp = cp.copy(readInputIds = cp.readInputIds + allRead)
+                                }
+                                finalReply = res.reply
+                                totalToolCalls += res.steps.size
+                                lastElapsedMs = res.elapsedMs.coerceAtLeast(System.currentTimeMillis() - runStartMs)
+                                runCancelled = res.cancelled
+                                if (res.budgetPaused) {
+                                    WhaleLongTaskStore.save(app, cp.copy(state = "paused", progressDigest = finalReply.take(2400), updatedAt = System.currentTimeMillis()))
+                                    WhaleNativeWorkerPool.markPaused(commandId, finalReply)
+                                    publishCallback("paused", finalReply)
+                                    return@submit finalReply
+                                }
+                                if (!res.hitRoundLimit || stage >= maxStages || res.cancelled) break
+                                val stepSummary = res.steps.takeLast(8).joinToString("；") { "${it.label}(${if (it.ok) "成功" else "失败"})" }
+                                val digest = buildString {
+                                    if (cp.progressDigest.isNotBlank()) append(cp.progressDigest.take(900)).append("\n")
+                                    if (stepSummary.isNotBlank()) append("第 $stage 阶段步骤：$stepSummary\n")
+                                    if (res.reply.isNotBlank()) append("第 $stage 阶段小结：${res.reply.take(1200)}")
+                                }
+                                cp = cp.copy(stage = stage + 1, progressDigest = digest.take(2400), updatedAt = System.currentTimeMillis())
+                                WhaleLongTaskStore.save(app, cp)
+                            }
+                            if (runCancelled) break
+                            // Proof-of-Work 门禁：拦截 203ms 零产出 / 空回复 / 兜底话术假完成
+                            val pow = WhaleSuperagentCore.ProofOfWorkGuard.verify(
+                                reply = finalReply,
+                                elapsedMs = lastElapsedMs,
+                                toolCallCount = totalToolCalls,
+                            )
+                            if (pow.ok) break
+                            if (pow.retryable && powRetries < 1) {
+                                powRetries += 1
+                                WhaleNativeWorkerPool.updateProgress(commandId, step = "检测到空转/空产出，自动退避重试…")
+                                emitHealth("空产出自动退避重试")
+                                Thread.sleep(WhaleSuperagentCore.backoffMs(0))
+                                continue
+                            }
+                            WhaleLongTaskStore.markTerminal(app, commandId, "failed")
+                            WhaleNativeWorkerPool.markFailed(commandId, pow.reason)
+                            publishCallback("failed", pow.reason)
+                            return@submit pow.reason
+                        }
+
+                        if (runCancelled) break
+
+                        // 独立验收门禁（Evaluator-Optimizer）：声明了验收标准或校验指令且当前非圣骑角色时强制进入 verifying
+                        val needsVerify = (acceptanceCriteria.isNotEmpty() || verifyCommand.isNotBlank()) &&
+                            resolvedRole != WhaleNativeWorkerPool.AgentRole.VERIFIER
+                        if (!needsVerify) break
+
+                        WhaleNativeWorkerPool.markVerifying(commandId, "圣骑正在按 ${acceptanceCriteria.size.coerceAtLeast(1)} 条标准独立验收…")
+                        emitHealth("独立验收中")
+                        val (detOk, detNotes) = runDeterministicCheck(verifyCommand)
+                        val verdictOutcome = runCatching {
+                            val prompt = WhaleSuperagentCore.VerificationGate.buildVerifierPrompt(
+                                title = workerTitle,
+                                task = task,
+                                criteria = acceptanceCriteria.ifEmpty { listOf("满足确定性校验指令：$verifyCommand") },
+                                workerOutput = finalReply,
+                                deterministicNotes = detNotes,
+                            )
+                            val raw = PetReplyOperation(45_000).run {
+                                configuredUnderstandingModel(app).complete(prompt, 900)
+                            }
+                            WhaleSuperagentCore.VerificationGate.parseVerdict(raw, acceptanceCriteria)
+                        }.getOrElse {
+                            WhaleSuperagentCore.VerificationGate.Outcome(
+                                passed = detOk,
+                                summary = if (detOk) "确定性检查通过（独立模型暂不可用，已附原始检查依据）" else "确定性检查未通过",
+                                failedItems = if (detOk) emptyList() else detNotes,
+                                checks = emptyList(),
                             )
                         }
-                        val unreadBeforeStage = cp.unreadInputs().map { it.first }
-                        cp = cp.copy(stage = stage, updatedAt = System.currentTimeMillis())
-                        WhaleLongTaskStore.save(app, cp)
-                        val rawStagePrompt = WhaleLongTaskStore.buildStagePrompt(cp)
-                        val stagePrompt = if (dagPrefix.isNotBlank() && stage == initialStage) "$dagPrefix\n\n$rawStagePrompt" else rawStagePrompt
-                        val res = engine.send(
-                            userMessage = stagePrompt,
-                            history = emptyList(),
-                            sessionId = "whale-worker-$commandId-s$stage",
-                            control = control,
-                            onProgress = { round, step, preview ->
-                                val totalRound = (stage - 1) * 20 + round
-                                val stageLabel = if (stage > 1) "阶段 $stage · $step" else step
-                                // 普通 progress 仅写内部状态，不弹桌宠打扰
-                                WhaleNativeWorkerPool.updateProgress(commandId, round = totalRound, step = stageLabel, preview = preview)
-                                emitHealth(stageLabel)
-                                if (round % 4 == 0 && preview.isNotBlank()) {
-                                    cp = cp.copy(progressDigest = preview.take(1600), updatedAt = System.currentTimeMillis())
-                                    WhaleLongTaskStore.save(app, cp)
-                                }
-                            },
+                        val effectivePass = detOk && verdictOutcome.passed
+                        val reportText = verdictOutcome.formatReport()
+                        if (handoffKey.isNotBlank()) {
+                            runCatching {
+                                WhaleWorkerBoard.put(
+                                    context = app,
+                                    key = "verify/$handoffKey",
+                                    value = reportText,
+                                    author = "verifier:${commandId.take(8)}",
+                                )
+                            }
+                        }
+                        if (effectivePass) {
+                            WhaleNativeWorkerPool.markVerificationResult(commandId, passed = true, summary = verdictOutcome.summary)
+                            finalReply = "$finalReply\n\n$reportText"
+                            break
+                        }
+                        // 验收未通过：自动带缺陷清单返工 1 次；超过上限则暂停转交用户拍板
+                        verifyAttempt += 1
+                        cp = cp.copy(
+                            verifyAttempts = verifyAttempt,
+                            progressDigest = "上次验收未通过：${verdictOutcome.failedItems.joinToString("；")}".take(2400),
+                            updatedAt = System.currentTimeMillis(),
                         )
-                        // 本阶段已成功完成一轮模型推理：正式将本阶段及中途 steer 消费的追问标记为 inputsRead
-                        val newlyReadPool = WhaleNativeWorkerPool.markInputsRead(commandId)
-                        val allRead = (unreadBeforeStage + newlyReadPool).distinct()
-                        if (allRead.isNotEmpty()) {
-                            WhaleLongTaskStore.markInputsRead(app, commandId, allRead)
-                            cp = cp.copy(readInputIds = cp.readInputIds + allRead)
-                        }
-                        finalReply = res.reply
-                        if (res.budgetPaused) {
-                            WhaleLongTaskStore.markTerminal(app, commandId, "paused")
-                            WhaleNativeWorkerPool.markPaused(commandId, finalReply)
-                            publishCallback("paused", finalReply)
-                            return@submit finalReply
-                        }
-                        if (!res.hitRoundLimit || stage >= maxStages || res.cancelled) break
-                        val stepSummary = res.steps.takeLast(8).joinToString("；") { "${it.label}(${if (it.ok) "成功" else "失败"})" }
-                        val digest = buildString {
-                            if (cp.progressDigest.isNotBlank()) append(cp.progressDigest.take(900)).append("\n")
-                            if (stepSummary.isNotBlank()) append("第 $stage 阶段步骤：$stepSummary\n")
-                            if (res.reply.isNotBlank()) append("第 $stage 阶段小结：${res.reply.take(1200)}")
-                        }
-                        cp = cp.copy(stage = stage + 1, progressDigest = digest.take(2400), updatedAt = System.currentTimeMillis())
                         WhaleLongTaskStore.save(app, cp)
+                        if (attemptLoop == 0) {
+                            reworkFeedback = verdictOutcome.failedItems.joinToString("\n") { "- $it" }
+                            WhaleNativeWorkerPool.updateProgress(commandId, step = "验收未通过，带缺陷清单自动返工…")
+                            emitHealth("验收打回自动返工")
+                            attemptLoop += 1
+                            continue
+                        }
+                        val failNote = "独立验收未通过（已自动返工 1 次仍缺口）：${verdictOutcome.failedItems.joinToString("；")}"
+                        WhaleNativeWorkerPool.markVerificationResult(commandId, passed = false, summary = failNote)
+                        WhaleLongTaskStore.markTerminal(app, commandId, "paused")
+                        WhaleNativeWorkerPool.markPaused(commandId, "$failNote\n\n[最新草稿]\n${finalReply.take(1200)}")
+                        publishCallback("paused", "$failNote\n\n$reportText")
+                        return@submit failNote
                     }
+
                     WhaleLongTaskStore.markTerminal(app, commandId, "done")
                     runCatching {
                         effects.listDue("launch", limit = 16).firstOrNull { it.key == commandId }?.let { effects.complete(it) }

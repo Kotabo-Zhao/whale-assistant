@@ -2468,4 +2468,5 @@ export const english: Readonly<Record<string, string>> = {
   '正在协作处理': 'Collaborating',
   '执行异常已中止': 'Stopped due to error',
   '等待你决定是否继续': 'Waiting for your confirmation',
+  "独立验收中…": "Verifying independently…",
 }

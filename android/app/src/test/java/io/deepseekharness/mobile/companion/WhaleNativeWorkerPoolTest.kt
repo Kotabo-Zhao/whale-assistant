@@ -3,6 +3,7 @@ package io.deepseekharness.mobile.companion
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.util.UUID
@@ -77,5 +78,72 @@ class WhaleNativeWorkerPoolTest {
 
         val cleared = WhaleNativeWorkerPool.clearFinished()
         assertTrue(cleared >= 1)
+    }
+
+    @Test
+    fun proofOfWorkGuardBlocksZeroWorkAndFallbackFakeCompletion() {
+        val emptyCheck = WhaleSuperagentCore.ProofOfWorkGuard.verify("", elapsedMs = 203L, toolCallCount = 0)
+        assertFalse(emptyCheck.ok)
+        assertTrue(emptyCheck.retryable)
+
+        val fastFake = WhaleSuperagentCore.ProofOfWorkGuard.verify("好的已完成", elapsedMs = 203L, toolCallCount = 0)
+        assertFalse(fastFake.ok)
+        assertTrue(fastFake.reason.contains("203ms"))
+
+        val fallback = WhaleSuperagentCore.ProofOfWorkGuard.verify("这一步的时间或额度到上限了，我先停一下。", elapsedMs = 2500L, toolCallCount = 1)
+        assertFalse(fallback.ok)
+
+        val valid = WhaleSuperagentCore.ProofOfWorkGuard.verify("已完成 3 项脚本修复并写入共享黑板 artifact/fix_1", elapsedMs = 4200L, toolCallCount = 2)
+        assertTrue(valid.ok)
+    }
+
+    @Test
+    fun verificationGateParsesCriteriaAndStructuredVerdict() {
+        val criteria = WhaleSuperagentCore.VerificationGate.parseCriteria("1. 帧率稳定 55fps；\n2. 黑板产物非空；\n- 无编译报错")
+        assertEquals(3, criteria.size)
+        assertEquals("帧率稳定 55fps", criteria[0])
+
+        val passOutcome = WhaleSuperagentCore.VerificationGate.parseVerdict(
+            """{"verdict":"pass","summary":"三项验收全部达标","checks":[{"item":"帧率稳定 55fps","passed":true,"evidence":"实测 58fps"}]}""",
+            criteria,
+        )
+        assertTrue(passOutcome.passed)
+        assertTrue(passOutcome.failedItems.isEmpty())
+
+        val failOutcome = WhaleSuperagentCore.VerificationGate.parseVerdict(
+            """```json\n{"verdict":"fail","summary":"缺少实测证据","checks":[{"item":"帧率稳定 55fps","passed":false,"evidence":"未提供帧率日志"}]}\n```""",
+            criteria,
+        )
+        assertFalse(failOutcome.passed)
+        assertEquals(1, failOutcome.failedItems.size)
+        assertTrue(failOutcome.formatReport().contains("[FAIL]"))
+
+        val stage = WhaleSuperagentCore.computeStage(reportState = "verifying", assignmentState = "verifying")
+        assertEquals(WhaleSuperagentCore.TicketStage.WORKING_VERIFYING, stage)
+    }
+
+    @Test
+    fun blankWorkerResultIsRejectedAndExpiredTerminalSlotsAreAutoReaped() {
+        val id = UUID.randomUUID().toString()
+        WhaleNativeWorkerPool.submit(title = "空产出防假完成测试", id = id) {
+            "   "
+        }
+        var failed = false
+        for (i in 0 until 40) {
+            val s = WhaleNativeWorkerPool.get(id)
+            if (s?.optString("state") == "failed") {
+                failed = true
+                assertEquals("空产出已拦截", s.getString("currentStep"))
+                break
+            }
+            Thread.sleep(40)
+        }
+        assertTrue("Blank output must transition to failed instead of completed", failed)
+
+        // 自动 TTL 回收：将 nowMs 推进 15 分钟应自动清除该终态槽位
+        val futureNow = System.currentTimeMillis() + 15 * 60 * 1000L
+        val reaped = WhaleNativeWorkerPool.reapExpired(maxAgeMs = 10 * 60 * 1000L, nowMs = futureNow)
+        assertTrue(reaped >= 1)
+        assertNull(WhaleNativeWorkerPool.get(id))
     }
 }

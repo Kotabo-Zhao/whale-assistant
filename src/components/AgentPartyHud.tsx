@@ -92,7 +92,7 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
 
   if (members.length === 0) return null
 
-  const runningCount = members.filter(m => m.status === 'running').length
+  const runningCount = members.filter(m => m.status === 'running' || m.status === 'verifying').length
   const attentionCount = members.filter(
     m => Boolean(m.attention) || m.status === 'attention' || m.status === 'paused' || m.status === 'blocked',
   ).length
@@ -143,7 +143,8 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
             const isPaused = statusNorm === 'paused'
             const isAlert = !isFailed && (isPaused || Boolean(member.attention) || statusNorm === 'attention' || statusNorm === 'blocked')
             const isDone = !isFailed && !isAlert && (statusNorm === 'completed' || statusNorm === 'done')
-            const isQueued = !isFailed && !isAlert && !isDone && statusNorm === 'queued'
+            const isVerifying = !isFailed && !isAlert && !isDone && statusNorm === 'verifying'
+            const isQueued = !isFailed && !isAlert && !isDone && !isVerifying && statusNorm === 'queued'
             const isWorking = !isFailed && !isAlert && !isDone && !isQueued
 
             const animState: PartyAnimState = isFailed
@@ -196,6 +197,10 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
                       </span>
                     ) : isDone ? (
                       <span className="whale-party-status-text is-done">{t('已回传黑板')}</span>
+                    ) : isVerifying ? (
+                      <span className="whale-party-status-text">
+                        {member.step ? localizeWorkLine(member.step) : t('独立验收中…')}
+                      </span>
                     ) : isQueued ? (
                       <span className="whale-party-status-text is-queued">{t('排队待命')}</span>
                     ) : (
@@ -218,13 +223,13 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
                 </div>
 
                 <div className="whale-party-member-actions">
-                  {isAlert && (
+                  {(isAlert || isFailed) && (
                     <button
                       type="button"
                       className="whale-worker-capsule-btn is-primary"
                       onClick={() => onReply(member)}
                     >
-                      {t('去回复')}
+                      {isPaused || isFailed ? t('继续') : t('去回复')}
                     </button>
                   )}
                   {!isDone && !isFailed && (

@@ -498,6 +498,24 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }, [])
   const renderedHtmlCache = useRef<Map<string, string>>(new Map())
   const widgetExtractCache = useRef<Map<string, ReturnType<typeof extractWhaleWidgets>>>(new Map())
+  // 修复 CommonMark / markdown-it 在中文紧邻全角标点时 **「...」** 或 **...**： 无法触发加粗的问题（跳过代码块）
+  const normalizeCjkBold = (raw: string): string => {
+    if (!raw.includes('**')) return raw
+    return raw
+      .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
+      .map((seg, idx) => {
+        if (idx % 2 === 1) return seg
+        return seg.replace(/\*\*([^\*\n]+?)\*\*/g, (match, inner: string) => {
+          const first = inner[0] || ''
+          const last = inner[inner.length - 1] || ''
+          if (/[「」『』《》【】（）()“”‘’'"：；，。！？、:!;,.?]/.test(first + last)) {
+            return `**\u200B${inner}\u200B**`
+          }
+          return match
+        })
+      })
+      .join('')
+  }
   const renderCachedMarkdown = (id: string, text: string): string => {
     const key = `${id}:${text.length}`
     const cache = renderedHtmlCache.current
@@ -507,7 +525,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       cache.set(key, hit)
       return hit
     }
-    const html = md.render(text)
+    const html = md.render(normalizeCjkBold(text))
     if (cache.size >= 160) {
       const oldest = cache.keys().next().value
       if (oldest !== undefined) cache.delete(oldest)
@@ -632,7 +650,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           />
         )}
         {part.kind === 'final' && part.unverified && part.unverified.length > 0 && (
-          <p className="whale-unverified">未验证：{part.unverified.join('；')}</p>
+          <p className="whale-unverified">未验证：{part.unverified.map(s => s.replace(/\*\*|__/g, '')).join('；')}</p>
         )}
         {extracted.widgets.map((wSpec, wIdx) => (
           <ChatWidgetCard

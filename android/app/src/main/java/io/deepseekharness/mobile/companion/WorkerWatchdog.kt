@@ -27,6 +27,10 @@ internal object WorkerWatchdog {
     }
 
     private fun inspect(context: Context) {
+        val reaped = runCatching { WhaleNativeWorkerPool.reapExpired() }.getOrDefault(0)
+        if (reaped > 0) {
+            WhaleSuperagentRelay.recordNotice("whale-main", "后台任务池已自动归档回收 $reaped 个过期终态槽位。")
+        }
         val stopped=io.deepseekharness.mobile.runtime.RuntimeStore(context).runtimeIntentRecord().intent==
             io.deepseekharness.mobile.runtime.RuntimeIntent.STOPPED
         val store=WorkerDashboardStore(context)

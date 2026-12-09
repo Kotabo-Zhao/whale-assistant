@@ -35,6 +35,11 @@ internal object WhaleLongTaskStore {
         val deliveredInputs: List<Pair<String, String>> = emptyList(),
         val readInputIds: Set<String> = emptySet(),
         val dependsOn: List<String> = emptyList(),
+        val role: String = "general",
+        val handoffKey: String = "",
+        val acceptanceCriteria: List<String> = emptyList(),
+        val verifyCommand: String = "",
+        val verifyAttempts: Int = 0,
     ) {
         fun unreadInputs(): List<Pair<String, String>> = deliveredInputs.filter { it.first !in readInputIds }
 
@@ -62,6 +67,11 @@ internal object WhaleLongTaskStore {
                 .put("deliveredInputs", delArr)
                 .put("readInputIds", readArr)
                 .put("dependsOn", JSONArray(dependsOn))
+                .put("role", role)
+                .put("handoffKey", handoffKey)
+                .put("acceptanceCriteria", JSONArray(acceptanceCriteria))
+                .put("verifyCommand", verifyCommand)
+                .put("verifyAttempts", verifyAttempts)
         }
 
         companion object {
@@ -109,6 +119,18 @@ internal object WhaleLongTaskStore {
                     deliveredInputs = delList,
                     readInputIds = readSet,
                     dependsOn = depList,
+                    role = obj.optString("role", "general"),
+                    handoffKey = obj.optString("handoffKey", ""),
+                    acceptanceCriteria = buildList {
+                        val arr = obj.optJSONArray("acceptanceCriteria")
+                        if (arr != null) {
+                            for (i in 0 until arr.length()) {
+                                arr.optString(i).trim().takeIf(String::isNotEmpty)?.let(::add)
+                            }
+                        }
+                    },
+                    verifyCommand = obj.optString("verifyCommand", ""),
+                    verifyAttempts = obj.optInt("verifyAttempts", 0).coerceAtLeast(0),
                 )
             }
         }
@@ -171,8 +193,14 @@ internal object WhaleLongTaskStore {
     @Synchronized
     fun markTerminal(context: Context, id: String, state: String) {
         val f = file(context, id)
-        if (state in setOf("done", "cancelled", "failed")) {
+        if (state in setOf("done", "cancelled")) {
             runCatching { f.delete() }
+        } else if (state in setOf("paused", "failed")) {
+            // 保留 paused / failed 检查点以支持原位断点续跑（仅更新 state，不删除磁盘快照）
+            val existing = read(context, id)
+            if (existing != null) {
+                save(context, existing.copy(state = state, updatedAt = System.currentTimeMillis()))
+            }
         }
     }
 
