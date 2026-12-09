@@ -313,7 +313,7 @@ internal object WhaleEmotionEngine {
     fun buildDynamicPrompt(state: EmotionState): String = buildString {
         val stage = state.bondStage
         val gapHours = ((System.currentTimeMillis() - state.updatedAtMs).coerceAtLeast(0L) / 3_600_000L)
-        append("[当前情感与关系熟稔度（请自然体现在称呼、语气与默契里，切勿生硬报数值）]\n")
+        append("[当前情感与性格养成状态·关系熟稔度（请自然体现在称呼、语气与默契里，切勿生硬报数值）]\n")
         append("- 关系阶段：").append(stage.label).append("（羁绊 Lv.").append(state.bondLevel)
             .append(" · 互动 ").append(state.interactions).append(" 轮")
         if (state.streakDays >= 2) append(" · 连续相伴 ").append(state.streakDays).append(" 天")
