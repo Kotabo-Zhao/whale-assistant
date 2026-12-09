@@ -266,6 +266,17 @@ internal object WhaleNativeWorkerPool {
     }
 
     /** 检查目标 Worker 当前是否仍处于可接收实时插话的运行状态。 */
+    fun markPaused(id: String, reason: String) {
+        val entry = entries[id] ?: return
+        if (entry.state == "cancelled") return
+        entry.state = "paused"
+        entry.reportState = "paused"
+        entry.attention = reason.take(160)
+        entry.currentStep = "已达阶段上限，暂停待确认"
+        entry.summary = reason.take(2000)
+        entry.updatedAtMs = System.currentTimeMillis()
+    }
+
     fun isLiveRunning(id: String): Boolean {
         val entry = entries[id] ?: return false
         return entry.state == "running"

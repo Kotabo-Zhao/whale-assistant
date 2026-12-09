@@ -260,6 +260,8 @@ class CompanionMemoryStore(context: Context) {
         category: String? = null,
         pinned: Boolean? = null,
         salience: Int? = null,
+        tags: List<String>? = null,
+        supersededBy: String? = null,
     ): Boolean = synchronized(lock) {
         val rows = load()
         var updated = false
@@ -280,6 +282,12 @@ class CompanionMemoryStore(context: Context) {
             }
             if (salience != null) {
                 row.put("salience", salience.coerceIn(1, 5))
+            }
+            if (!tags.isNullOrEmpty()) {
+                row.put("tags", JSONArray(tags))
+            }
+            if (!supersededBy.isNullOrBlank()) {
+                row.put("supersededBy", supersededBy.trim())
             }
             row.put("updatedAt", System.currentTimeMillis())
             updated = true

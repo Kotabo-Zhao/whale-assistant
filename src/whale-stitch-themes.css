@@ -1744,9 +1744,14 @@ body {
 
 /* 9. Chat WorkingIndicator, Worker Capsule & Starter Cards Alignment */
 .whale-grok-status-row {
-  display: inline-flex !important;
+  display: flex !important;
   align-items: center !important;
   gap: 7px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: hidden !important;
+  box-sizing: border-box !important;
   line-height: 1.35 !important;
 }
 
@@ -1818,16 +1823,21 @@ body {
 }
 
 .whale-grok-status-row .whale-grok-status-label {
-  flex: 0 0 auto !important;
+  flex: 0 1 auto !important;
+  min-width: 0 !important;
+  max-width: 55% !important;
+  overflow: hidden !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
   font-size: 13px !important;
   font-weight: 620 !important;
   letter-spacing: -0.01em;
 }
 
 .whale-grok-status-detail {
-  flex: 0 1 auto;
-  min-width: 0;
-  max-width: 180px;
+  flex: 1 1 0% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -3024,6 +3034,193 @@ body {
   .whale-party-alert-mark,
   .whale-party-cast-spark,
   .whale-party-atb-track > i {
+    animation: none !important;
+  }
+}
+
+/* ==================== AgentRoleAvatar 5角色 × 4主题 专属动画与防溢出容器修正 ==================== */
+.whale-party-hud {
+  width: calc(100% - 20px);
+  max-width: calc(100% - 20px);
+  margin: 6px 10px 2px;
+  padding: 8px 10px;
+  border-radius: 16px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.whale-party-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  margin-bottom: 6px;
+}
+
+.whale-party-hud.is-collapsed .whale-party-bar-head {
+  margin-bottom: 0;
+}
+
+.whale-party-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.whale-party-bar-title-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whale-party-member {
+  margin: 0 !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  overflow: hidden;
+}
+
+:root[data-style='cute'] .whale-party-hud {
+  background: var(--lg-surface, rgba(255, 255, 255, 0.72));
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+  border: 1px solid var(--line-strong, rgba(148, 163, 184, 0.28));
+  border-radius: 20px;
+}
+
+:root[data-style='cute'] .whale-party-member {
+  border-radius: 14px !important;
+}
+
+:root[data-style='usagi'] .whale-party-hud {
+  background: var(--surface);
+  border: 1.8px solid var(--manga-ink, #2b1a08);
+  border-radius: 16px 18px 15px 17px;
+  box-shadow: var(--manga-sh, 2px 3px 0 #2b1a08);
+}
+
+:root[data-style='usagi'] .whale-party-member {
+  border: 1.5px solid var(--manga-ink, #2b1a08) !important;
+  border-radius: 12px !important;
+}
+
+:root[data-style='simple'] .whale-party-hud {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+:root[data-style='simple'] .whale-party-member {
+  border-radius: 6px !important;
+}
+
+.whale-party-fail-mark {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  width: 15px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999px;
+  background: #ef4444;
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1;
+}
+
+.whale-party-status-text.is-failed {
+  color: #f87171;
+  font-weight: 600;
+}
+
+.whale-party-atb-track.is-failed > i {
+  background: #ef4444;
+  transform: scaleX(0.35);
+}
+
+.whale-role-avatar {
+  display: block;
+  overflow: visible;
+}
+
+.whale-role-avatar.is-style-pixel {
+  image-rendering: pixelated;
+}
+
+@keyframes wraBobWorking {
+  0%, 100% { transform: translateY(0px); }
+  50% { transform: translateY(-1.6px); }
+}
+
+@keyframes wraPropCast {
+  0%, 100% { transform: translateY(0px) rotate(0deg); }
+  50% { transform: translateY(-1.5px) rotate(-6deg); }
+}
+
+@keyframes wraPropSpin {
+  0% { transform: rotate(0deg); }
+  100% { transform: rotate(360deg); }
+}
+
+@keyframes wraAlertShake {
+  0%, 100% { transform: translateX(0); }
+  25% { transform: translateX(-1.4px); }
+  75% { transform: translateX(1.4px); }
+}
+
+@keyframes wraCelebrateJump {
+  0%, 100% { transform: translateY(0) scale(1); }
+  45% { transform: translateY(-2.4px) scale(1.04); }
+}
+
+.whale-role-avatar.is-state-working .wra-body {
+  transform-origin: center bottom;
+  animation: wraBobWorking 0.9s ease-in-out infinite;
+}
+
+.whale-role-avatar.is-style-pixel.is-state-working .wra-body {
+  animation: wraBobWorking 0.72s steps(2, end) infinite;
+}
+
+.whale-role-avatar.is-state-working .wra-prop {
+  transform-origin: center center;
+  animation: wraPropCast 0.95s ease-in-out infinite;
+}
+
+.whale-role-avatar.is-role-operator.is-style-simple.is-state-working .wra-prop,
+.whale-role-avatar.is-role-planner.is-style-simple.is-state-working .wra-prop {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: wraPropSpin 6s linear infinite;
+}
+
+.whale-role-avatar.is-state-alert .wra-body {
+  animation: wraAlertShake 0.55s ease-in-out infinite;
+}
+
+.whale-role-avatar.is-state-done .wra-body {
+  transform-origin: center bottom;
+  animation: wraCelebrateJump 1.1s ease-in-out infinite;
+}
+
+.whale-role-avatar.is-state-failed {
+  opacity: 0.72;
+  filter: grayscale(0.45);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whale-role-avatar .wra-body,
+  .whale-role-avatar .wra-prop {
     animation: none !important;
   }
 }

@@ -103,7 +103,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("mode", mode)
                             .put("state", state)
                             .put("summary", cleanSummary.take(4000))
-                            .put("writeSeq", 2L)
+                            .put("writeSeq", finishedAt)
                             .put("createdAt", finishedAt)
                             .put("updatedAt", finishedAt)
                             .put("owner", ownerSession)
@@ -113,7 +113,12 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("handoffKey", cleanHandoffKey)
                         store.put(row)
                     }
-                    if (state == "done") {
+                    val looksLikeFallback = cleanSummary.isBlank() ||
+                        cleanSummary.contains("时间或额度到上限") ||
+                        cleanSummary.contains("已达本阶段额度上限") ||
+                        cleanSummary == "任务已执行完成。" ||
+                        cleanSummary == "任务执行失败。"
+                    if (state == "done" && !looksLikeFallback) {
                         runCatching {
                             WhaleWorkerBoard.put(
                                 context = app,
@@ -124,7 +129,12 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         }
                     }
                     runCatching {
-                        val prefix = if (state == "done") "【后台 Worker 已完成】" else "【后台 Worker 执行失败】"
+                        val prefix = when (state) {
+                            "done" -> "【后台 Worker 已完成】"
+                            "paused" -> "【后台 Worker 已暂停】"
+                            "cancelled" -> "【后台 Worker 已取消】"
+                            else -> "【后台 Worker 执行失败】"
+                        }
                         val trunc = WhaleSuperagentCore.ResourceTruncator.truncate(cleanSummary, 600, "worker/$commandId")
                         val bodyLine = if (trunc.has("read")) {
                             "${trunc.optString("text")}\n（全文 ${trunc.getInt("chars")} 字，可调用 whale_read_resource(resource=\"${trunc.getString("read")}\") 查看）"
@@ -427,6 +437,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     val shown = WorkStatusPhrase.forDisplay(stepText)
                     seq += 1L
                     val now = System.currentTimeMillis()
+                    if (!WhaleNativeWorkerPool.isLiveRunning(commandId)) return
                     runCatching {
                         val health = JSONObject()
                             .put("runId", runId)
@@ -529,6 +540,12 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             cp = cp.copy(readInputIds = cp.readInputIds + allRead)
                         }
                         finalReply = res.reply
+                        if (res.budgetPaused) {
+                            WhaleLongTaskStore.markTerminal(app, commandId, "paused")
+                            WhaleNativeWorkerPool.markPaused(commandId, finalReply)
+                            publishCallback("paused", finalReply)
+                            return@submit finalReply
+                        }
                         if (!res.hitRoundLimit || stage >= maxStages || res.cancelled) break
                         val stepSummary = res.steps.takeLast(8).joinToString("；") { "${it.label}(${if (it.ok) "成功" else "失败"})" }
                         val digest = buildString {

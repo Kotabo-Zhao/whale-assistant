@@ -14,6 +14,7 @@ internal class UnifiedKnowledgeDatabase(context: Context, legacy: () -> JSONArra
         val prefs = context.getSharedPreferences("companion_private_v1", Context.MODE_PRIVATE)
         check(!prefs.getBoolean("knowledge_sqlite_active", false) || path.isFile) { "资料数据库缺失，已停止读取旧副本以避免复活已删除资料" }
         db = SQLiteDatabase.openOrCreateDatabase(path, null)
+        runCatching { db.enableWriteAheadLogging() }
         try {
             db.beginTransaction()
             try {

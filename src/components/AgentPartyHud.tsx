@@ -1,11 +1,9 @@
 import { useState, type CSSProperties } from 'react'
-import idleStripUrl from '../assets/pixel-sprites/whale-maid-idle-4.webp'
-import writingStripUrl from '../assets/pixel-sprites/whale-maid-writing-4.webp'
-import celebrateStripUrl from '../assets/pixel-sprites/whale-maid-celebrate-4.webp'
 import { localizeWorkLine } from '../chat/workingStatus'
 import { inferPartyRole, type PartyMemberItem, type PartyMemberRole } from '../chat/agentParty'
 import { t, useLanguage } from '../i18n'
 import { useInterfaceStyle } from '../theme'
+import { AgentRoleAvatar, type PartyAnimState } from './AgentRoleAvatar'
 
 interface AgentPartyHudProps {
   members: PartyMemberItem[]
@@ -84,9 +82,8 @@ function formatElapsed(sec?: number): string {
 
 /**
  * 多 Agent 协作小队动画状态栏（RPG Party HUD）：
- * - 以 4 帧像素精灵实时演绎每位后台 Agent 队员的工作态（施法/待命/告警/庆功）；
- * - 区分军师/学者/工匠/圣骑角色徽章、ATB 蓄力条、轮次耗时与共享黑板交接键；
- * - 兼容全部四套主题，在 pixel 主题下自动呈现经典 16-Bit JRPG 编队状态窗。
+ * - 按角色（军师/学者/工匠/圣骑/协作者）与四套主题渲染专属形象与状态动画；
+ * - 精准区分运行、排队、暂停/待确认、已完成与失败状态，避免黑板误报与跨主题错位。
  */
 export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPartyHudProps) {
   useLanguage()
@@ -96,22 +93,24 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
   if (members.length === 0) return null
 
   const runningCount = members.filter(m => m.status === 'running').length
-  const attentionCount = members.filter(m => Boolean(m.attention) || m.status === 'attention').length
+  const attentionCount = members.filter(
+    m => Boolean(m.attention) || m.status === 'attention' || m.status === 'paused' || m.status === 'blocked',
+  ).length
   const isPixel = style === 'pixel'
 
   return (
     <div
-      className={`whale-worker-strip whale-party-hud${isPixel ? ' is-pixel-party' : ''}${collapsed ? ' is-collapsed' : ''}`}
+      className={`whale-worker-strip whale-party-hud is-style-${style}${isPixel ? ' is-pixel-party' : ''}${collapsed ? ' is-collapsed' : ''}`}
       role="status"
       aria-live="polite"
     >
       <div className="whale-party-bar-head">
         <span className="whale-party-bar-title">
           <span className={`whale-party-live-gem${attentionCount > 0 ? ' is-alert' : ''}`} aria-hidden="true" />
-          <span>{isPixel ? `PARTY · ${runningCount}/${Math.max(3, members.length)}` : t('多 Agent 协作小队')}</span>
-          <span className="whale-party-count-badge">
-            {members.length}
+          <span className="whale-party-bar-title-text">
+            {isPixel ? `PARTY · ${runningCount}/${Math.max(3, members.length)}` : t('多 Agent 协作小队')}
           </span>
+          <span className="whale-party-count-badge">{members.length}</span>
         </span>
         <div className="whale-party-head-actions">
           {onStopAll && runningCount > 0 && (
@@ -139,13 +138,23 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
           {members.map(member => {
             const role = member.role ?? inferPartyRole(undefined, member.title, member.step)
             const meta = ROLE_META[role]
-            const isAlert = Boolean(member.attention) || member.status === 'attention' || member.status === 'blocked'
-            const isDone = member.status === 'completed' || member.status === 'done'
-            const isQueued = member.status === 'queued'
-            const isWorking = !isAlert && !isDone && !isQueued
+            const statusNorm = (member.status || '').toLowerCase()
+            const isFailed = statusNorm === 'failed' || statusNorm === 'error' || statusNorm === 'cancelled'
+            const isPaused = statusNorm === 'paused'
+            const isAlert = !isFailed && (isPaused || Boolean(member.attention) || statusNorm === 'attention' || statusNorm === 'blocked')
+            const isDone = !isFailed && !isAlert && (statusNorm === 'completed' || statusNorm === 'done')
+            const isQueued = !isFailed && !isAlert && !isDone && statusNorm === 'queued'
+            const isWorking = !isFailed && !isAlert && !isDone && !isQueued
 
-            const spriteUrl = isDone ? celebrateStripUrl : (isWorking ? writingStripUrl : idleStripUrl)
-            const animState = isAlert ? 'alert' : isDone ? 'done' : isQueued ? 'queued' : 'working'
+            const animState: PartyAnimState = isFailed
+              ? 'failed'
+              : isAlert
+                ? 'alert'
+                : isDone
+                  ? 'done'
+                  : isQueued
+                    ? 'queued'
+                    : 'working'
             const elapsedText = formatElapsed(member.elapsedSec)
             const roundText = typeof member.round === 'number' && member.round > 0 ? `R${member.round}` : ''
             const telemetry = [roundText, elapsedText].filter(Boolean).join(' · ')
@@ -153,15 +162,13 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
             return (
               <div
                 key={member.id}
-                className={`whale-worker-capsule whale-party-member is-${animState}`}
+                className={`whale-party-member is-${animState} is-style-${style}`}
                 style={{ '--party-role-accent': meta.accent } as CSSProperties}
               >
-                <div className="whale-party-sprite-stage" aria-hidden="true">
-                  <span
-                    className={`whale-party-sprite is-${animState}`}
-                    style={{ backgroundImage: `url(${spriteUrl})` }}
-                  />
+                <div className={`whale-party-sprite-stage is-${animState}`} aria-hidden="true">
+                  <AgentRoleAvatar role={role} style={style} state={animState} accent={meta.accent} />
                   {isAlert && <span className="whale-party-alert-mark">!</span>}
+                  {isFailed && <span className="whale-party-fail-mark">×</span>}
                   {isWorking && <span className="whale-party-cast-spark" />}
                   {isDone && <span className="whale-party-done-star">★</span>}
                 </div>
@@ -179,9 +186,13 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
                   </div>
 
                   <div className="whale-party-member-status">
-                    {isAlert ? (
+                    {isFailed ? (
+                      <span className="whale-party-status-text is-failed">
+                        {member.step ? localizeWorkLine(member.step) : t('执行异常已中止')}
+                      </span>
+                    ) : isAlert ? (
                       <span className="whale-party-status-text is-alert">
-                        {t('待确认')}：{member.attention}
+                        {t('待确认')}：{member.attention || t('等待你决定是否继续')}
                       </span>
                     ) : isDone ? (
                       <span className="whale-party-status-text is-done">{t('已回传黑板')}</span>
@@ -216,7 +227,7 @@ export function AgentPartyHud({ members, onReply, onStop, onStopAll }: AgentPart
                       {t('去回复')}
                     </button>
                   )}
-                  {!isDone && (
+                  {!isDone && !isFailed && (
                     <button
                       type="button"
                       className="whale-worker-capsule-btn"

@@ -8,16 +8,18 @@
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **运行在 Android 设备上的 100% 原生个人 Super Agent 与随身桌面萌宠。**  
-Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离线 ONNX 向量模型依赖，单 APK 约 63 MB），内嵌原生 **CPython 3.11（Chaquopy）** 与 **DeepSeek Harness** 核心工程防线，集成了 **127 项进程内原生工具**（18 项常驻下发，其余经目录按需调用）、编程式工具调用（PTC）、**3+1 线程隔离并发后台 Worker**、自动收藏记忆与本机 SQLite 词法检索（支持可选接入云端 `/embeddings` 混合 RRF 检索）、无障碍极速控屏 v2、远程 MCP / Skill 扩展生态，以及支持双指无级缩放与右边缘拖拽收藏的原版「鲸鱼娘」悬浮桌宠——打开即聊，覆盖升级数据无损。
+Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离线 ONNX 向量模型依赖，单 APK 约 63 MB），内嵌原生 **CPython 3.11（Chaquopy）** 与 **DeepSeek Harness** 核心工程防线，集成了 **127 项进程内原生工具**（18 项常驻下发，其余经意图排序搜索按需召回）、编程式工具调用（PTC）、**角色化多 Agent 小队协作与 3+1 并发后台 Worker**、动画 RPG 小队状态 HUD、自动收藏记忆与本机 SQLite 词法检索（支持可选接入云端 `/embeddings` 混合 RRF 检索）、**SoM 双模闭环无障碍极速控屏 v2**、远程 MCP（含 `tools` 与 `resources` 协议）/ Skill 扩展生态，以及支持双指无级缩放与右边缘拖拽收藏的原版「鲸鱼娘」悬浮桌宠——打开即聊，覆盖升级数据无损。
 
 | 项目 | 说明 |
 | :--- | :--- |
 | 应用版本 | `0.5.0-whale.1`（Lite 纯原生版，~63 MB） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
-| 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` + 内嵌 CPython 3.11（PTC）+ 3+1 并发 Worker 池 |
-| 原生工具 | 127 项进程内原生工具（18 项常驻 + 按需目录）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端 |
-| 记忆检索 | 默认零成本本机 SQLite 词法 + 大模型自主检索；可选配置 OpenAI 兼容 `/embeddings` 接口开启云端向量 + RRF 混合检索（已移除离线 103 MB BGE ONNX 模型） |
+| 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
+| 原生工具 | 127 项进程内原生工具（18 项常驻 + 意图排序按需搜索）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端（工具 + 资源） |
+| 多 Agent 协作 | 5 职阶角色分工（军师 / 学者 / 工匠 / 圣骑 / 冒险者）+ 共享黑板（`whale_worker_board`，兼容 `put/write`、`get/read`）+ 5 角色 × 4 主题专属动画 HUD |
+| 界面主题 | `simple`（极简）/ `cute`（鲸鱼娘）/ `usagi`（乌萨奇）/ `pixel`（16-Bit 像素幻想舞台 + 原生 Pixel Light/Dark 主题） |
+| 记忆与资料库 | **L1 核心记忆 + L2 知识资料库**分层架构 + `UnifiedRecallEngine` 多词拆解并行检索（SQLite WAL + 写时结构化分类 + L1/L2 双层薄地图 + 可选云端向量 RRF 融合） |
 | 语音引擎 | 界面精简为纯语音识别（STT）输入，默认离线调用 Android 原生 `SpeechRecognizer`；底层语音引擎保留本地 TTS 与可选硅基流动云端升级能力 |
 | 覆盖升级 | 每日构建固定 `whale-nightly-debug.keystore` + 递增 `versionCode`，支持无缝覆盖安装 |
 | 开源协议 | MIT（详见 [LICENSE](LICENSE)） |
@@ -25,17 +27,23 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ## 核心特性
 
 ### 1. 随身桌面萌宠「鲸鱼娘」与实时双向同步
-- **双指捏合无级缩放（`44dp–160dp`）**：52 套原版鲸鱼娘光流 WebP 动作图集，60 FPS 轻柔呼吸摆动，头顶配备实时 Token/费用进度胶囊（[`WhaleTokenMeter`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleTokenMeter.kt)）。
+- **双指捏合无级缩放（`44dp–160dp`）**：52 套原版鲸鱼娘光流 WebP 动作图集，60 FPS 轻柔呼吸摆动，像素主题下自动切换无损最近邻清晰渲染；头顶配备实时 Token/费用进度胶囊（[`WhaleTokenMeter`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleTokenMeter.kt)）。
 - **右边缘拖拽直接收藏**：在其他应用中拖动文字或图片至屏幕右侧发光停靠区，松手自动分析并沉淀进长期记忆库；同时支持无障碍「收藏成功」信号自动入库与系统截屏自动入库（[`WhaleAutoMemoryObserver`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleAutoMemoryObserver.kt)）。
-- **桌宠 ↔ App 秒级双向同步**：App 主对话与桌宠悬浮小窗采用统一深蓝微边框卡片视觉，通过 [`WhaleSharedChatStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSharedChatStore.kt) 实时同步对话记录与后台任务回传，切窗不断片。
+- **桌宠 ↔ App 秒级双向同步**：App 主对话与桌宠悬浮小窗采用统一微边框卡片视觉，通过 [`WhaleSharedChatStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSharedChatStore.kt) 实时同步对话记录与后台任务回传，切窗不断片。
 
-### 2. 多模态对话、四套界面风格与精简设置
+### 2. 多模态对话、16-Bit 像素幻想主题与精简设置
 - **多模态输入**：支持文字、系统原生语音识别输入、相册发图（前端 Canvas 压缩）与**视频自动抽取关键帧**发送。
 - **全双工中途插话与分段回复**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`，同时停掉后台任务）。长任务会先回一句开工确认，中途只在出结果、遇阻或改计划时报一句；快捷回复胶囊只在确有下一步时出现。对外发送、删除、安装和支付会先弹出确认卡。
-- **四套界面风格与 4 大设置分组**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（像素·复古游戏，16-Bit 像素鲸鱼娘），并支持主题强调色切换。设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
+- **四套界面风格与深度打磨的 16-Bit 像素主题**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（16-Bit 像素幻想风，采用 Final Fantasy × 天野喜孝美术方向），支持主题强调色切换。像素主题内置双层视差像素微缩舞台（[`PixelDioramaStage`](src/components/PixelDioramaStage.tsx)）、~8fps 低功耗星尘氛围层（[`PixelAmbientBackdrop`](src/components/PixelAmbientBackdrop.tsx)）、12 格 ATB 战斗进度条以及 Android 原生独立 `WhaleFamilyPixelLight` / `WhaleFamilyPixelDark` 主题。
+- **4 大设置分组**：设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
 
-### 3. 内嵌 CPython 3.11 + DeepSeek Harness 核心防线
-- **内嵌原生 Python 3.11 + 编程式工具调用（PTC）**：通过 Chaquopy（[`WhaleCodeRunner`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCodeRunner.kt) + [`whale_runner.py`](android/app/src/main/python/whale_runner.py)）无需外部 Linux 环境即可毫秒级运行 Python；支持在脚本中通过 `tools.<工具名>(**kwargs)` 串联最多 16 次原生工具并用 `inspect(...)` 返回精炼结论（内置防递归保护与最高 180 秒超时）。
+### 3. 角色化多 Agent 协作与动画 RPG 小队状态 HUD
+- **5 大专职小队角色 + 共享黑板接力**：[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) 内置 5 个专职 `AgentRole`——**军师（`planner`）**、**学者（`researcher`）**、**工匠（`operator`）**、**圣骑（`verifier`）** 与 **冒险者（`general`）**。派发后台任务时可按角色与 `handoff_key` 自动分工，执行结果自动写入共享黑板（`whale_worker_board`）供下游队员接力。
+- **动画 RPG 小队状态 HUD**：[`AgentPartyHud`](src/components/AgentPartyHud.tsx) + [`agentParty.ts`](src/chat/agentParty.ts) 在对话顶部以像素/卡通小队队列实时可视化所有运行中的后台 Agent，用角色动画帧与状态徽标直观反馈「思考、执行、等待追问、已完成、异常」，展开可查看每位队员的实时进度与黑板交接键。
+- **3+1 线程隔离并发 Worker**：3 个常规并发槽 + 1 个用户追问专属抢占槽，配合 [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt) 的 7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 **25 秒**自动转后台与高重要性完成通知。引擎层通过 `ThreadLocal` 隔离多会话预算与状态，并采用有界慢工具线程池防止并发串态。
+
+### 4. 内嵌 CPython 3.11 + DeepSeek Harness 核心防线
+- **内嵌原生 Python 3.11 + 编程式工具调用（PTC）**：通过 Chaquopy（[`WhaleCodeRunner`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCodeRunner.kt) + [`whale_runner.py`](android/app/src/main/python/whale_runner.py)）无需外部 Linux 环境即可毫秒级运行 Python；支持在脚本中通过 `tools.<工具名>(**kwargs)` 串联最多 16 次原生工具并用 `inspect(...)` 返回精炼结论（内置防递归保护与最高 180 秒超时，线程级 `stdout`/`stderr` 与工作目录隔离）。
 - **DeepSeek Harness 核心原语（[`WhaleHarnessCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleHarnessCore.kt)）**：
   - **分层死循环检测（`RepeatToolGuard`）**：递归排序 JSON 键规范化参数，连续 `3/5/8` 次分级提醒、`10` 次自动熔断。
   - **大输出落盘与首尾裁剪（`SpillAndPruneManager`）**：超过 6,400 字符的工具输出先无损落盘至 `spill/<id>`（可用 `whale_read_resource` 按页回查），并按 Unicode 码点安全保留首尾；两轮前历史输出自动首尾精简。
@@ -43,10 +51,10 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
   - **分段并发与协议修复（`ToolBatchScheduler` / `ToolCallRecovery`）**：连续只读工具 4 线程并行、写操作独占屏障；中途取消或异常时自动补齐缺失的 `tool_call_id` 占位结果。
   - **KV 缓存友好压缩与读后写守卫**：长任务超 56k 字符时保持静态前缀不变追加结构化 `<compacted-summary>`；代码编辑前校验文件 `mtime + size` 防盲改；内置 `whale_todo_write` 整表任务追踪。
 
-### 4. 3+1 并发后台 Worker、极速控屏与开放扩展
-- **3+1 线程隔离并发 Worker（[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) + [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt)）**：3 个常规并发槽 + 1 个用户追问专属抢占槽，7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 **25 秒**自动转后台，完成时用高重要性通知提醒。后台运行期间拉起前台服务；进程被杀后由开机广播和恢复闹钟续跑（Doze 下可能延迟）。定时任务支持每天、每周和自定义间隔，也可以做「抓取网页、条件满足才打扰」的监控。Python 线程级 `stdout`/`stderr` 与工作目录隔离。
-- **无障碍极速控屏 v2 与多模态识屏**：[`WhaleFastPhoneController`](android/app/src/main/java/io/deepseekharness/mobile/accessibility/WhaleFastPhoneController.kt) 自动剪枝控件树并分配 `#ref` 短编号，支持最多 8 步原子批量操作、`dispatchGesture` 手势回退与剪贴板粘贴兜底；[`WhaleVisionScreenAnalyzer`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionScreenAnalyzer.kt) 补齐图标/Canvas 视觉定位；严格坚守密码、验证码、支付与系统受保护应用零妥协拦截。
-- **开放扩展生态**：内置自造工具引擎（[`WhaleCustomToolEngine`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCustomToolEngine.kt)，支持 `composite` / HTTPS+SSRF 校验 `http_json` / 隔离 WebView `js` 沙盒）、GitHub/URL 一键安装标准 `SKILL.md`（[`WhaleSkillStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSkillStore.kt)）、Streamable HTTP / JSON-RPC 2.0 远程 MCP 客户端（[`WhaleMcpManager`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleMcpManager.kt)）及离线 HTML 功能工坊。
+### 5. SoM 双模闭环极速控屏、意图工具搜索与开放扩展
+- **SoM（Set-of-Mark）双模闭环控屏 v2**：[`WhaleFastPhoneController`](android/app/src/main/java/io/deepseekharness/mobile/accessibility/WhaleFastPhoneController.kt) 自动剪枝控件树并分配 `#ref` 短编号，支持最多 8 步原子批量操作、`dispatchGesture` 手势回退与剪贴板粘贴兜底；[`WhaleVisionToolHandlers`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionToolHandlers.kt) 与 [`WhaleVisionScreenAnalyzer`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionScreenAnalyzer.kt) 联合实现闭环校验——`#ref` 点击后若控件树无变化则自动回退至归一化视觉坐标点击，并在 Canvas / WebView / 游戏等场景下通过 16×16 像素亮度差分验证画面是否真实变化；严格坚守密码、验证码、支付与系统受保护应用零妥协拦截。
+- **意图排序工具搜索（Intent-Ranked Tool Search）**：`whale_tool_search` 基于查询意图对 127 项原生工具的名称、描述与参数进行多权重相关性打分排序，按需精准加载长尾工具。
+- **开放扩展生态**：内置自造工具引擎（[`WhaleCustomToolEngine`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCustomToolEngine.kt)，支持 `composite` / HTTPS+SSRF 校验 `http_json` / 隔离 WebView `js` 沙盒）、GitHub/URL 一键安装标准 `SKILL.md`（[`WhaleSkillStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSkillStore.kt)）、Streamable HTTP / JSON-RPC 2.0 远程 MCP 客户端（[`WhaleMcpManager`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleMcpManager.kt)，支持会话复用与 `tools/list`、`tools/call`、`resources/list`、`resources/read`）及离线 HTML 功能工坊。
 
 ## 系统架构
 
@@ -55,19 +63,19 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ```text
 ┌──────────────────────────────────────────────────────────────────┐
 │  WebView UI 层（React 18 + TypeScript + Vite + Capacitor 7）      │
-│  · simple / cute / usagi / pixel 四套界面风格 · 4 大设置分组      │
-│  · 统一深蓝气泡卡片 · App ↔ 桌宠秒级双向同步 · 实时执行计划条      │
+│  · simple / cute / usagi / pixel 四套风格 · 16-Bit 像素幻想舞台    │
+│  · 动画 RPG 多 Agent 小队 HUD · App ↔ 桌宠双向同步 · 4 大设置分组 │
 └──────────────────────────▲───────────────────────────────────────┘
                            │ MobileRuntimePlugin（140 个 Bridge 方法）
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│
-│  · WhaleNativeToolRegistry（127 项原生工具 + 自造工具 + MCP/Skill） │
+│  · WhaleNativeToolRegistry（127 项原生工具 + 意图搜索 + MCP/Skill）│
 │  · WhaleCodeRunner + whale_runner.py（线程隔离 Python 3.11 + PTC）│
-│  · WhaleNativeWorkerPool + WhaleSuperagentCore（3+1 并发与 7 态）  │
+│  · WhaleNativeWorkerPool + WhaleSuperagentCore（5 角色 + 3+1 并发）│
 │  · WhaleAutoMemoryObserver + SQLite 词法/可选云端向量 RRF 检索     │
 │  · OverlayBallService（44–160dp 桌宠 + 右边缘拖拽收藏）            │
-│  · WhaleFastPhoneController + WhaleVisionScreenAnalyzer（屏控 v2） │
+│  · WhaleFastPhoneController + WhaleVisionToolHandlers（SoM 闭环） │
 └──────────────────────────────────────────────────────────────────┘
 ```
 
@@ -76,8 +84,11 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ### 直接安装（推荐）
 前往 [GitHub Releases](https://github.com/Kotabo-Zhao/whale-assistant/releases) 下载最新的 `whale-assistant-lite-*.apk` 直接安装或覆盖升级即可。
 
-### 从源码构建 Lite 原生版
-环境要求：Node.js `22.19.0`（或 `>=24.0.0`）+ `pnpm`（`11.x`）、JDK `21`、Gradle `8.11.1`、Android SDK（API 35）与 NDK `27.1.12297006`。
+### 云端一键构建（零本地环境）
+若本机不想安装 Android SDK / NDK，只需在 GitHub 仓库的 **Actions → Daily Release** 手动触发 `daily-release.yml`（可选自定义 `tag_suffix`），CI 会自动完成前端构建、Lint、Vitest 单元测试、Android 单元测试并发布可安装的 Lite APK。
+
+### 从源码本地构建 Lite 原生版
+环境要求：Node.js `22.19.0`（或 `>=24.0.0`）+ `pnpm`（`11.x`）、JDK `21`、Gradle `8.11.1`、Android SDK（API 35）与 NDK `27.1.12297006`（仅开发前端 UI / 单元测试时无需安装 JDK 和 Android SDK）。
 
 ```bash
 pnpm install --frozen-lockfile

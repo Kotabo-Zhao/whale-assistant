@@ -82,8 +82,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
     fun staticKvLockedSchemas(): JSONArray {
         cachedStaticSchemas?.let { return it }
         val arr = JSONArray()
-        arr.put(schema("whale_recall", "并行混合语义检索用户的长期记忆、习惯规则与本地资料库。", mapOf("query" to "检索关键词", "scope" to "all(默认)/memory/knowledge"), listOf("query")))
-        arr.put(schema("whale_memory_save", "将用户明确表达的偏好或长期事实保存到本地长期记忆。", mapOf("text" to "简明完整的记忆内容"), listOf("text")))
+        arr.put(schema("whale_recall", "并行多词检索 L1 核心记忆与 L2 本地资料库（支持按域/主题过滤）。", mapOf("query" to "检索关键词（支持多词空格分隔）", "scope" to "all(默认)/memory/knowledge", "domain" to "可选 L1 域：profile/preference/project/people/routine/constraint", "topic" to "可选 L2 资料主题筛选"), listOf("query")))
+        arr.put(schema("whale_memory_save", "只保存关于用户的长期稳定事实/偏好/约束/项目到 L1 核心记忆（支持写时分类与冲突替代）。", mapOf("text" to "简明完整的记忆内容（≤200字）", "domain" to "可选：profile/preference/project/people/routine/constraint", "tags" to "可选逗号分隔实体标签", "salience" to "可选重要度 1-5", "supersedesId" to "可选被替代的旧记忆 ID"), listOf("text")))
         arr.put(schema("whale_web_search", "联网实时搜索网页与中文社区内容（支持全网/B站/小红书/知乎）。", mapOf("query" to "搜索关键词", "platform" to "auto/bilibili/xiaohongshu/zhihu"), listOf("query")))
         arr.put(schema("whale_web_fetch", "抓取并解析指定网页或文章链接的正文内容。", mapOf("url" to "完整 http(s) 网址"), listOf("url")))
         arr.put(schema("whale_secretary_list", "查询用户的未完成待办与日程列表。", mapOf("query" to "可选关键词"), emptyList()))
@@ -525,7 +525,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             ))
         }
         if (includeKnowledgeAdmin) {
-            array.put(schema("whale_knowledge_save", "将整理好的文字笔记或摘要保存到本地资料库。", mapOf("text" to "完整正文"), listOf("text")))
+            array.put(schema("whale_knowledge_save", "将外部资料、文档笔记、方案摘录分类保存到 L2 本地资料库。", mapOf("text" to "完整正文", "title" to "可选简明标题", "topic" to "可选主题分类（如 技术/项目/旅行）", "kind" to "可选：note/article/document/wiki", "tags" to "可选逗号分隔标签"), listOf("text")))
             array.put(schema("whale_knowledge_read", "按 ID 读取本地资料库某条笔记/文档的完整正文。", mapOf("id" to "资料记录 ID"), listOf("id")))
             array.put(schema("whale_knowledge_list", "分页列出本地资料库记录（含 ID、来源、标题与正文预览，避免手写 SQLite）。", mapOf("offset" to "分页偏移量，默认 0", "limit" to "返回条数，默认 20，最大 50", "source" to "可选来源筛选"), emptyList()))
             array.put(schema("whale_knowledge_edit", "按 ID 原生修改本地资料库记录正文，并自动同步 FTS4 全文检索索引。", mapOf("id" to "资料记录 ID", "text" to "修改后的完整正文"), listOf("id", "text")))
@@ -1280,47 +1280,23 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_recall" -> {
                     val query = args.str("query", "").trim()
                     val scope = args.str("scope", "all").trim().lowercase().ifEmpty { "all" }
-                    val wantMem = scope == "all" || scope == "memory"
-                    val wantKn = scope == "all" || scope == "knowledge"
-                    val exec = java.util.concurrent.Executors.newFixedThreadPool(2)
-                    try {
-                        val memFuture = if (wantMem) exec.submit(java.util.concurrent.Callable {
-                            val hybrid = if (query.isNotEmpty()) {
-                                runCatching { SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", 6).toString()) }.getOrNull()
-                            } else null
-                            hybrid ?: CompanionMemoryStore(app).execute(
-                                JSONObject().put("op", "search").put("query", query).toString(),
-                                fromPetTurn = true,
-                            )
-                        }) else null
-                        val knFuture = if (wantKn) exec.submit(java.util.concurrent.Callable {
-                            val hybrid = if (query.isNotEmpty()) {
-                                runCatching { SemanticKnowledgeSearch.execute(app, JSONObject().put("query", query).put("limit", 5).toString()) }.getOrNull()
-                            } else null
-                            if (hybrid != null) hybrid else {
-                                val store = CompanionKnowledgeStore(app)
-                                val rows = if (query.isEmpty()) store.recent(0, 8) else store.searchPage(query, 0, 8).first
-                                rows.toString()
-                            }
-                        }) else null
-                        val out = JSONObject().put("query", query).put("scope", scope)
-                        if (memFuture != null) {
-                            val memRaw = runCatching { memFuture.get(700L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault("[]")
-                            out.put("memories", runCatching { org.json.JSONTokener(memRaw).nextValue() }.getOrDefault(memRaw))
-                        }
-                        if (knFuture != null) {
-                            val knRaw = runCatching { knFuture.get(800L, java.util.concurrent.TimeUnit.MILLISECONDS) }.getOrDefault("[]")
-                            out.put("knowledge", runCatching { org.json.JSONTokener(knRaw).nextValue() }.getOrDefault(knRaw))
-                        }
-                        val label = when (scope) {
-                            "memory" -> "检索长期记忆"
-                            "knowledge" -> "检索本地资料"
-                            else -> "并行检索记忆与资料"
-                        }
-                        ToolOutcome(name, label, true, out.toString())
-                    } finally {
-                        exec.shutdownNow()
+                    val domain = args.str("domain", "").trim().takeIf { it.isNotEmpty() }
+                    val topic = args.str("topic", "").trim().takeIf { it.isNotEmpty() }
+                    val limit = args.optInt("limit", 6).coerceIn(1, 12)
+                    val out = UnifiedRecallEngine.recall(
+                        context = app,
+                        query = query,
+                        scope = scope,
+                        domain = domain,
+                        topic = topic,
+                        limit = limit,
+                    )
+                    val label = when (scope) {
+                        "memory", "l1" -> "检索 L1 核心记忆"
+                        "knowledge", "l2" -> "检索 L2 本地资料库"
+                        else -> "并行检索 L1 记忆与 L2 资料"
                     }
+                    ToolOutcome(name, label, true, out.toString())
                 }
                 "whale_memory_search" -> {
                     val query = args.str("query", "").trim()
@@ -1422,9 +1398,20 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, "主动关注项：$action", res.optBoolean("ok", true), res.toString(), mutating = action != "list")
                 }
                 "whale_memory_save" -> {
-                    val req = JSONObject().put("op", "save").put("text", args.str("text", "").trim())
-                    val result = CompanionMemoryStore(app).execute(req.toString(), fromPetTurn = true)
-                    ToolOutcome(name, "保存长期记忆", true, result, mutating = true)
+                    val text = args.str("text", "").trim()
+                    val domain = args.str("domain", args.str("category", "")).trim().takeIf { it.isNotEmpty() }
+                    val tags = args.str("tags", "").split(',', '，', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+                    val salience = args.optInt("salience", 0).takeIf { it in 1..5 }
+                    val supersedesId = args.str("supersedesId", "").trim().takeIf { it.isNotEmpty() }
+                    val result = UnifiedRecallEngine.saveMemoryStructured(
+                        context = app,
+                        text = text,
+                        domain = domain,
+                        tags = tags,
+                        salience = salience,
+                        supersedesId = supersedesId,
+                    )
+                    ToolOutcome(name, "保存 L1 核心记忆", true, result, mutating = true)
                 }
                 "whale_memory_update" -> {
                     val id = args.str("id", "").trim()
@@ -1585,8 +1572,19 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 }
                 "whale_knowledge_save" -> {
                     val text = args.str("text", "").trim()
-                    val saved = CompanionKnowledgeStore(app).add(text, source = "whale_native_chat")
-                    ToolOutcome(name, "保存到本地资料库", saved, JSONObject().put("saved", saved).toString(), mutating = true)
+                    val title = args.str("title", "").trim().takeIf { it.isNotEmpty() }
+                    val topic = args.str("topic", "").trim().takeIf { it.isNotEmpty() }
+                    val kind = args.str("kind", "").trim().takeIf { it.isNotEmpty() }
+                    val tags = args.str("tags", "").split(',', '，', ' ').map { it.trim() }.filter { it.isNotEmpty() }
+                    val res = UnifiedRecallEngine.saveKnowledgeStructured(
+                        context = app,
+                        text = text,
+                        title = title,
+                        topic = topic,
+                        kind = kind,
+                        tags = tags,
+                    )
+                    ToolOutcome(name, "保存到 L2 本地资料库", res.optBoolean("saved", false), res.toString(), mutating = true)
                 }
                 "whale_knowledge_read" -> {
                     val id = args.str("id", "").trim()
@@ -1904,15 +1902,17 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, "已向用户发起确认并挂起", true, res.toString(), mutating = true)
                 }
                 "whale_worker_board" -> {
-                    when (args.str("action", "list").trim().lowercase()) {
-                        "put" -> {
+                    when (val act = args.str("action", "list").trim().lowercase()) {
+                        "put", "write", "set", "save", "upsert" -> {
                             val key = args.str("key").trim()
                             val value = args.str("value")
+                            require(key.isNotEmpty()) { "写入共享黑板需要提供 key" }
                             val res = WhaleWorkerBoard.put(app, key, value, callerSessionId)
                             ToolOutcome(name, "写入共享黑板：$key", true, res.toString(), mutating = true)
                         }
-                        "get" -> {
+                        "get", "read", "fetch" -> {
                             val key = args.str("key").trim()
+                            require(key.isNotEmpty()) { "读取共享黑板需要提供 key" }
                             val hit = WhaleWorkerBoard.get(app, key)
                             if (hit == null) {
                                 ToolOutcome(name, "黑板未找到键：$key", false, JSONObject().put("found", false).put("key", key).toString())
@@ -1920,15 +1920,24 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                                 ToolOutcome(name, "读取共享黑板：$key", true, hit.toString())
                             }
                         }
-                        "remove" -> {
+                        "remove", "delete", "del", "clear" -> {
                             val key = args.str("key").trim()
+                            require(key.isNotEmpty()) { "删除共享黑板需要提供 key" }
                             val removed = WhaleWorkerBoard.remove(app, key)
                             ToolOutcome(name, if (removed) "已删除黑板键：$key" else "未找到黑板键：$key", removed, JSONObject().put("removed", removed).put("key", key).toString(), mutating = true)
                         }
-                        else -> {
+                        "list", "ls", "keys", "" -> {
                             val prefix = args.str("prefix").trim()
                             val items = WhaleWorkerBoard.list(app, prefix)
                             ToolOutcome(name, "列出共享黑板键", true, JSONObject().put("count", items.length()).put("items", items).toString())
+                        }
+                        else -> {
+                            ToolOutcome(
+                                name,
+                                "未知黑板操作：$act",
+                                false,
+                                JSONObject().put("ok", false).put("error", "不支持的 action=$act，请使用 put/write、get/read、list 或 remove/delete").toString(),
+                            )
                         }
                     }
                 }

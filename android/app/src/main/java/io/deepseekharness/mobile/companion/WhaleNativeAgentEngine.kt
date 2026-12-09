@@ -118,6 +118,7 @@ internal class WhaleNativeAgentEngine(
         val suggestions: List<String> = emptyList(),
         val cancelled: Boolean = false,
         val hitRoundLimit: Boolean = false,
+        val budgetPaused: Boolean = false,
         val compressionRatio: Double? = null,
         val savedChars: Int = 0,
         val cacheHitRatio: Double? = null,
@@ -592,6 +593,7 @@ internal class WhaleNativeAgentEngine(
         val toolMsgIndicesByRound = ArrayList<List<Int>>()
         var finalReply = ""
         var hitRoundLimit = false
+        var budgetPaused = false
         var lastCompactedRound = -1
         var lastCompactedUserTurn = transcriptState?.lastCompactedTurn ?: -1
         val compactUserTurn = clientTurnIndex ?: ((transcriptState?.clientTurnIndex ?: 0) + 1)
@@ -601,12 +603,13 @@ internal class WhaleNativeAgentEngine(
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         for (round in 0 until maxRounds) {
             if (isWorkerSession) {
-                val verdict = TaskBudgetPolicy.evaluate(
-                    TaskBudgetLedger.elapsed(sessionId, System.currentTimeMillis()),
-                    TaskBudgetLedger.tokens(sessionId),
-                )
+                val usedElapsedMs = TaskBudgetLedger.elapsed(sessionId, System.currentTimeMillis())
+                val usedTokens = TaskBudgetLedger.tokens(sessionId)
+                val verdict = TaskBudgetPolicy.evaluate(usedElapsedMs, usedTokens)
                 if (verdict == TaskBudgetPolicy.Verdict.PAUSE) {
-                    val line = "这一步的时间或额度到上限了，我先停一下。要继续就跟我说一声。"
+                    budgetPaused = true
+                    val elapsedSec = (usedElapsedMs / 1000L).coerceAtLeast(1L)
+                    val line = "后台任务已达本阶段额度上限（已用约 ${usedTokens} tokens / ${elapsedSec}s），我先暂停一下。要继续就跟我说一声。"
                     listener?.onDelta(line)
                     finalReply = line
                     ActivityLogStore.append(
@@ -1223,6 +1226,7 @@ internal class WhaleNativeAgentEngine(
             suggestions = if (wasCancelled) emptyList() else suggestions,
             cancelled = wasCancelled,
             hitRoundLimit = hitRoundLimit,
+            budgetPaused = budgetPaused,
             compressionRatio = if (reportedCompression.first > 0) {
                 ((reportedCompression.first - reportedCompression.second).toDouble() / reportedCompression.first.toDouble()).coerceIn(0.0, 1.0)
             } else {
@@ -1352,8 +1356,11 @@ internal class WhaleNativeAgentEngine(
         }
         runCatching {
             val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
-            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 640)
+            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 680)
             if (thinIndex.isNotBlank()) append(thinIndex).append("\n")
+            val knowledgeMap = UnifiedRecallEngine.buildKnowledgeMap(app, maxChars = 340)
+            if (knowledgeMap.isNotBlank()) append(knowledgeMap).append("\n")
+            append("[记忆与资料边界] L1(whale_memory_save)只存用户画像/偏好/约束/长期项目；L2(whale_knowledge_save)存外部文档/笔记/摘录并带 title 与 topic；检索统一用 whale_recall（支持多词与 domain/topic 过滤）。\n")
         }
         runCatching {
             val activeGoals = WhaleGoalGraphStore.list(app, includeCompleted = false)

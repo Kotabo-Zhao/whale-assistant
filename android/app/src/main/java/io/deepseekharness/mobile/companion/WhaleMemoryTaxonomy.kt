@@ -44,22 +44,26 @@ internal object WhaleMemoryTaxonomy {
         return Category.values().firstOrNull { it.key == clean || it.label == raw?.trim() }
     }
 
-    /** 零延迟自动分类（硬约束优先，其余按命中词数择优），使复合句也能准确归类。 */
+    /** 零延迟加权自动分类（避免“不要/必须”等泛词一刀切误判项目与画像）。 */
     fun classify(text: String): Category {
         val lower = text.trim().lowercase(Locale.ROOT)
         if (lower.isEmpty()) return Category.PROFILE
-        val constraintCues = categoryRules.first().second
-        if (constraintCues.any { lower.contains(it) }) return Category.CONSTRAINT
+        val strongConstraintCues = listOf("忌口", "过敏", "免打扰", "底线", "禁止", "绝不", "不要给我", "别给我", "不要推", "绝对不要")
+        if (strongConstraintCues.any { lower.contains(it) }) return Category.CONSTRAINT
+
         var bestCat: Category? = null
-        var bestHits = 0
-        for ((cat, cues) in categoryRules.drop(1)) {
+        var bestScore = 0
+        for ((cat, cues) in categoryRules) {
             val hits = cues.count { lower.contains(it) }
-            if (hits > bestHits) {
-                bestHits = hits
+            val weighted = if (cat == Category.CONSTRAINT) hits else hits * 2
+            if (weighted > bestScore) {
+                bestScore = weighted
                 bestCat = cat
             }
         }
-        return bestCat ?: Category.PREFERENCE
+        if (bestCat != null) return bestCat
+        if (lower.startsWith("我是") || lower.startsWith("我在") || lower.startsWith("我叫")) return Category.PROFILE
+        return Category.PREFERENCE
     }
 
     /** 轻量提取 2–4 个高辨识度实体/关键词标签（不含泛词）。 */
@@ -168,15 +172,18 @@ internal object WhaleMemoryTaxonomy {
 
             var lexicalScore = 0.0
             if (qNorm.isNotEmpty()) {
+                val qTerms = UnifiedRecallEngine.tokenizeQuery(qNorm)
                 if (textLower.contains(qNorm)) {
                     lexicalScore = 1.0
                 } else if (tagsLower.any { it.contains(qNorm) || qNorm.contains(it) }) {
-                    lexicalScore = 0.78
-                } else if (qBigrams.isNotEmpty()) {
-                    val hits = qBigrams.count { textLower.contains(it) }
-                    lexicalScore = (hits.toDouble() / qBigrams.size.toDouble()) * 0.72
+                    lexicalScore = 0.82
+                } else if (qTerms.isNotEmpty()) {
+                    val termHits = qTerms.count { tok -> textLower.contains(tok) || tagsLower.any { it.contains(tok) } }
+                    val termCov = termHits.toDouble() / qTerms.size.toDouble()
+                    val bigramCov = if (qBigrams.isNotEmpty()) qBigrams.count { textLower.contains(it) }.toDouble() / qBigrams.size.toDouble() else 0.0
+                    lexicalScore = maxOf(termCov * 0.85, bigramCov * 0.72)
                 }
-                if (lexicalScore < 0.16) return@mapNotNull null
+                if (lexicalScore < 0.14) return@mapNotNull null
             } else {
                 lexicalScore = 0.5
             }
