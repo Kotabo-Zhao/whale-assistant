@@ -31,4 +31,20 @@
         <item name="android:textColorSecondary">#a1b4c5</item>
         <item name="android:colorBackground">#172838</item>
     </style>
+    <style name="WhaleFamilyPixelLight">
+        <item name="android:windowAnimationStyle">@style/WhaleWindowMotion</item>
+        <item name="android:colorAccent">#c59b42</item>
+        <item name="colorAccent">#c59b42</item>
+        <item name="android:textColorPrimary">#171c36</item>
+        <item name="android:textColorSecondary">#525978</item>
+        <item name="android:colorBackground">#f4ede0</item>
+    </style>
+    <style name="WhaleFamilyPixelDark">
+        <item name="android:windowAnimationStyle">@style/WhaleWindowMotion</item>
+        <item name="android:colorAccent">#d8b467</item>
+        <item name="colorAccent">#d8b467</item>
+        <item name="android:textColorPrimary">#f5f0e3</item>
+        <item name="android:textColorSecondary">#a6b2d8</item>
+        <item name="android:colorBackground">#060917</item>
+    </style>
 </resources>

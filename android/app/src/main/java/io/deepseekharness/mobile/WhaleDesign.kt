@@ -23,6 +23,8 @@ internal data class WhaleDesign(
         else -> 26
     }
     val nativeStyle get() = when {
+        pixel && dark -> R.style.WhaleFamilyPixelDark
+        pixel -> R.style.WhaleFamilyPixelLight
         sea && dark -> R.style.WhaleFamilySeaDark
         sea -> R.style.WhaleFamilySeaLight
         dark -> R.style.WhaleFamilyMoonDark
