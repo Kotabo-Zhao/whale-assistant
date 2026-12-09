@@ -111,7 +111,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         arr.put(schema("whale_code_patch", "对本地代码工程文件做精准查找替换补丁。", mapOf("project" to "项目名", "path" to "相对路径", "oldText" to "原片段（也兼容 find）", "newText" to "替换内容（也兼容 replace）"), listOf("project", "path", "oldText", "newText")))
         arr.put(schema("whale_phone_ui_tree", "获取当前手机屏幕语义剪枝控件树（带 #ref 短编号与坐标）。", mapOf("maxElements" to "可选最大元素数(默认80)"), emptyList()))
         arr.put(schema("whale_phone_action", "执行单步手机无障碍控屏操作（点击/输入/滑动）。", mapOf("action" to "click/setText/swipe/scroll_forward/scroll_backward/back/home", "ref" to "可选 #ref 编号", "text" to "可选文本或输入内容", "viewId" to "可选 viewId"), listOf("action")))
-        arr.put(schema("whale_worker_submit", "派发独立后台 Worker 异步执行长耗时任务（写代码/调研/多步整理）。", mapOf("task" to "完整任务说明", "title" to "可选简短标题", "mode" to "create/read/device"), listOf("task")))
+        arr.put(schema("whale_worker_submit", "派发独立后台 Worker 队员异步协作执行长耗时任务（支持军师/学者/工匠/圣骑分工与共享黑板交接）。", mapOf("task" to "完整任务说明", "title" to "可选简短标题", "mode" to "create/read/device", "role" to "可选小队角色：planner/researcher/operator/verifier/general", "handoffKey" to "可选共享黑板交接键"), listOf("task")))
         arr.put(schema("whale_todo_write", "更新当前会话的结构化多步任务清单（pending/in_progress/completed）。", mapOf("todos" to "JSON 数组 [{content,status}]"), listOf("todos")))
         arr.put(schema("whale_tool_create", "自造并持久化 custom_* 可复用工具（支持 python/composite/http_json/js）。", mapOf("name" to "custom_开头工具名", "kind" to "python/composite/http_json/js", "description" to "功能说明", "definitionJson" to "实现定义 JSON（也兼容 spec）", "paramsJson" to "可选参数定义 JSON"), listOf("name", "kind", "description", "definitionJson")))
         arr.put(schema("whale_self_capabilities", "自检自身全部能力域、已自造工具、工坊小软件、0-Token 宏与运行环境状态。", emptyMap(), emptyList()))
@@ -657,7 +657,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 array.put(schema(
                     "whale_worker_submit",
                     "派发一个独立后台 Worker 异步执行长耗时任务（写代码、整理资料、多步查证或后台手机任务）。派发成功后请直接简短告知用户并等待回传，切勿在主会话重复动手执行。",
-                    mapOf("task" to "完整清晰的后台任务说明（<=1800字）", "title" to "可选简短任务标题", "mode" to "可选模式：create / read / device，默认 create", "inheritContext" to "可选：true 时附带近期父对话摘要，默认 false"),
+                    mapOf("task" to "完整清晰的后台任务说明（<=1800字）", "title" to "可选简短任务标题", "mode" to "可选模式：create / read / device，默认 create", "role" to "可选小队角色分工：planner（军师）/ researcher（学者）/ operator（工匠）/ verifier（圣骑）/ general", "handoffKey" to "可选共享黑板交接键（如 research/topic_a），完成后自动沉淀结果供下游队员读取", "dependsOn" to "可选前置依赖任务 ID（逗号分隔）", "inheritContext" to "可选：true 时附带近期父对话摘要，默认 false"),
                     listOf("task"),
                 ))
             }
@@ -2107,6 +2107,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         .filter { it.isNotEmpty() }
                         .distinct()
                         .take(6)
+                    val roleArg = args.str("role", "").trim()
+                    val handoffKeyArg = args.str("handoffKey", "").trim()
+                    val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(roleArg, mode = mode, title = title, task = fullTask)
                     val receipt = WorkerRuntimeWake.submit(
                         context = app,
                         task = fullTask,
@@ -2115,6 +2118,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         needs = "none",
                         sourceSession = null,
                         dependsOn = dependsOn,
+                        role = resolvedRole.code,
+                        handoffKey = handoffKeyArg,
                     )
                     val workerId = receipt.optString("commandId")
                     ToolOutcome(
@@ -2125,6 +2130,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                             .put("id", workerId)
                             .put("title", title)
                             .put("mode", mode)
+                            .put("role", resolvedRole.code)
+                            .put("roleLabel", resolvedRole.label)
                             .put("isolated", true)
                             .put("hint", "独立后台 Worker 已在专属线程异步启动（任务 ID：$workerId）。请立即简短告知用户已派发并结束本轮回复，切勿在主会话中重复执行该任务！")
                             .toString(),

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from 'react'
+import { t, useLanguage } from '../i18n'
 import idleStripUrl from '../assets/pixel-sprites/whale-maid-idle-4.webp'
 import writingStripUrl from '../assets/pixel-sprites/whale-maid-writing-4.webp'
 import celebrateStripUrl from '../assets/pixel-sprites/whale-maid-celebrate-4.webp'
@@ -50,6 +51,7 @@ function drawCrossStar(
  * 在 prefers-reduced-motion 或页面隐藏时自动停在静态首帧。
  */
 export function PixelDioramaStage() {
+  useLanguage()
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [poseIdx, setPoseIdx] = useState(0)
   const [dark, setDark] = useState(isDarkTheme)
@@ -198,11 +200,13 @@ export function PixelDioramaStage() {
       })
     }
 
-    const step = () => {
+    let lastDraw = 0
+    const step = (now: number) => {
       if (!active || inFrame) return
       inFrame = true
-      if (!document.hidden) {
-        tick += 1
+      if (!document.hidden && (lastDraw === 0 || now - lastDraw >= 115)) {
+        lastDraw = now
+        tick += 4
         renderFrame()
       }
       inFrame = false
@@ -252,7 +256,7 @@ export function PixelDioramaStage() {
           className="whale-pixel-diorama-pose"
           onClick={() => setPoseIdx(idx => (idx + 1) % POSES.length)}
         >
-          动作: {pose.label}
+          {t('动作')}: {t(pose.label)}
         </button>
       </div>
     </div>

@@ -17,9 +17,65 @@ import java.util.concurrent.Future
  * - 600 字符截断预览 + `read: "worker/<id>"` 按需分页读取，大幅降低主对话上下文膨胀。
  */
 internal object WhaleNativeWorkerPool {
+    enum class AgentRole(
+        val code: String,
+        val label: String,
+        val jobTitle: String,
+        val charter: String,
+    ) {
+        PLANNER(
+            code = "planner",
+            label = "军师",
+            jobTitle = "规划师",
+            charter = "你是小队「军师（Planner）」。优先拆解目标、识别前置依赖与风险，并将清晰执行蓝图写入共享黑板（plan/*），避免直接陷入冗长细节。",
+        ),
+        RESEARCHER(
+            code = "researcher",
+            label = "学者",
+            jobTitle = "调研员",
+            charter = "你是小队「学者（Researcher）」。专注联网检索、文档与记忆查证、多源交叉核验，提炼带来源的结构化要点写入共享黑板（research/*）。",
+        ),
+        OPERATOR(
+            code = "operator",
+            label = "工匠",
+            jobTitle = "执行官",
+            charter = "你是小队「工匠（Operator）」。专注写代码、运行 Python 沙箱、控屏操作与构建真实产物，执行完毕后把关键路径与产出写入共享黑板（artifact/*）。",
+        ),
+        VERIFIER(
+            code = "verifier",
+            label = "圣骑",
+            jobTitle = "校验员",
+            charter = "你是小队「圣骑（Verifier）」。专注独立复核边界用例、数值与引用一致性、运行测试或静态审计，把验收结论与缺陷清单写入共享黑板（verify/*）。",
+        ),
+        GENERAL(
+            code = "general",
+            label = "冒险者",
+            jobTitle = "协作者",
+            charter = "你是小队「冒险者（Collaborator）」。专注独立完成分配的异步子任务，并把简洁清晰的结果回传主会话。",
+        ),
+        ;
+
+        companion object {
+            fun resolve(rawRole: String?, mode: String = "", title: String = "", task: String = ""): AgentRole {
+                val clean = rawRole.orEmpty().trim().lowercase()
+                entries.firstOrNull { it.code == clean || it.label == clean }?.let { return it }
+                val haystack = "$title $task".lowercase()
+                return when {
+                    haystack.contains("规划") || haystack.contains("拆解") || haystack.contains("方案") || haystack.contains("plan") || haystack.contains("架构") -> PLANNER
+                    haystack.contains("校验") || haystack.contains("验收") || haystack.contains("审计") || haystack.contains("复核") || haystack.contains("测试") || haystack.contains("verify") || haystack.contains("audit") -> VERIFIER
+                    mode == "read" || haystack.contains("调研") || haystack.contains("检索") || haystack.contains("搜索") || haystack.contains("查证") || haystack.contains("research") || haystack.contains("资料") -> RESEARCHER
+                    mode == "device" || haystack.contains("代码") || haystack.contains("脚本") || haystack.contains("实现") || haystack.contains("编写") || haystack.contains("控屏") || haystack.contains("code") || haystack.contains("build") -> OPERATOR
+                    else -> GENERAL
+                }
+            }
+        }
+    }
+
     data class WorkerEntry(
         val id: String,
         val title: String,
+        val role: String = "general",
+        val handoffKey: String = "",
         @Volatile var state: String,
         @Volatile var reportState: String = "",
         @Volatile var summary: String = "",
@@ -61,9 +117,14 @@ internal object WhaleNativeWorkerPool {
                 limit = WhaleSuperagentCore.TRIGGER_PREVIEW_CHARS,
                 resourceId = "worker/$id",
             )
+            val resolvedRole = AgentRole.resolve(role, title = title)
             return JSONObject()
                 .put("id", id)
                 .put("title", title)
+                .put("role", resolvedRole.code)
+                .put("roleLabel", resolvedRole.label)
+                .put("roleTitle", resolvedRole.jobTitle)
+                .put("handoffKey", handoffKey)
                 .put("state", state)
                 .put("stage", st.code)
                 .put("stageLabel", st.label)
@@ -104,6 +165,8 @@ internal object WhaleNativeWorkerPool {
         title: String,
         id: String = UUID.randomUUID().toString(),
         priorityBy: String = "launch",
+        role: String = "general",
+        handoffKey: String = "",
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
@@ -114,7 +177,16 @@ internal object WhaleNativeWorkerPool {
                 slots.free(id)
             }
         }
-        val entry = WorkerEntry(id = id, title = title.take(120), state = "queued", currentStep = "排队等待槽位", updatedAtMs = now)
+        val resolvedRole = AgentRole.resolve(role, title = title)
+        val entry = WorkerEntry(
+            id = id,
+            title = title.take(120),
+            role = resolvedRole.code,
+            handoffKey = handoffKey.trim().take(80),
+            state = "queued",
+            currentStep = "排队等待槽位",
+            updatedAtMs = now,
+        )
         entries[id] = entry
 
         fun startExecution() {

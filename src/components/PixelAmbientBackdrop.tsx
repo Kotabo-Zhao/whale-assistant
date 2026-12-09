@@ -136,11 +136,13 @@ export function PixelAmbientBackdrop() {
       }
     }
 
-    const step = () => {
+    let lastDraw = 0
+    const step = (now: number) => {
       if (!active || inFrame) return
       inFrame = true
-      if (!document.hidden) {
-        tick += 1
+      if (!document.hidden && (lastDraw === 0 || now - lastDraw >= 125)) {
+        lastDraw = now
+        tick += 5
         renderFrame()
       }
       inFrame = false

@@ -34,6 +34,8 @@ import whaleChanAvatar from '../assets/whale-chan-avatar.png'
 import usagiAvatar from '../assets/usagi-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
 import { PixelDioramaStage } from '../components/PixelDioramaStage'
+import { AgentPartyHud } from '../components/AgentPartyHud'
+import { inferPartyRole, type PartyMemberItem } from '../chat/agentParty'
 import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
 import { explicitThinkingEffort } from '../chat/thinkingIntensity'
@@ -456,7 +458,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
   const [activeSteerIds, setActiveSteerIds] = useState<string[]>([])
   const [showScrollBottom, setShowScrollBottom] = useState(false)
-  const [activeWorkers, setActiveWorkers] = useState<Array<{ id: string; title: string; status: string; attention?: string; step?: string }>>([])
+  const [activeWorkers, setActiveWorkers] = useState<PartyMemberItem[]>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
   const petSyncCursorRef = useRef<number>((() => {
     try {
@@ -979,8 +981,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       try {
         const res = await bridge.companionDashboard?.({ operation: 'workerList' })
         const rawList = Array.isArray(res?.workers) ? res.workers : (Array.isArray(res?.items) ? res.items : [])
-        const mapped = (rawList as Array<Record<string, unknown>>)
-          .map(w => {
+        const mapped: PartyMemberItem[] = (rawList as Array<Record<string, unknown>>)
+          .flatMap(w => {
+            const id = typeof w.id === 'string' ? w.id : ''
+            if (!id) return []
             const rawStatus = typeof w.status === 'string' && w.status
               ? w.status
               : (typeof w.state === 'string' && w.state ? w.state : '')
@@ -989,17 +993,26 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             const normalizedStatus = attention || rawStage === 'person/answer' || rawStage === 'person/blocked'
               ? 'attention'
               : rawStatus
+            const finishedAtMs = typeof w.finishedAtMs === 'number' ? w.finishedAtMs : (typeof w.updatedAt === 'number' ? w.updatedAt : 0)
+            const isRecentDone = ['completed', 'done'].includes(normalizedStatus) && finishedAtMs > 0 && Date.now() - finishedAtMs <= 8000
+            const keep = Boolean(attention) || isRecentDone || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(normalizedStatus)
+            if (!keep) return []
             const rawStep = typeof w.currentStep === 'string' ? w.currentStep : (typeof w.progress === 'string' ? w.progress : '')
-            return {
-              id: typeof w.id === 'string' ? w.id : '',
-              title: (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26),
-              status: normalizedStatus,
+            const title = (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26)
+            return [{
+              id,
+              title,
+              status: isRecentDone ? 'completed' : normalizedStatus,
               attention,
               step: visibleWorkerStep(rawStep),
-            }
+              role: inferPartyRole(w.role, title, rawStep),
+              roleLabel: typeof w.roleLabel === 'string' ? w.roleLabel : undefined,
+              round: typeof w.round === 'number' ? w.round : undefined,
+              elapsedSec: typeof w.elapsedSec === 'number' ? w.elapsedSec : undefined,
+              handoffKey: typeof w.handoffKey === 'string' && w.handoffKey ? w.handoffKey : undefined,
+            }]
           })
-          .filter(w => w.id && (Boolean(w.attention) || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(w.status)))
-        const sig = mapped.map(w => `${w.id}:${w.status}:${w.title}:${w.attention}:${w.step}`).join('|')
+        const sig = mapped.map(w => `${w.id}:${w.status}:${w.role}:${w.round ?? 0}:${w.title}:${w.attention}:${w.step}`).join('|')
         if (sig !== lastWorkersSigRef.current) {
           lastWorkersSigRef.current = sig
           setActiveWorkers(mapped)
@@ -1500,44 +1513,19 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       </header>
 
       {activeWorkers.length > 0 && (
-        <div className="whale-worker-strip" role="status">
-          {activeWorkers.map(worker => (
-            <div key={worker.id} className="whale-worker-capsule">
-              <span className="whale-worker-capsule-dot" aria-hidden="true" />
-              <span className="whale-worker-capsule-text">
-                {worker.attention ? `待确认：${worker.attention}` : worker.title}
-                {!worker.attention && worker.step ? <em className="whale-worker-status-line">{localizeWorkLine(worker.step)}</em> : null}
-              </span>
-              {worker.attention && (
-                <button
-                  type="button"
-                  className="whale-worker-capsule-btn"
-                  onClick={() => {
-                    setInput(`回复后台任务 ${worker.id}：`)
-                    inputRef.current?.focus()
-                  }}
-                >
-                  {t('去回复')}
-                </button>
-              )}
-              <button
-                type="button"
-                className="whale-worker-capsule-btn"
-                aria-label={`停止任务 ${worker.title}`}
-                onClick={() => { void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', taskId: worker.id }) }}
-              >
-                {t('停止')}
-              </button>
-            </div>
-          ))}
-          <button
-            type="button"
-            className="whale-worker-capsule-btn"
-            onClick={() => { void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', scope: 'all' }) }}
-          >
-            {t('全部停止')}
-          </button>
-        </div>
+        <AgentPartyHud
+          members={activeWorkers}
+          onReply={worker => {
+            setInput(`回复后台任务 ${worker.id}：`)
+            inputRef.current?.focus()
+          }}
+          onStop={worker => {
+            void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', taskId: worker.id })
+          }}
+          onStopAll={() => {
+            void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', scope: 'all' })
+          }}
+        />
       )}
 
       {sessionsOpen && (

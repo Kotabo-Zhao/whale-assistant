@@ -2611,3 +2611,419 @@ body {
   min-width: 0;
   box-sizing: border-box;
 }
+
+/* ============================================================================
+ * MULTI-AGENT PARTY HUD (Animated 4-Frame Pixel Sprites · All 4 Themes + 16-Bit JRPG)
+ * ============================================================================ */
+@keyframes whalePartySpriteRun {
+  from { background-position-x: 0%; }
+  to { background-position-x: 100%; }
+}
+
+@keyframes whalePartyAlertBounce {
+  0%, 100% { transform: translateY(0); }
+  50% { transform: translateY(-3px); }
+}
+
+@keyframes whalePartySparkBlink {
+  0%, 100% { opacity: 0.25; transform: scale(0.8); }
+  50% { opacity: 1; transform: scale(1.15); }
+}
+
+@keyframes whalePartyAtbCharge {
+  0% { transform: scaleX(0.14); }
+  88% { transform: scaleX(1); }
+  100% { transform: scaleX(1); }
+}
+
+.whale-party-hud {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 12px !important;
+  max-width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+}
+
+.whale-party-bar-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  min-width: 0;
+}
+
+.whale-party-bar-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+  min-width: 0;
+}
+
+.whale-party-live-gem {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--blue, #38bdf8);
+  box-shadow: 0 0 8px color-mix(in srgb, var(--blue, #38bdf8) 65%, transparent);
+  flex-shrink: 0;
+}
+
+.whale-party-live-gem.is-alert {
+  background: #f59e0b;
+  box-shadow: 0 0 8px rgba(245, 158, 11, 0.72);
+}
+
+.whale-party-count-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 16px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  color: var(--ink);
+  font-size: 10px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.whale-party-head-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.whale-party-toggle-btn {
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 11px;
+  font-weight: 600;
+  padding: 2px 8px;
+  border-radius: 999px;
+  cursor: pointer;
+}
+
+.whale-party-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  width: 100%;
+  min-width: 0;
+}
+
+.whale-party-member {
+  display: flex !important;
+  align-items: center !important;
+  gap: 9px !important;
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  padding: 7px 10px !important;
+  border-radius: 14px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  box-sizing: border-box;
+}
+
+.whale-party-member.is-alert {
+  border-color: rgba(245, 158, 11, 0.6);
+}
+
+.whale-party-sprite-stage {
+  position: relative;
+  width: 38px;
+  height: 38px;
+  flex-shrink: 0;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--party-role-accent, #7ec2ff) 14%, var(--surface-muted));
+  border: 1px solid color-mix(in srgb, var(--party-role-accent, #7ec2ff) 42%, var(--line));
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: visible;
+}
+
+.whale-party-sprite {
+  display: block;
+  width: 34px;
+  height: 34px;
+  background-repeat: no-repeat;
+  background-size: 400% 100%;
+  background-position: 0% 0%;
+  image-rendering: pixelated;
+}
+
+.whale-party-sprite.is-working {
+  animation: whalePartySpriteRun 0.72s steps(3, end) infinite;
+}
+
+.whale-party-sprite.is-queued,
+.whale-party-sprite.is-alert {
+  animation: whalePartySpriteRun 1.2s steps(3, end) infinite;
+}
+
+.whale-party-sprite.is-done {
+  animation: whalePartySpriteRun 0.65s steps(3, end) infinite;
+}
+
+.whale-party-alert-mark {
+  position: absolute;
+  top: -6px;
+  right: -5px;
+  width: 15px;
+  height: 15px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #d94848;
+  color: #fff7d6;
+  border: 1.5px solid #040612;
+  font-family: "Courier New", Consolas, monospace;
+  font-size: 10px;
+  font-weight: 900;
+  line-height: 1;
+  animation: whalePartyAlertBounce 0.7s steps(2, end) infinite;
+}
+
+.whale-party-cast-spark {
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 5px;
+  height: 5px;
+  background: var(--party-role-accent, #9fd3ff);
+  box-shadow: 0 0 6px var(--party-role-accent, #9fd3ff);
+  animation: whalePartySparkBlink 0.9s steps(2, end) infinite;
+}
+
+.whale-party-done-star {
+  position: absolute;
+  top: -5px;
+  right: -4px;
+  font-size: 11px;
+  color: #f5d67b;
+  text-shadow: 1px 1px 0 #040612;
+}
+
+.whale-party-member-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.whale-party-member-top {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.whale-party-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  padding: 1px 5px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--party-role-accent, #7ec2ff) 18%, transparent);
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, var(--party-role-accent, #7ec2ff) 45%, transparent);
+  font-size: 10px;
+  font-weight: 700;
+  flex-shrink: 0;
+}
+
+.whale-party-role-icon {
+  image-rendering: pixelated;
+  flex-shrink: 0;
+}
+
+.whale-party-member-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  font-size: 12px;
+  font-weight: 650;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whale-party-telemetry {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+  flex-shrink: 0;
+}
+
+.whale-party-member-status {
+  min-width: 0;
+}
+
+.whale-party-status-text {
+  display: block;
+  font-size: 11px;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whale-party-status-text.is-alert {
+  color: #e69d2c;
+  font-weight: 600;
+}
+
+.whale-party-status-text.is-done {
+  color: #34d399;
+  font-weight: 600;
+}
+
+.whale-party-gauge-row {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.whale-party-atb-track {
+  flex: 1 1 auto;
+  max-width: 110px;
+  height: 5px;
+  border-radius: 999px;
+  background: var(--surface-muted);
+  overflow: hidden;
+  display: block;
+}
+
+.whale-party-atb-track > i {
+  display: block;
+  height: 100%;
+  width: 100%;
+  background: var(--party-role-accent, #38bdf8);
+  transform-origin: left center;
+}
+
+.whale-party-atb-track.is-working > i {
+  animation: whalePartyAtbCharge 2.4s ease-in-out infinite;
+}
+
+.whale-party-atb-track.is-queued > i {
+  transform: scaleX(0.22);
+  opacity: 0.55;
+}
+
+.whale-party-atb-track.is-alert > i {
+  background: #f59e0b;
+  transform: scaleX(0.75);
+}
+
+.whale-party-atb-track.is-done > i {
+  background: #34d399;
+  transform: scaleX(1);
+}
+
+.whale-party-board-tag {
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10px;
+  color: var(--muted);
+  opacity: 0.85;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.whale-party-member-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-shrink: 0;
+}
+
+/* 16-Bit Final Fantasy Party Window Overrides in Pixel Theme */
+:root[data-style='pixel'] .whale-party-hud {
+  background: var(--ff-win-bg) !important;
+  border: 6px solid transparent !important;
+  border-image-source: var(--ff-frame) !important;
+  border-image-slice: 8 !important;
+  border-image-repeat: stretch !important;
+  background-clip: padding-box;
+  box-shadow: 3px 3px 0 var(--px-shadow) !important;
+  margin: 4px 10px 0;
+  padding: 6px 8px !important;
+}
+
+:root[data-style='pixel'] .whale-party-bar-title {
+  font-family: "Courier New", Consolas, monospace;
+  color: var(--px-gold-hi);
+  text-shadow: 1px 1px 0 #040612;
+}
+
+:root[data-style='pixel'] .whale-party-live-gem,
+:root[data-style='pixel'] .whale-party-count-badge,
+:root[data-style='pixel'] .whale-party-toggle-btn,
+:root[data-style='pixel'] .whale-party-member,
+:root[data-style='pixel'] .whale-party-sprite-stage,
+:root[data-style='pixel'] .whale-party-role-chip,
+:root[data-style='pixel'] .whale-party-atb-track {
+  border-radius: 0 !important;
+}
+
+:root[data-style='pixel'] .whale-party-member {
+  background: rgba(6, 12, 40, 0.52) !important;
+  border: 1.5px solid rgba(230, 222, 200, 0.45) !important;
+  padding: 5px 7px !important;
+}
+
+:root[data-style='pixel']:not([data-theme='dark']) .whale-party-member {
+  background: rgba(251, 247, 236, 0.9) !important;
+  border-color: #1e2752 !important;
+}
+
+:root[data-style='pixel'] .whale-party-atb-track {
+  height: 8px;
+  background: #050819;
+  border: 1.5px solid #e6dec8;
+  padding: 1px;
+}
+
+:root[data-style='pixel'] .whale-party-atb-track.is-working > i {
+  background: repeating-linear-gradient(
+    90deg,
+    var(--party-role-accent, #9fd3ff) 0px,
+    var(--party-role-accent, #9fd3ff) 4px,
+    #050819 4px,
+    #050819 5px
+  );
+  animation: whalePartyAtbCharge 2.2s steps(12, end) infinite;
+}
+
+/* Narrow-screen 9-Slice Card Tuning & Header Dither Clearance */
+:root[data-style='pixel'] .whale-starter-card {
+  border-width: 5px !important;
+}
+
+:root[data-style='pixel'] .whale-chat-header::after {
+  bottom: -6px;
+  z-index: 2;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .whale-party-sprite,
+  .whale-party-alert-mark,
+  .whale-party-cast-spark,
+  .whale-party-atb-track > i {
+    animation: none !important;
+  }
+}

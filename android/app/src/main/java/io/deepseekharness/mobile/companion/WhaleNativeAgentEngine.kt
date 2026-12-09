@@ -181,14 +181,14 @@ internal class WhaleNativeAgentEngine(
     private val ledger = UnifiedExecutionLedger(app)
     private val httpTransport by lazy { HttpModelTransport() }
     @Volatile private var activeScene = "chat"
-    @Volatile private var activeBudgetKey = ""
+    private val activeBudgetKey = ThreadLocal.withInitial { "" }
     /** 这一轮显式带上的档位。为空时每次请求再读持久化偏好。 */
     @Volatile private var runThinkingEffort: ThinkingEffort? = null
     private var liveHashes: List<String> = emptyList()
     private var livePrefixFresh: Boolean = false
     private var pendingBreakReason: String = ""
     private var activeToolsHash: String = ""
-    private var runSessionId: String = ""
+    private val runSessionId = ThreadLocal.withInitial { "" }
     private var requestRound: Int = 0
 
     private fun transcripts(): WhaleSessionTranscript =
@@ -214,7 +214,7 @@ internal class WhaleNativeAgentEngine(
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
         activeScene = if (isWorkerSession) "worker" else "chat"
-        activeBudgetKey = if (isWorkerSession) sessionId else ""
+        activeBudgetKey.set(if (isWorkerSession) sessionId else "")
         val trimmed = userMessage.trim().ifEmpty { if (images.isNotEmpty()) "请帮我看看这张图片并给出实用建议。" else "" }
         require(trimmed.isNotEmpty()) { "请输入内容后再发送" }
 
@@ -382,7 +382,7 @@ internal class WhaleNativeAgentEngine(
         val effectiveBudget = budgetProgress
         val transcriptStore = transcripts()
         val useTranscript = WhalePromptLayout.usesTranscript(sessionId) && !isWorkerSession
-        runSessionId = sessionId
+        runSessionId.set(sessionId)
         requestRound = 0
         livePrefixFresh = false
         pendingBreakReason = ""
@@ -1562,7 +1562,7 @@ internal class WhaleNativeAgentEngine(
         if (liveHashes.isEmpty() || breakAt >= 0 || reason.isNotEmpty()) livePrefixFresh = true
         WhalePrefixTrace.append(
             context = app,
-            sessionId = runSessionId.ifBlank { "whale-main" },
+            sessionId = runSessionId.get().orEmpty().ifBlank { "whale-main" },
             scene = activeScene,
             model = model,
             round = requestRound,
@@ -1618,7 +1618,7 @@ internal class WhaleNativeAgentEngine(
                     endpoint.model,
                     activeScene,
                     reportedByApi = true,
-                    taskKey = activeBudgetKey,
+                    taskKey = activeBudgetKey.get().orEmpty(),
                     cacheMissTokens = reply.cacheMissTokens,
                 )
             }
@@ -1632,7 +1632,7 @@ internal class WhaleNativeAgentEngine(
                     endpoint.model,
                     activeScene,
                     reportedByApi = false,
-                    taskKey = activeBudgetKey,
+                    taskKey = activeBudgetKey.get().orEmpty(),
                 )
             }
         }
@@ -1748,9 +1748,15 @@ internal class WhaleNativeAgentEngine(
         private val parallelToolPool = Executors.newFixedThreadPool(4) { runnable ->
             Thread(runnable, "whale-parallel-tool").apply { isDaemon = true }
         }
-        private val slowToolExecPool = Executors.newCachedThreadPool { runnable ->
-            Thread(runnable, "whale-slow-tool").apply { isDaemon = true }
-        }
+        private val slowToolExecPool = java.util.concurrent.ThreadPoolExecutor(
+            2,
+            8,
+            60L,
+            java.util.concurrent.TimeUnit.SECONDS,
+            java.util.concurrent.LinkedBlockingQueue(32),
+            { runnable -> Thread(runnable, "whale-slow-tool").apply { isDaemon = true } },
+            java.util.concurrent.ThreadPoolExecutor.CallerRunsPolicy(),
+        )
     }
 
     /** 只读旁路快答通道：前台正在执行长任务时，并行用极速模型秒回无关小问题，完全不打断主任务。 */

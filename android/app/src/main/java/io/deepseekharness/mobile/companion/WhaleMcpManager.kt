@@ -176,8 +176,25 @@ internal object WhaleMcpManager {
     }
 
     private fun fetchTools(url: String, authHeader: String): JSONArray {
-        val sessionId = runCatching { initializeSession(url, authHeader) }.getOrNull()
-        val res = postRpc(url, authHeader, sessionId, "tools/list", JSONObject())
+        val cacheKey = "$url|$authHeader"
+        val cachedSession = sessionCache[cacheKey]
+        val sessionId = cachedSession ?: runCatching { initializeSession(url, authHeader) }.getOrNull()?.also { sid ->
+            sessionCache[cacheKey] = sid
+        }
+        val res = try {
+            postRpc(url, authHeader, sessionId, "tools/list", JSONObject())
+        } catch (err: Throwable) {
+            if (cachedSession != null) {
+                sessionCache.remove(cacheKey)
+                val freshSession = runCatching { initializeSession(url, authHeader) }.getOrNull()?.also { sid ->
+                    sessionCache[cacheKey] = sid
+                }
+                postRpc(url, authHeader, freshSession, "tools/list", JSONObject())
+            } else {
+                throw err
+            }
+        }
+        res.sessionId?.takeIf(String::isNotBlank)?.let { sessionCache[cacheKey] = it }
         return res.json.optJSONObject("result")?.optJSONArray("tools") ?: JSONArray()
     }
 

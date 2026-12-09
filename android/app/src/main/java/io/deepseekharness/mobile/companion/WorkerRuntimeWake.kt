@@ -56,6 +56,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             strength: String = "explicit",
             ruleName: String = "",
             dependsOn: List<String> = emptyList(),
+            role: String = "",
+            handoffKey: String = "",
         ): JSONObject {
             val app = context.applicationContext
             val store = WorkerDashboardStore(app)
@@ -71,6 +73,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 }
             } else {
                 val workerTitle = title?.takeIf(String::isNotBlank) ?: task.trim().take(42)
+                val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(role, mode = mode, title = workerTitle, task = task)
+                val cleanHandoffKey = handoffKey.trim().ifBlank { "party/${resolvedRole.code}/${commandId.take(8)}" }.take(80)
                 val ownerSession = sourceSession?.takeIf { BubbleSessionRegistry.valid(it) } ?: "session-whale-task-desk"
                 // 先在 SQLite 事务型 Effects 队列持久化 launch 记录，抗进程被杀
                 runCatching {
@@ -103,7 +107,21 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("createdAt", finishedAt)
                             .put("updatedAt", finishedAt)
                             .put("owner", ownerSession)
+                            .put("role", resolvedRole.code)
+                            .put("roleLabel", resolvedRole.label)
+                            .put("roleTitle", resolvedRole.jobTitle)
+                            .put("handoffKey", cleanHandoffKey)
                         store.put(row)
+                    }
+                    if (state == "done") {
+                        runCatching {
+                            WhaleWorkerBoard.put(
+                                context = app,
+                                key = cleanHandoffKey,
+                                value = cleanSummary,
+                                author = "${resolvedRole.code}:${commandId.take(8)}",
+                            )
+                        }
                     }
                     runCatching {
                         val prefix = if (state == "done") "【后台 Worker 已完成】" else "【后台 Worker 执行失败】"
@@ -139,15 +157,28 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("writeSeq", 1L)
                             .put("createdAt", now)
                             .put("updatedAt", now)
-                            .put("owner", ownerSession),
+                            .put("owner", ownerSession)
+                            .put("role", resolvedRole.code)
+                            .put("roleLabel", resolvedRole.label)
+                            .put("roleTitle", resolvedRole.jobTitle)
+                            .put("handoffKey", cleanHandoffKey),
                     )
+                }
+                val roleEnrichedTask = buildString {
+                    append("[小队角色分工] ").append(resolvedRole.charter)
+                    append("
+[共享黑板交接键] ").append(cleanHandoffKey)
+                    append("（执行过程中也可随时用 whale_worker_board 写入或读取其他队员的中间产物）
+
+")
+                    append(task)
                 }
                 launchNativeLongWorker(
                     app = app,
                     store = store,
                     commandId = commandId,
                     workerTitle = workerTitle,
-                    task = task,
+                    task = roleEnrichedTask,
                     mode = mode,
                     ownerSession = ownerSession,
                     initialStage = 1,
@@ -157,6 +188,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     strength = strength,
                     ruleName = ruleName,
                     dependsOn = dependsOn,
+                    role = resolvedRole.code,
+                    handoffKey = cleanHandoffKey,
                     publishCallback = ::publishCallback,
                 )
             }
@@ -347,6 +380,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             deliveredInputs: List<Pair<String, String>> = emptyList(),
             readInputIds: Set<String> = emptySet(),
             dependsOn: List<String> = emptyList(),
+            role: String = "general",
+            handoffKey: String = "",
             publishCallback: (String, String) -> Unit,
         ) {
             val maxStages = 6
@@ -370,7 +405,14 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             )
             WhaleLongTaskStore.save(app, cp)
 
-            WhaleNativeWorkerPool.submit(workerTitle, id = commandId, priorityBy = priorityBy) {
+            val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(role, mode = mode, title = workerTitle, task = task)
+            WhaleNativeWorkerPool.submit(
+                title = workerTitle,
+                id = commandId,
+                priorityBy = priorityBy,
+                role = resolvedRole.code,
+                handoffKey = handoffKey,
+            ) {
                 val pm = runCatching { app.getSystemService(android.os.PowerManager::class.java) }.getOrNull()
                 val wakeLock = runCatching {
                     pm?.newWakeLock(android.os.PowerManager.PARTIAL_WAKE_LOCK, "whale-assistant:worker-$commandId")?.apply {
@@ -412,6 +454,10 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 .put("createdAt", startedAt)
                                 .put("updatedAt", now)
                                 .put("owner", ownerSession)
+                                .put("role", resolvedRole.code)
+                                .put("roleLabel", resolvedRole.label)
+                                .put("roleTitle", resolvedRole.jobTitle)
+                                .put("handoffKey", handoffKey)
                                 .put("health", health),
                         )
                         WorkerWatchdog.wake(app)
