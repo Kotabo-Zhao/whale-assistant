@@ -111,7 +111,7 @@ describe('audit copy matches the code', () => {
     expect(manifest).toContain('MANAGE_EXTERNAL_STORAGE')
     expect(manifest).toContain('REQUEST_INSTALL_PACKAGES')
     const architecture = read('docs/ARCHITECTURE.md')
-    for (const style of ['simple', 'cute', 'usagi', 'pixel']) {
+    for (const style of ['simple', 'cute', 'phantom', 'pixel']) {
       expect(architecture).toContain(style)
     }
     expect(architecture).not.toContain('三主题 Quiet Luxury')

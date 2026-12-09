@@ -16,17 +16,17 @@ class PetMotionDirectorTest {
     }
 
     @Test
-    fun `resolveUsagiIdleClip cycles through 6 lively beats in daytime and sleeps late at night`() {
-        assertEquals("idle", PetMotionDirector.resolveUsagiIdleClip(1_000L, hourOfDay = 14))
-        assertEquals("control", PetMotionDirector.resolveUsagiIdleClip(7_000L, hourOfDay = 14))
-        assertEquals("touch", PetMotionDirector.resolveUsagiIdleClip(11_000L, hourOfDay = 14))
-        assertEquals("drink", PetMotionDirector.resolveUsagiIdleClip(16_000L, hourOfDay = 14))
-        assertEquals("reading", PetMotionDirector.resolveUsagiIdleClip(21_000L, hourOfDay = 14))
-        assertEquals("celebrate", PetMotionDirector.resolveUsagiIdleClip(25_000L, hourOfDay = 14))
+    fun `resolveIdleReelClip cycles through 6 lively beats in daytime and sleeps late at night`() {
+        assertEquals("idle", PetMotionDirector.resolveIdleReelClip(1_000L, hourOfDay = 14))
+        assertEquals("control", PetMotionDirector.resolveIdleReelClip(7_000L, hourOfDay = 14))
+        assertEquals("touch", PetMotionDirector.resolveIdleReelClip(11_000L, hourOfDay = 14))
+        assertEquals("drink", PetMotionDirector.resolveIdleReelClip(16_000L, hourOfDay = 14))
+        assertEquals("reading", PetMotionDirector.resolveIdleReelClip(21_000L, hourOfDay = 14))
+        assertEquals("celebrate", PetMotionDirector.resolveIdleReelClip(25_000L, hourOfDay = 14))
 
         // Late night substitutes cozy nap beats
-        assertEquals("sleep", PetMotionDirector.resolveUsagiIdleClip(21_000L, hourOfDay = 23))
-        assertEquals("sleep", PetMotionDirector.resolveUsagiIdleClip(25_000L, hourOfDay = 2))
+        assertEquals("sleep", PetMotionDirector.resolveIdleReelClip(21_000L, hourOfDay = 23))
+        assertEquals("sleep", PetMotionDirector.resolveIdleReelClip(25_000L, hourOfDay = 2))
     }
 
     @Test

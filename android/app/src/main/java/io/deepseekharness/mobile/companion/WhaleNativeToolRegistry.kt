@@ -341,7 +341,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_app_appearance",
                 "实时修改整个软件的视觉风格、明暗主题、强调色或减少动效开关。",
                 mapOf(
-                    "style" to "可选：simple（极简·类Grok）、cute（鲸鱼娘·可爱）或 usagi（乌萨奇·兔兔）",
+                    "style" to "可选：simple（极简）、cute（鲸鱼娘）、phantom（女神异闻录5怪盗团）或 pixel（最终幻想像素）",
                     "theme" to "可选：system / light / dark",
                     "accent" to "可选：ocean / mint / amber / rose",
                     "reduceMotion" to "可选：true 或 false",
@@ -777,7 +777,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             "whale_image_search",
             "联网搜图与以图搜图（支持关键词搜高清图片/找同款/配图，或传本地 imagePath 走百度识图以图搜图）。",
             mapOf(
-                "query" to "搜图关键词或画面描述（如 乌萨奇 周边 挂件、某款耳机外观）",
+                "query" to "搜图关键词或画面描述（如 最终幻想 周边 挂件、某款耳机外观）",
                 "imagePath" to "可选：本地图片绝对路径，用于以图搜图上传",
                 "limit" to "返回图片数量（1~10，默认 6）",
             ),
@@ -1104,10 +1104,11 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val accent = args.str("accent", "").trim().lowercase()
                     val reduceMotionRaw = args.str("reduceMotion", "").trim().lowercase()
                     val payload = JSONObject().put("action", "appearance")
-                    if (style in setOf("simple", "cute", "usagi", "pixel")) {
-                        app.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).edit().putString("style", style).apply()
+                    val normStyle = if (style == "usagi") "phantom" else style
+                    if (normStyle in setOf("simple", "cute", "phantom", "pixel")) {
+                        app.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).edit().putString("style", normStyle).apply()
                         runCatching { io.deepseekharness.mobile.OverlayBallService.refreshAppearance() }
-                        payload.put("style", style)
+                        payload.put("style", normStyle)
                     }
                     if (theme in setOf("system", "light", "dark")) {
                         AppThemePreference.save(app, theme)

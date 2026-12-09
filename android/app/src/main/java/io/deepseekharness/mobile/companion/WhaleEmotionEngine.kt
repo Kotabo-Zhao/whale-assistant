@@ -101,7 +101,7 @@ internal object WhaleEmotionEngine {
     fun defaultState(personaId: String, personaName: String = ""): EmotionState {
         val n = personaName.lowercase(Locale.US)
         return when {
-            "乌萨奇" in personaName || "usagi" in n -> EmotionState(
+            "怪盗" in personaName || "phantom" in n -> EmotionState(
                 personaId = personaId, mood = Mood.PLAYFUL, energy = 90,
                 warmth = 76, playfulness = 84, proactivity = 72, directness = 58, empathy = 68, trust = 40,
             )

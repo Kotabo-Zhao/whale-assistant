@@ -59,9 +59,11 @@
   border-color: var(--accent, #3b82f6);
 }
 
-:root[data-style='usagi'] .md-card {
-  border-width: 2px;
-  box-shadow: 3px 3px 0 var(--line);
+:root[data-style='phantom'] .md-card {
+  border-radius: 0;
+  border: 2.5px solid var(--p5-ink, #0d0d11);
+  border-left: 6px solid #e60012;
+  box-shadow: var(--p5-sh, 4px 4px 0 #0d0d11);
 }
 
 :root[data-style='pixel'] .md-card,

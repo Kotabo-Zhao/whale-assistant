@@ -14,7 +14,7 @@ interface AgentRoleAvatarProps {
  * 5 职阶 × 4 主题专属角色形象与状态动画组件：
  * - pixel：16×16 crispEdges 复古 RPG 像素精灵（星象军师 / 魔导学者 / 炼金工匠 / 圣光骑士 / 星海冒险者）
  * - cute：软萌 Q 版圆润渐变萌系小人 + 职阶道具
- * - usagi：手绘粗墨线漫画风 Q 版角色 + 漫画动感星花
+ * - phantom：女神异闻录 5 怪盗团红黑斜切波普剪影 + 白色面具与明黄星芒
  * - simple：静奢极简双色几何职阶徽章
  */
 export function AgentRoleAvatar({ role, style, state, accent }: AgentRoleAvatarProps) {
@@ -195,10 +195,43 @@ export function AgentRoleAvatar({ role, style, state, accent }: AgentRoleAvatarP
     )
   }
 
-  // cute & usagi：Q 版圆润矢量萌系角色（usagi 加粗手绘墨线与暖色漫画高光）
-  const isUsagi = style === 'usagi'
-  const ink = isUsagi ? '#2b1a08' : '#1e293b'
-  const strokeW = isUsagi ? 1.8 : 1.2
+  if (style === 'phantom') {
+    return (
+      <svg
+        className={`whale-role-avatar is-style-phantom is-role-${role} is-state-${state}`}
+        width="34"
+        height="34"
+        viewBox="0 0 32 32"
+        fill="none"
+        aria-hidden="true"
+      >
+        <g className="wra-body">
+          {/* P5 倾斜红黑剪贴徽章底 */}
+          <polygon points="3,6 28,2 30,26 5,30" fill="#0a0a0e" />
+          <polygon points="5,7.8 26.2,4.4 27.8,24.4 6.8,27.8" fill="#e60012" />
+          <polygon points="5,18 27,10 27.8,24.4 6.8,27.8" fill="#0a0a0e" opacity="0.34" />
+          {/* 怪盗白面具 */}
+          <polygon points="7,13 16,15.5 25,13 22.8,20.2 16,18 9.2,20.2" fill="#ffffff" stroke="#0a0a0e" strokeWidth="1.6" />
+          <polygon points="10.2,15.5 14.5,16.5 13.8,18.2 10.8,17.6" fill="#0a0a0e" />
+          <polygon points="21.8,15.5 17.5,16.5 18.2,18.2 21.2,17.6" fill="#0a0a0e" />
+          <circle cx="12.4" cy="16.8" r="0.9" fill="#ffe600" />
+          <circle cx="19.6" cy="16.8" r="0.9" fill="#ffe600" />
+          {/* 职阶明黄波普星标 */}
+          <g className="wra-prop">
+            {role === 'planner' && <polygon points="24,2 25.4,5.6 29.2,5.8 26.2,8 27.2,11.6 24,9.5 20.8,11.6 21.8,8 18.8,5.8 22.6,5.6" fill="#ffe600" stroke="#0a0a0e" strokeWidth="1.1" />}
+            {role === 'researcher' && <polygon points="24,4 28,8.5 24,13 20,8.5" fill="#ffe600" stroke="#0a0a0e" strokeWidth="1.2" />}
+            {role === 'operator' && <polygon points="21,4 28,4 24,12 19,12" fill="#ffe600" stroke="#0a0a0e" strokeWidth="1.2" />}
+            {role === 'verifier' && <polygon points="24,3 28.5,5.2 27.5,10.5 24,13 20.5,10.5 19.5,5.2" fill="#ffe600" stroke="#0a0a0e" strokeWidth="1.2" />}
+            {role === 'general' && <polygon points="24,3 25.5,7 29.5,7.5 26.5,10 27.5,13.5 24,11.4 20.5,13.5 21.5,10 18.5,7.5 22.5,7" fill="#ffffff" stroke="#0a0a0e" strokeWidth="1.1" />}
+          </g>
+        </g>
+      </svg>
+    )
+  }
+
+  // cute：Q 版圆润矢量萌系角色
+  const ink = '#1e293b'
+  const strokeW = 1.2
 
   return (
     <svg
@@ -211,7 +244,7 @@ export function AgentRoleAvatar({ role, style, state, accent }: AgentRoleAvatarP
     >
       <g className="wra-body">
         {/* 头部与萌系腮红 */}
-        <circle cx="15" cy="17" r="7.5" fill={isUsagi ? '#fff8e7' : '#fff4eb'} stroke={ink} strokeWidth={strokeW} />
+        <circle cx="15" cy="17" r="7.5" fill="#fff4eb" stroke={ink} strokeWidth={strokeW} />
         <circle cx="12.2" cy="17.2" r="1.2" fill={ink} />
         <circle cx="17.8" cy="17.2" r="1.2" fill={ink} />
         <ellipse cx="10.4" cy="19.2" rx="1.4" ry="0.8" fill="#fda4af" fillOpacity="0.7" />

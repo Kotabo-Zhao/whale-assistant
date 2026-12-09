@@ -358,7 +358,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             maxWidth = minOf((width * 0.40f).toInt(), dp((124 * fontScale.coerceAtLeast(1f)).toInt()))
             maxLines = 1; ellipsize = android.text.TextUtils.TruncateAt.END
             setPadding(dp(8), 0, dp(8), 0); contentDescription = "和小鲸聊聊近况"
-            androidx.core.content.ContextCompat.getDrawable(context, (if (ui.usagi) R.drawable.ic_usagi_notifications else R.drawable.ic_cute_notifications))?.mutate()?.let { d ->
+            androidx.core.content.ContextCompat.getDrawable(context, R.drawable.ic_cute_notifications)?.mutate()?.let { d ->
                 val sz = dp(20)
                 d.setBounds(0, 0, sz, sz)
                 setCompoundDrawablesRelative(d, null, null, null)
@@ -411,11 +411,11 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         val activeCard = runCatching { CompanionPersonaStore(context).active() }.getOrNull()
         val petEmotion = runCatching {
             val pid = activeCard?.optString("id")?.ifBlank { "default" } ?: "default"
-            val pname = activeCard?.optString("name")?.ifBlank { if (ui.usagi) "乌萨奇" else "鲸鱼娘" } ?: "鲸鱼娘"
+            val pname = activeCard?.optString("name")?.ifBlank { if (ui.phantom) "怪盗团" else "鲸鱼娘" } ?: "鲸鱼娘"
             WhaleEmotionEngine.load(context, pid, pname)
         }.getOrNull()
         val subtitle: String? = petEmotion?.let { "${it.mood.label} · 羁绊 Lv.${it.bondLevel}" }
-        panel.addView(ui.header(if (ui.usagi) "乌萨奇" else ui.string(R.string.pet_ui_name), subtitle, headingEnd))
+        panel.addView(ui.header(if (ui.phantom) "怪盗团" else ui.string(R.string.pet_ui_name), subtitle, headingEnd))
         panel.addView(ui.divider())
         val shortcuts = LinearLayout(context).apply {
             gravity = Gravity.CENTER_VERTICAL; setPadding(dp(8), dp(2), dp(8), 0)
@@ -481,8 +481,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 composeTask()
             }
         })
-        shortcut(ui.string(R.string.pet_menu_capture), (if (ui.usagi) R.drawable.ic_usagi_memory else R.drawable.ic_cute_memory), "存入本地资料库") { openCapture() }
-        shortcut(ui.string(R.string.pet_menu_tools), (if (ui.usagi) R.drawable.ic_usagi_workshop else R.drawable.ic_cute_workshop), ui.string(R.string.pet_menu_tools)) {
+        shortcut(ui.string(R.string.pet_menu_capture), R.drawable.ic_cute_memory, "存入本地资料库") { openCapture() }
+        shortcut(ui.string(R.string.pet_menu_tools), R.drawable.ic_cute_workshop, ui.string(R.string.pet_menu_tools)) {
             sessionActions.visibility = android.view.View.GONE
             if (toolShelf.childCount > 0) toolShelf.removeAllViews()
             else toolShelf.addView(WhalePetToolShelf(context, { panel.post { positionUpdater?.invoke() } }, ::openTool, ::hide))
@@ -973,7 +973,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 return connection
             }
         }.apply {
-            hint = if (ui.usagi) "告诉乌萨奇你想做什么…" else ui.string(R.string.pet_ui_input); setTextColor(foreground); setHintTextColor(secondary)
+            hint = if (ui.phantom) "向怪盗团下达委托…" else ui.string(R.string.pet_ui_input); setTextColor(foreground); setHintTextColor(secondary)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
             background = null; setPadding(dp(10), dp(8), dp(2), dp(8)); minHeight = dp(44); textSize = 15f; maxLines = 3; filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
             setText(draft); setSelection(text.length)
@@ -992,7 +992,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             })
         }
         val send = android.widget.ImageView(context).apply {
-            setImageResource(if (ui.usagi) R.drawable.ic_usagi_send else R.drawable.ic_cute_send)
+            setImageResource(R.drawable.ic_cute_send)
             scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
             val pad = dp(6)
             setPadding(pad, pad, pad, pad)
@@ -1101,7 +1101,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             }
         }
         val micBtn = android.widget.ImageView(context).apply {
-            setImageResource(if (ui.usagi) R.drawable.ic_usagi_mic else R.drawable.ic_cute_mic)
+            setImageResource(R.drawable.ic_cute_mic)
             scaleType = android.widget.ImageView.ScaleType.CENTER_INSIDE
             val pad = dp(6)
             setPadding(pad, pad, pad, pad)
@@ -1188,7 +1188,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             }
         }
         footer.addView(mediaBtn, LinearLayout.LayoutParams(dp(34), dp(34)).apply { marginEnd = dp(4) })
-        shortcut(ui.string(R.string.pet_menu_session), (if (ui.usagi) R.drawable.ic_usagi_chat else R.drawable.ic_cute_chat), ui.string(R.string.pet_menu_session)) {
+        shortcut(ui.string(R.string.pet_menu_session), R.drawable.ic_cute_chat, ui.string(R.string.pet_menu_session)) {
             toolShelf.removeAllViews()
             sessionActions.visibility = if (sessionActions.visibility == android.view.View.GONE) android.view.View.VISIBLE else android.view.View.GONE
             syncControls()
@@ -1221,7 +1221,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 executor.execute {
                     val res = WhaleVoiceEngine.stopAndTranscribe(context)
                     handler.post {
-                        micBtn.setImageResource(if (ui.usagi) R.drawable.ic_usagi_mic else R.drawable.ic_cute_mic); micBtn.alpha = 1f
+                        micBtn.setImageResource(R.drawable.ic_cute_mic); micBtn.alpha = 1f
                         micBtn.isEnabled = true
                         res.onSuccess { spoken ->
                             status.visibility = android.view.View.GONE

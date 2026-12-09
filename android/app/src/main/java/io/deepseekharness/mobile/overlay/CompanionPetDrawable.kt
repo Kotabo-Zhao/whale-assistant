@@ -7,15 +7,13 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.view.Choreographer
-import java.util.Calendar
 import java.util.concurrent.Executor
 
 /**
- * 桌宠 60fps 渲染核心（支持鲸鱼娘 & 乌萨奇）：
+ * 桌宠 60fps 渲染核心（支持鲸鱼娘 & 像素主题）：
  * - Vsync 同步 `Choreographer` 60fps 帧循环（无 Handler 抖动）；
  * - 180ms 缓出交叉淡化溶图（Crossfade）+ 阻尼弹簧微挤压弹性过渡，彻底消除状态硬切；
  * - 每段动作独立本地时钟（`clipStartedAtMs`），切动作始终从第 0 帧完整起播；
- * - 乌萨奇 6 幕自主待机剧场（28 秒循环 + 深夜自动切换趴睡）与全 9 套图集后台预热；
  * - 实时拖动速度物理摆动 + 落地 Q 弹挤压回弹。
  */
 internal class CompanionPetDrawable(
@@ -23,7 +21,6 @@ internal class CompanionPetDrawable(
     private val targetSize: Int,
     private val decoder: Executor,
     private val main: Handler = Handler(Looper.getMainLooper()),
-    private val usagiTheme: Boolean = false,
     private val pixelTheme: Boolean = false,
 ) : Drawable(), AutoCloseable {
     private val paint = Paint(if (pixelTheme) 0 else Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
@@ -42,8 +39,6 @@ internal class CompanionPetDrawable(
 
     private var lastDrawMs = 0L
     private var clipStartedAtMs = SystemClock.uptimeMillis()
-    private var idleReelStartedAtMs = SystemClock.uptimeMillis()
-    private var activeUsagiIdleClip = "idle"
 
     // 180ms 平滑溶图过渡状态（禁止强行回收正处于淡出中的 prevBitmap）
     private var prevBitmap: Bitmap? = null
@@ -76,7 +71,6 @@ internal class CompanionPetDrawable(
     private var displayed: Bitmap
     private var retainedCel: Bitmap? = null
     var onAtlasReady: (() -> Unit)? = null
-    val isUsagiTheme get() = usagiTheme
     val isPixelTheme get() = pixelTheme
     val displayedClipName get() = displayedClip
     val cachedAtlasCount get() = cache.size
@@ -132,10 +126,8 @@ internal class CompanionPetDrawable(
     }
 
     private fun assetKey(name: String): String {
-        val rows = PetCels.clips.getValue(name).rows
         return when {
             pixelTheme -> pixelAtlasPath(name)
-            usagiTheme -> usagiAtlasPath(name, rows)
             else -> "pet-cels/$name.webp"
         }
     }
@@ -161,35 +153,11 @@ internal class CompanionPetDrawable(
         }
     }
 
-    private fun usagiAtlasPath(name: String, @Suppress("UNUSED_PARAMETER") rows: Int): String {
-        val base = name.removeSuffix("_enter").removeSuffix("_return")
-        return when (base) {
-            "drag" -> "pet-cels-usagi/drag_32.webp"
-            "touch" -> "pet-cels-usagi/touch_32.webp"
-            "paused", "stopped", "sleep" -> "pet-cels-usagi/sleep_32.webp"
-            "drink" -> "pet-cels-usagi/drink_32.webp"
-            "writing" -> "pet-cels-usagi/writing_32.webp"
-            "control" -> "pet-cels-usagi/control_32.webp"
-            "celebrate", "accept", "reply", "notice" -> "pet-cels-usagi/celebrate_32.webp"
-            "reading" -> "pet-cels-usagi/reading_32.webp"
-            else -> "pet-cels-usagi/idle_32.webp"
-        }
-    }
-
     private fun decode(name: String): Bitmap {
-        val maxSide = if (usagiTheme) 192 else PetCels.CELL
-        val cellSize = targetSize.coerceIn(96, maxSide)
+        val cellSize = targetSize.coerceIn(96, PetCels.CELL)
         val clipRows = PetCels.clips.getValue(name).rows
-        val assetPath = when {
-            pixelTheme -> pixelAtlasPath(name)
-            usagiTheme -> usagiAtlasPath(name, clipRows)
-            else -> "pet-cels/$name.webp"
-        }
-        val rows = when {
-            pixelTheme && assetPath.endsWith("_16.webp") -> 4
-            usagiTheme && assetPath.endsWith("_32.webp") -> 8
-            else -> clipRows
-        }
+        val assetPath = if (pixelTheme) pixelAtlasPath(name) else "pet-cels/$name.webp"
+        val rows = if (pixelTheme && assetPath.endsWith("_16.webp")) 4 else clipRows
         val raw = resources.assets.open(assetPath).use {
             BitmapFactory.decodeStream(it, null, BitmapFactory.Options().apply {
                 inScaled = true; inDensity = PetCels.CELL; inTargetDensity = cellSize
@@ -222,31 +190,7 @@ internal class CompanionPetDrawable(
 
     fun setAnimatedPose(next: PetPose, playback: PetPlayback, now: Long, quietIdle: Boolean) {
         if (closed) return
-        val actionChanged = next.action != pose.action
         pose = next
-        if (actionChanged && next.action == PetAction.IDLE) {
-            idleReelStartedAtMs = now
-        }
-
-        // 乌萨奇待机 6 幕自主剧场：28 秒自然串联不同招牌动作，不再死板重复同一段
-        if (usagiTheme && next.action == PetAction.IDLE && !quietIdle && !next.reduced) {
-            val hour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
-            val reelClip = PetMotionDirector.resolveUsagiIdleClip(now - idleReelStartedAtMs, hour)
-            if (reelClip != activeUsagiIdleClip) {
-                activeUsagiIdleClip = reelClip
-            }
-            val reelSample = PetCelSample(reelClip, 0, 120L)
-            currentCel = reelSample
-            wanted = reelClip
-            val loaded = cache[assetKey(reelClip)]
-            if (loaded != null) {
-                show(loaded, reelSample)
-            } else {
-                request(reelClip)
-            }
-            if (ambientTickAllowed) scheduleNextFrame(immediate = true)
-            return
-        }
 
         val visible = PetCelSample(displayedClip, displayedFrame, currentCel.nextMs)
         currentCel = playback.sample(next, now, quietIdle, visible) { name ->
@@ -254,7 +198,7 @@ internal class CompanionPetDrawable(
             if (assetKey(name) in cache) true else { request(name); false }
         }
         cache[assetKey(currentCel.clip)]?.let { show(it, currentCel) }
-        if ((usagiTheme || pixelTheme) && !pose.reduced && ambientTickAllowed) {
+        if (pixelTheme && !pose.reduced && ambientTickAllowed) {
             scheduleNextFrame(immediate = true)
         }
         playback.nextAtlas?.let { name ->
@@ -330,11 +274,7 @@ internal class CompanionPetDrawable(
     }
 
     private fun prewarmHotAtlases() {
-        val hot = if (usagiTheme) {
-            listOf("drag", "touch", "celebrate", "control", "drink", "reading", "writing", "paused")
-        } else {
-            listOf("drag_enter", "drag", "touch_enter", "touch", "reading", "celebrate")
-        }
+        val hot = listOf("drag_enter", "drag", "touch_enter", "touch", "reading", "celebrate")
         decoder.execute {
             val seenKeys = HashSet<String>()
             seenKeys.add(assetKey("idle"))
@@ -379,13 +319,8 @@ internal class CompanionPetDrawable(
         val cellW = (displayed.width / PetCels.COLUMNS).coerceAtLeast(1)
         val rows = (displayed.height / cellW).coerceAtLeast(1)
         val totalCells = (PetCels.COLUMNS * rows).coerceAtLeast(1)
-        val effectiveFrame = if ((usagiTheme || pixelTheme) && !pose.reduced) {
-            val stepMs = when {
-                pixelTheme -> 72L
-                displayedClip in setOf("paused", "stopped", "sleep") -> 46L
-                pose.action == PetAction.IDLE && displayedClip == "idle" -> 34L
-                else -> 22L
-            }
+        val effectiveFrame = if (pixelTheme && !pose.reduced) {
+            val stepMs = 72L
             // 使用每段动作独立本地时钟，切状态始终从第 0 帧完整起播
             val localElapsed = (SystemClock.uptimeMillis() - clipStartedAtMs).coerceAtLeast(0L)
             ((localElapsed / stepMs) % totalCells).toInt()

@@ -31,7 +31,7 @@ import {
 } from 'lucide-react'
 import grokMark from '../assets/whale-grok-mark.png'
 import whaleChanAvatar from '../assets/whale-chan-avatar.png'
-import usagiAvatar from '../assets/usagi-avatar.png'
+import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
 import { PixelDioramaStage } from '../components/PixelDioramaStage'
 import { AgentPartyHud } from '../components/AgentPartyHud'
@@ -363,9 +363,9 @@ function splitNaturalBubbles(md: string): string[] {
 
 export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleChatScreenProps) {
   const style = useInterfaceStyle()
-  const isUsagi = style === 'usagi'
+  const isPhantom = style === 'phantom'
   const isPixel = style === 'pixel'
-  const activeAvatar = isUsagi ? usagiAvatar : (isPixel ? pixelWhaleAvatar : whaleChanAvatar)
+  const activeAvatar = isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : whaleChanAvatar)
   const heroMark = style === 'simple' ? grokMark : activeAvatar
   const [sessions, setSessions] = useState<WhaleChatSession[]>(loadSessions)
   const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(sessions))
@@ -1490,7 +1490,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       <header className="whale-chat-header is-minimal">
         <div className="whale-chat-brand">
           <img src={activeAvatar} alt="" className="whale-chat-brand-avatar" />
-          <span className="whale-chat-brand-name">{isUsagi ? t('乌萨奇') : t('鲸鱼娘')}</span>
+          <span className="whale-chat-brand-name">{isPhantom ? t('怪盗团') : t('鲸鱼娘')}</span>
           {liveMood && (
             <span
               className={`whale-chat-mood-pill${bondUpNotice ? ' is-levelup' : ''}`}
@@ -1756,7 +1756,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 />
               )}
             </div>
-            <span className="whale-cute-greeting">{isUsagi ? t('呀哈！乌萨奇一直都在哦～') : t('主人，小鲸鱼一直都在哦～')}</span>
+            <span className="whale-cute-greeting">{isPhantom ? t('预告信已送达——今天要攻略哪座殿堂？') : t('主人，小鲸鱼一直都在哦～')}</span>
             <h2>{t('今天想一起做点什么？')}</h2>
             <div className="whale-quick-hub" aria-label={t('快捷空间')}>
               <button type="button" className="whale-hub-pill" onClick={() => onNavigate('assistant-memory')}>
@@ -2266,7 +2266,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           ref={inputRef}
           rows={1}
           value={input}
-          placeholder={sending ? '补充或修正当前方向…' : (isUsagi ? t('和乌萨奇聊聊…') : t('和鲸鱼娘聊聊…'))}
+          placeholder={sending ? '补充或修正当前方向…' : (isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
           aria-label={t('输入消息')}
           onChange={event => {
             const val = event.target.value

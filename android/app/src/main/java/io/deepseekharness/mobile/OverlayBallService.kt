@@ -1045,7 +1045,7 @@ class OverlayBallService : Service() {
         val style = getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
         val dark = AppThemePreference.isDark(AppThemePreference.current(this), AppThemePreference.systemNight(this))
 
-        // V8 Three-World Native Floating Card Palette (simple = Classic iOS, cute = Liquid Glass, usagi = Chiikawa Manga)
+        // 4-World Native Floating Card Palette (simple = Editorial, cute = Liquid Glass, phantom = Persona 5, pixel = Final Fantasy)
         val cardBg: Int
         val cardStroke: Int
         val cardStrokePx: Int
@@ -1079,36 +1079,36 @@ class OverlayBallService : Service() {
                 mutedText = 0xFF8E8E93.toInt()
             }
             "pixel" -> {
-                cardBg = if (dark) 0xFA1E173A.toInt() else 0xFCFFFDF0.toInt()
-                cardStroke = if (dark) 0xFF6EF0FF.toInt() else 0xFF1D1829.toInt()
-                cardStrokePx = (2.5f * dp).toInt().coerceAtLeast(3)
-                cardRadiusDp = 2f
-                titleColor = if (dark) 0xFFF4F7FF.toInt() else 0xFF1D1829.toInt()
-                bodyColor = if (dark) 0xFFD4DCFF.toInt() else 0xFF3E3552.toInt()
-                optBg = if (dark) 0xFF2B2152.toInt() else 0xFFFFF2B2.toInt()
-                optStroke = cardStroke
-                optText = if (dark) 0xFFFFD93D.toInt() else 0xFF1D1829.toInt()
-                optRadiusDp = 2f
-                inputBg = if (dark) 0xFF120D26.toInt() else 0xFFEFE6C8.toInt()
-                sendBg = if (dark) 0xFF4DFF88.toInt() else 0xFF2CC76E.toInt()
-                sendText = 0xFF120D26.toInt()
-                mutedText = if (dark) 0xFFA4ACD8.toInt() else 0xFF5A5070.toInt()
-            }
-            "usagi" -> {
-                cardBg = if (dark) 0xFA2C221B.toInt() else 0xFCFFFBF0.toInt()
-                cardStroke = if (dark) 0xFFF3D28F.toInt() else 0xFF3A2618.toInt()
+                cardBg = if (dark) 0xFA0E1A4A.toInt() else 0xFCFBF7EC.toInt()
+                cardStroke = if (dark) 0xFFE6DEC8.toInt() else 0xFF1E2752.toInt()
                 cardStrokePx = (2f * dp).toInt().coerceAtLeast(2)
-                cardRadiusDp = 20f
-                titleColor = if (dark) 0xFFFFF5DF.toInt() else 0xFF3A2618.toInt()
-                bodyColor = if (dark) 0xFFEAD4B5.toInt() else 0xFF5C402C.toInt()
-                optBg = if (dark) 0xFF3D2E22.toInt() else 0xFFFFF0A8.toInt()
-                optStroke = cardStroke
-                optText = if (dark) 0xFFFFF5DF.toInt() else 0xFF3A2618.toInt()
-                optRadiusDp = 14f
-                inputBg = if (dark) 0xFF231B15.toInt() else 0xFFFFFFFF.toInt()
-                sendBg = if (dark) 0xFFFFD464.toInt() else 0xFFFFE875.toInt()
-                sendText = 0xFF3A2618.toInt()
-                mutedText = if (dark) 0xFFD9BE9D.toInt() else 0xFF7A5C46.toInt()
+                cardRadiusDp = 0f
+                titleColor = if (dark) 0xFFF5F0E3.toInt() else 0xFF171C36.toInt()
+                bodyColor = if (dark) 0xFFD4DCF2.toInt() else 0xFF3E4566.toInt()
+                optBg = if (dark) 0xFF162768.toInt() else 0xFFEBE1CB.toInt()
+                optStroke = 0xFFD8B467.toInt()
+                optText = if (dark) 0xFFF5E2A6.toInt() else 0xFF171C36.toInt()
+                optRadiusDp = 0f
+                inputBg = if (dark) 0xFF0A1234.toInt() else 0xFFF5EEDC.toInt()
+                sendBg = 0xFFD8B467.toInt()
+                sendText = 0xFF090C1F.toInt()
+                mutedText = if (dark) 0xFFA6B2D8.toInt() else 0xFF525978.toInt()
+            }
+            "phantom" -> {
+                cardBg = if (dark) 0xFA17171F.toInt() else 0xFCFFFFFF.toInt()
+                cardStroke = if (dark) 0xFFFAFAFA.toInt() else 0xFF0D0D11.toInt()
+                cardStrokePx = (2.5f * dp).toInt().coerceAtLeast(3)
+                cardRadiusDp = 0f
+                titleColor = if (dark) 0xFFFAFAFA.toInt() else 0xFF0F0F14.toInt()
+                bodyColor = if (dark) 0xFFE4E4EC.toInt() else 0xFF24242C.toInt()
+                optBg = if (dark) 0xFF22222E.toInt() else 0xFFF5F2EB.toInt()
+                optStroke = 0xFFE60012.toInt()
+                optText = if (dark) 0xFFFFE600.toInt() else 0xFFE60012.toInt()
+                optRadiusDp = 0f
+                inputBg = if (dark) 0xFF0D0D11.toInt() else 0xFFEBE6DC.toInt()
+                sendBg = 0xFFE60012.toInt()
+                sendText = 0xFFFFFFFF.toInt()
+                mutedText = if (dark) 0xFFB4B4C4.toInt() else 0xFF52525C.toInt()
             }
             else -> { // cute — Liquid Glass
                 cardBg = if (dark) 0xE60D203D.toInt() else 0xECF0F8FF.toInt()
@@ -1197,7 +1197,7 @@ class OverlayBallService : Service() {
                 gravity = Gravity.CENTER
                 minHeight = (44 * dp).toInt()
                 setPadding((14 * dp).toInt(), (10 * dp).toInt(), (14 * dp).toInt(), (10 * dp).toInt())
-                background = roundBg(optBg, optStroke, if (style == "usagi" || style == "pixel") (2f * dp).toInt() else (1f * dp).toInt(), optRadiusDp)
+                background = roundBg(optBg, optStroke, if (style == "phantom" || style == "pixel") (2f * dp).toInt() else (1f * dp).toInt(), optRadiusDp)
                 setOnClickListener { dispatchAnswer(opt) }
             }
             val lp = android.widget.LinearLayout.LayoutParams(
@@ -1246,7 +1246,7 @@ class OverlayBallService : Service() {
             setTypeface(typeface, android.graphics.Typeface.BOLD)
             setTextColor(sendText)
             setPadding((16 * dp).toInt(), (9 * dp).toInt(), (16 * dp).toInt(), (9 * dp).toInt())
-            background = roundBg(sendBg, if (style == "usagi" || style == "pixel") cardStroke else 0, if (style == "usagi" || style == "pixel") (2f * dp).toInt() else 0, if (style == "cute") 999f else if (style == "pixel") 2f else 11f)
+            background = roundBg(sendBg, if (style == "phantom" || style == "pixel") cardStroke else 0, if (style == "phantom" || style == "pixel") (2f * dp).toInt() else 0, if (style == "cute") 999f else if (style == "pixel" || style == "phantom") 0f else 11f)
             setOnClickListener {
                 val txt = inputBox.text?.toString().orEmpty().trim()
                 if (txt.isEmpty()) {
@@ -1600,7 +1600,7 @@ class OverlayBallService : Service() {
         avatarExecutor.execute {
             val next = runCatching {
                 val curStyle = getSharedPreferences("whale-interface",0).getString("style","cute")
-                io.deepseekharness.mobile.overlay.CompanionPetDrawable(resources,size,avatarExecutor,hintHandler,curStyle=="usagi",curStyle=="pixel")
+                io.deepseekharness.mobile.overlay.CompanionPetDrawable(resources,size,avatarExecutor,hintHandler,curStyle=="pixel")
             }.onFailure {
                 android.util.Log.w("WhalePet", "Failed to load companion avatar (size=$size)", it)
             }.getOrNull() ?: return@execute
@@ -1610,7 +1610,7 @@ class OverlayBallService : Service() {
                     val old = petDrawable
                     companionFrame?.let(hintHandler::removeCallbacks);companionFrame=null
                     petDrawable = next
-                    if (old != null && old.isUsagiTheme == next.isUsagiTheme) next.retainVisibleFrom(old)
+                    if (old != null && old.isPixelTheme == next.isPixelTheme) next.retainVisibleFrom(old)
                     next.onAtlasReady = {
                         if (petDrawable === next && companionSurfaceVisible() && companionMotionEnabled()) wakePetMotion()
                     }
@@ -3056,10 +3056,9 @@ class OverlayBallService : Service() {
             }
         }
         val curStyle = getSharedPreferences("whale-interface", 0).getString("style", "cute")
-        val wantUsagi = curStyle == "usagi"
         val wantPixel = curStyle == "pixel"
         val curView = ballView
-        if (curView != null && ballAttached && (petDrawable?.isUsagiTheme != wantUsagi || petDrawable?.isPixelTheme != wantPixel)) {
+        if (curView != null && ballAttached && petDrawable?.isPixelTheme != wantPixel) {
             val sizePx = maxOf(curView.width, curView.height, dp(64))
             loadCompanionAvatar(curView, sizePx)
         } else {

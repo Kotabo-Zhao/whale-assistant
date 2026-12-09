@@ -7,18 +7,18 @@ import android.view.animation.PathInterpolator
 import android.webkit.WebView
 
 /**
- * 原生界面风格动效（界面共四套：simple / cute / usagi / pixel）。
+ * 原生界面风格动效（界面共四套：simple / cute / phantom / pixel）。
  *
  * - 极简·精密仪器（simple）：140ms 指数减速曲线 + 4dp 轻位移，零过冲；
  * - 鲸鱼娘·瓷釉（cute）：250ms 柔和微弹曲线 + 10dp 轻浮入场 + 弹性按压回弹；
- * - 乌萨奇·手账（usagi）：210ms 脆弹漫画曲线 + 2dp 贴纸按压下沉反馈；
+ * - 怪盗·女神异闻录（phantom）：165ms 锐利过冲切入曲线 + 2dp 斜切重击按压回弹；
  * - 像素·复古游戏（pixel）：110ms 利落零过冲 JRPG 窗口切换 + 2dp 硬位移像素按压反馈。
  * - 全程使用 `withLayer()` 硬件合成层，并在系统省电模式/低电量/减少动效时自动降级为零开销直切。
  */
 internal object WhaleMotion {
     private val grokCurve = PathInterpolator(0.16f, 1f, 0.3f, 1f)
     private val cuteCurve = PathInterpolator(0.22f, 1.16f, 0.36f, 1f)
-    private val usagiCurve = PathInterpolator(0.24f, 1.24f, 0.38f, 1f)
+    private val phantomCurve = PathInterpolator(0.18f, 1.32f, 0.32f, 1f)
     private val pixelCurve = PathInterpolator(0.2f, 1f, 0.2f, 1f)
 
     private fun styleOf(context: Context): String =
@@ -44,26 +44,26 @@ internal object WhaleMotion {
         val baseMs = when (style) {
             "pixel" -> 110L
             "simple" -> 140L
-            "usagi" -> 215L
+            "phantom" -> 165L
             else -> 250L
         }
         val duration = (baseMs * scale).toLong().coerceAtLeast(80L)
         val liftDp = when (style) {
             "pixel" -> 2f
             "simple" -> 4f
-            "usagi" -> 8f
+            "phantom" -> 10f
             else -> 10f
         }
         val startScale = when (style) {
             "pixel" -> 0.99f
             "simple" -> 0.985f
-            "usagi" -> 0.945f
+            "phantom" -> 0.92f
             else -> 0.96f
         }
         val curve = when (style) {
             "pixel" -> pixelCurve
             "simple" -> grokCurve
-            "usagi" -> usagiCurve
+            "phantom" -> phantomCurve
             else -> cuteCurve
         }
 
@@ -122,22 +122,24 @@ internal object WhaleMotion {
                 .start()
             return
         }
-        if (style == "usagi") {
-            // 乌萨奇贴纸按压：干脆下沉 2dp 后回弹
+        if (style == "phantom") {
+            // 怪盗团波普重击按压：干脆切入阴影后凌厉回弹
             view.animate()
                 .withLayer()
+                .translationX(2f * density)
                 .translationY(2f * density)
-                .scaleX(0.98f)
-                .scaleY(0.98f)
-                .setDuration(44L)
+                .scaleX(0.97f)
+                .scaleY(0.97f)
+                .setDuration(38L)
                 .withEndAction {
                     view.animate()
                         .withLayer()
+                        .translationX(0f)
                         .translationY(0f)
                         .scaleX(1f)
                         .scaleY(1f)
-                        .setDuration(150L)
-                        .setInterpolator(usagiCurve)
+                        .setDuration(135L)
+                        .setInterpolator(phantomCurve)
                         .start()
                 }
                 .start()

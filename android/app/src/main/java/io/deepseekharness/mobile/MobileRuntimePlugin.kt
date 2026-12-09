@@ -471,9 +471,10 @@ class MobileRuntimePlugin : Plugin() {
             return
         }
         val saved = try {
-            val style = call.getString("style")
-            if (style != null) {
-                require(style == "simple" || style == "cute" || style == "usagi" || style == "pixel")
+            val rawStyle = call.getString("style")
+            if (rawStyle != null) {
+                val style = if (rawStyle == "usagi") "phantom" else rawStyle
+                require(style == "simple" || style == "cute" || style == "phantom" || style == "pixel")
                 context.getSharedPreferences("whale-interface", 0).edit().putString("style", style).apply()
             }
             val saved = AppThemePreference.save(context, mode)

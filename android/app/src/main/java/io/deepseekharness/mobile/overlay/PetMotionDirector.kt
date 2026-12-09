@@ -166,10 +166,10 @@ internal class PetMotionDirector {
         }
 
         /**
-         * 乌萨奇 6 幕自主待机剧场（28 秒无缝循环）：
-         * 站姿呼吸 → 小碎步活跃 → 抱臂「ハァ？」→ 干饭吃披萨 → 捧书看 → 音符蹦跳（深夜 23:00–05:59 自动切换为趴地小憩）。
+         * 6 幕自主待机剧场（28 秒无缝循环）：
+         * 站姿呼吸 → 活跃待机 → 互动反馈 → 休憩补给 → 阅读 → 庆祝跃动（深夜 23:00–05:59 自动切换为小憩）。
          */
-        fun resolveUsagiIdleClip(elapsedMs: Long, hourOfDay: Int): String {
+        fun resolveIdleReelClip(elapsedMs: Long, hourOfDay: Int): String {
             val phase = elapsedMs.coerceAtLeast(0L) % IDLE_REEL_CYCLE_MS
             val isLateNight = hourOfDay >= 23 || hourOfDay <= 5
             return when {

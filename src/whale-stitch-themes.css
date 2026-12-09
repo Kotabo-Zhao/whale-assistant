@@ -498,194 +498,346 @@
 }
 
 /* ============================================================================
- * THEME 3: USAGI — Chiikawa × Hobonichi Hand-Inked Manga Stationery
+ * THEME 3: PHANTOM — Persona 5 Phantom Thieves Pop-Graffiti SNS (怪盗团红黑涂鸦)
+ * High-contrast crimson #E60012, pitch sumi-black #0D0D11, paper cutout #FFFFFF,
+ * calling-card acid yellow #FFE600, comic halftones, skewed headers & hard ink shadows.
  * ============================================================================ */
-:root[data-style='usagi']:not([data-theme='dark']) {
-  --bg: #fff7e2;
-  --surface: #fffdf7;
+:root[data-style='phantom']:not([data-theme='dark']) {
+  --bg: #f5f2eb;
+  --surface: #ffffff;
   --surface-raised: #ffffff;
-  --surface-muted: #fff0c4;
-  --surface-hover: #ffe7a8;
-  --surface-sunken: #f8eed4;
-  --header-bg: #fff7e2;
-  --nav-bg: #fffdf7;
-  --ink: #3d2616;
-  --muted: #7d614b;
-  --field-label: #523926;
-  --icon-muted: #6b4e38;
-  --line: #3d2616;
-  --line-alt: rgba(61, 38, 22, 0.22);
-  --line-strong: #3d2616;
-  --line-faint: rgba(61, 38, 22, 0.10);
-  --accent: #ffe478;
-  --accent-strong: #f2c94c;
-  --accent-secondary: #ffbdd0;
-  --blue: #d98218;
-  --blue-hover: #be6e0d;
-  --blue-soft: #fff0b3;
-  --blue-line: #3d2616;
-  --on-accent: #3d2616;
-  --manga-ink: #3d2616;
-  --manga-sh: 2.5px 2.5px 0 #3d2616;
-  --manga-sh-sm: 1.5px 1.5px 0 #3d2616;
+  --surface-muted: #ebe6dc;
+  --surface-hover: #e2dbd0;
+  --surface-sunken: #e8e3d9;
+  --header-bg: linear-gradient(108deg, #0d0d11 0%, #0d0d11 56%, #e60012 56.4%, #c40010 100%);
+  --nav-bg: #0d0d11;
+  --ink: #0f0f14;
+  --muted: #52525c;
+  --field-label: #24242c;
+  --icon-muted: #3f3f49;
+  --line: #0d0d11;
+  --line-alt: rgba(13, 13, 17, 0.24);
+  --line-strong: #0d0d11;
+  --line-faint: rgba(13, 13, 17, 0.14);
+  --accent: #e60012;
+  --accent-strong: #c2000f;
+  --accent-secondary: #ffe600;
+  --blue: #e60012;
+  --blue-hover: #c2000f;
+  --blue-soft: rgba(230, 0, 18, 0.14);
+  --blue-line: #0d0d11;
+  --on-accent: #ffffff;
+  --ok: #10b981;
+  --warn: #ffe600;
+  --danger: #e60012;
+  --radius-card: 2px;
+  --radius-inner: 2px;
+  --radius-control: 2px;
+  --p5-ink: #0d0d11;
+  --p5-red: #e60012;
+  --p5-yellow: #ffe600;
+  --p5-sh: 4px 4px 0 #0d0d11;
+  --p5-sh-red: 4px 4px 0 #e60012;
+  --p5-sh-sm: 2.5px 2.5px 0 #0d0d11;
 }
 
-:root[data-style='usagi'][data-theme='dark'] {
-  --bg: #1d1712;
-  --surface: #292019;
-  --surface-raised: #33271e;
-  --surface-muted: #3d2f22;
-  --surface-hover: #493828;
-  --surface-sunken: #17120e;
-  --header-bg: #231b15;
-  --nav-bg: #261e17;
-  --ink: #fff4df;
-  --muted: #d6ba99;
-  --field-label: #f0dec4;
-  --icon-muted: #d6ba99;
-  --line: #f0cf8e;
-  --line-alt: rgba(240, 207, 142, 0.28);
-  --line-strong: #f0cf8e;
-  --line-faint: rgba(240, 207, 142, 0.12);
-  --accent: #f3cc65;
-  --accent-strong: #ffd978;
-  --accent-secondary: #ffa7c0;
-  --blue: #f3cc65;
-  --blue-hover: #ffd978;
-  --blue-soft: rgba(243, 204, 101, 0.20);
-  --blue-line: #f0cf8e;
-  --on-accent: #24160b;
-  --manga-ink: #f0cf8e;
-  --manga-sh: 2.5px 2.5px 0 #0c0805;
-  --manga-sh-sm: 1.5px 1.5px 0 #0c0805;
+:root[data-style='phantom'][data-theme='dark'] {
+  --bg: #0d0d11;
+  --surface: #17171f;
+  --surface-raised: #1f1f29;
+  --surface-muted: #13131a;
+  --surface-hover: #282836;
+  --surface-sunken: #09090d;
+  --header-bg: linear-gradient(108deg, #e60012 0%, #c80010 48%, #0d0d11 48.4%, #14141b 100%);
+  --nav-bg: #08080c;
+  --ink: #fafafa;
+  --muted: #b4b4c4;
+  --field-label: #e4e4ec;
+  --icon-muted: #c2c2d0;
+  --line: #fafafa;
+  --line-alt: rgba(250, 250, 250, 0.28);
+  --line-strong: #fafafa;
+  --line-faint: rgba(250, 250, 250, 0.14);
+  --accent: #e60012;
+  --accent-strong: #ff1e30;
+  --accent-secondary: #ffe600;
+  --blue: #e60012;
+  --blue-hover: #ff1e30;
+  --blue-soft: rgba(230, 0, 18, 0.24);
+  --blue-line: #ffe600;
+  --on-accent: #ffffff;
+  --ok: #34d399;
+  --warn: #ffe600;
+  --danger: #ff2b3d;
+  --radius-card: 2px;
+  --radius-inner: 2px;
+  --radius-control: 2px;
+  --p5-ink: #fafafa;
+  --p5-red: #e60012;
+  --p5-yellow: #ffe600;
+  --p5-sh: 4px 4px 0 #e60012;
+  --p5-sh-red: 4px 4px 0 #ffe600;
+  --p5-sh-sm: 2.5px 2.5px 0 #e60012;
 }
 
-:root[data-style='usagi']:not([data-theme='dark']) body,
-:root[data-style='usagi']:not([data-theme='dark']) .app-shell,
-:root[data-style='usagi']:not([data-theme='dark']) .whale-chat-screen {
-  background-color: var(--bg) !important;
+/* Light Mode Canvas — Calling-Card Manga Newsprint + Comic Halftone Dots */
+:root[data-style='phantom']:not([data-theme='dark']) body,
+:root[data-style='phantom']:not([data-theme='dark']) .app-shell,
+:root[data-style='phantom']:not([data-theme='dark']) .whale-chat-screen {
+  background-color: #f5f2eb !important;
   background-image:
-    radial-gradient(rgba(61, 38, 22, 0.085) 1px, transparent 1px),
-    linear-gradient(to right, rgba(61, 38, 22, 0.032) 1px, transparent 1px),
-    linear-gradient(to bottom, rgba(61, 38, 22, 0.032) 1px, transparent 1px) !important;
-  background-size: 16px 16px, 24px 24px, 24px 24px !important;
+    linear-gradient(-16deg, transparent 74%, rgba(230, 0, 18, 0.08) 74.2%, rgba(230, 0, 18, 0.08) 84%, transparent 84.2%),
+    radial-gradient(rgba(13, 13, 17, 0.11) 1.1px, transparent 1.1px) !important;
+  background-size: 100% 100%, 14px 14px !important;
 }
 
-:root[data-style='usagi'] .whale-chat-mood-pill {
-  background: #ffbdd0 !important;
-  color: #3d2616 !important;
-  border: 1.6px solid #3d2616 !important;
-  border-radius: 999px !important;
-  box-shadow: 1.5px 1.5px 0 #3d2616 !important;
-  transform: rotate(-2deg);
+/* Dark Mode Canvas — Shibuya Phantom Night + Diagonal Crimson Slash + Halftones */
+:root[data-style='phantom'][data-theme='dark'] body,
+:root[data-style='phantom'][data-theme='dark'] .app-shell,
+:root[data-style='phantom'][data-theme='dark'] .whale-chat-screen {
+  background-color: #0d0d11 !important;
+  background-image:
+    linear-gradient(-16deg, transparent 68%, rgba(230, 0, 18, 0.22) 68.2%, rgba(230, 0, 18, 0.22) 77%, transparent 77.2%),
+    linear-gradient(-16deg, transparent 82%, rgba(255, 255, 255, 0.04) 82.2%, rgba(255, 255, 255, 0.04) 86%, transparent 86.2%),
+    radial-gradient(rgba(255, 255, 255, 0.08) 1px, transparent 1px) !important;
+  background-size: 100% 100%, 100% 100%, 14px 14px !important;
+}
+
+/* Slanted Calling-Card Header Banner */
+:root[data-style='phantom'] .whale-chat-header,
+:root[data-style='phantom'] .whale-chat-header.is-minimal,
+:root[data-style='phantom'] .mobile-header {
+  width: 100% !important;
+  margin: 0 !important;
+  border-radius: 0 !important;
+  background: var(--header-bg) !important;
+  color: #ffffff !important;
+  border-bottom: 3px solid #ffe600 !important;
+  box-shadow: 0 3px 0 #0a0a0e !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+}
+
+:root[data-style='phantom'] .whale-chat-brand-avatar {
+  border-radius: 2px !important;
+  background: #ffffff !important;
+  border: 2px solid #0a0a0e !important;
+  box-shadow: 2.5px 2.5px 0 #ffe600 !important;
+  transform: rotate(-4deg);
+}
+
+:root[data-style='phantom'] .whale-chat-brand-name,
+:root[data-style='phantom'] .mobile-header strong,
+:root[data-style='phantom'] .mobile-header h1 {
+  color: #ffffff !important;
+  font-weight: 900 !important;
+  font-style: italic;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  text-shadow: 2px 2px 0 #0a0a0e;
+}
+
+:root[data-style='phantom'] .whale-chat-mood-pill {
+  background: #ffe600 !important;
+  color: #0a0a0e !important;
+  border: 2px solid #0a0a0e !important;
+  border-radius: 0 !important;
+  box-shadow: 2.5px 2.5px 0 #0a0a0e !important;
+  transform: skewX(-10deg);
+  font-weight: 900 !important;
+}
+
+:root[data-style='phantom'] .whale-icon-chip {
+  background: #17171f !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  border-radius: 0 !important;
+  box-shadow: 2.5px 2.5px 0 #0a0a0e !important;
+  transform: skewX(-6deg);
+}
+
+/* Iconic P5 SNS User Dialogue Box — Blazing Crimson Cutout */
+:root[data-style='phantom'] .whale-msg-user .whale-msg-bubble {
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border: 2.5px solid #0a0a0e !important;
+  border-radius: 2px !important;
+  box-shadow: inset 0 0 0 1.5px rgba(255, 255, 255, 0.28), 4px 4px 0 #0a0a0e !important;
+  font-weight: 700 !important;
+  padding: 10px 14px !important;
+}
+
+:root[data-style='phantom'][data-theme='dark'] .whale-msg-user .whale-msg-bubble {
+  border-color: #ffffff !important;
+  box-shadow: 4px 4px 0 #ffe600 !important;
+}
+
+/* Iconic P5 SNS Assistant Dialogue Box — High-Contrast Cutout Card with Crimson Stripe */
+:root[data-style='phantom'] .whale-msg-assistant .whale-msg-bubble {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border: 2.5px solid var(--p5-ink) !important;
+  border-left: 6px solid #e60012 !important;
+  border-radius: 2px !important;
+  box-shadow: var(--p5-sh) !important;
+  padding: 11px 15px !important;
+  line-height: 1.62 !important;
+}
+
+/* Persona 5 Calling Card (预告信) A2UI Quest Window */
+:root[data-style='phantom'] .whale-a2ui-card {
+  position: relative !important;
+  background: var(--surface) !important;
+  border: 2.5px solid var(--p5-ink) !important;
+  border-radius: 0 !important;
+  box-shadow: var(--p5-sh) !important;
+  overflow: hidden;
+}
+
+:root[data-style='phantom'] .whale-a2ui-head {
+  background: linear-gradient(108deg, #e60012 0%, #e60012 72%, #0a0a0e 72.5%, #0a0a0e 100%) !important;
+  color: #ffffff !important;
+  border-bottom: 2.5px solid var(--p5-ink) !important;
+  font-weight: 900 !important;
+  font-style: italic;
+  letter-spacing: 0.04em;
+}
+
+:root[data-style='phantom'] .whale-a2ui-tag {
+  background: #ffe600 !important;
+  color: #0a0a0e !important;
+  border: 1.8px solid #0a0a0e !important;
+  border-radius: 0 !important;
+  box-shadow: 2px 2px 0 #0a0a0e !important;
+  font-weight: 900 !important;
+  transform: skewX(-10deg);
+}
+
+:root[data-style='phantom'] .whale-a2ui-check-row {
+  border-radius: 0 !important;
+  background: var(--surface) !important;
+  border: 2px solid var(--p5-ink) !important;
+}
+
+:root[data-style='phantom'] .whale-a2ui-check-row.is-done {
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border: 2px solid #0a0a0e !important;
+  box-shadow: 3px 3px 0 #0a0a0e !important;
+}
+
+:root[data-style='phantom'] .whale-a2ui-check-row.is-done::before {
+  content: '★';
+  color: #ffe600;
+  font-size: 13px;
+  margin-right: 6px;
+  text-shadow: 1px 1px 0 #0a0a0e;
+}
+
+:root[data-style='phantom'] .whale-a2ui-check-row.is-done .whale-a2ui-check-text,
+:root[data-style='phantom'] .whale-a2ui-check-row.is-done .whale-a2ui-check-ico {
+  color: #ffffff !important;
+}
+
+/* Sub-Cards, Chips, Settings & Dialogs — Bold Cutout Graffiti Frames */
+:root[data-style='phantom'] .whale-autonomy-card,
+:root[data-style='phantom'] .whale-starter-card,
+:root[data-style='phantom'] .settings-section,
+:root[data-style='phantom'] .workspace-card,
+:root[data-style='phantom'] .companion-card,
+:root[data-style='phantom'] .workspace-dialog,
+:root[data-style='phantom'] .whale-receipt-card {
+  border-radius: 0 !important;
+  background: var(--surface) !important;
+  border: 2.5px solid var(--p5-ink) !important;
+  box-shadow: var(--p5-sh) !important;
+}
+
+:root[data-style='phantom'] .whale-hub-pill,
+:root[data-style='phantom'] .whale-next-chip,
+:root[data-style='phantom'] .whale-island-chip,
+:root[data-style='phantom'] .whale-telemetry-cell {
+  background: var(--surface) !important;
+  color: var(--ink) !important;
+  border: 2px solid var(--p5-ink) !important;
+  border-radius: 0 !important;
+  box-shadow: var(--p5-sh-sm) !important;
   font-weight: 800 !important;
 }
-:root[data-style='usagi'][data-theme='dark'] .whale-chat-mood-pill {
-  background: #4e2b36 !important;
-  color: #ffdce6 !important;
-  border-color: #d9a07b !important;
-  box-shadow: 1.5px 1.5px 0 #0e0a07 !important;
+
+:root[data-style='phantom'] .whale-island-chip.is-on {
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border-color: var(--p5-ink) !important;
 }
 
-:root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
-  background: #ffe478 !important;
-  color: #3d2616 !important;
-  border: 1.8px solid #3d2616 !important;
-  border-radius: 18px 20px 4px 18px / 17px 19px 6px 20px !important;
-  box-shadow: var(--manga-sh) !important;
-  font-weight: 600 !important;
+/* Composer Dock — P5 SNS Command Input Bar */
+:root[data-style='phantom'] .whale-chat-composer-wrap {
+  background: var(--surface-muted) !important;
+  border-top: 3px solid #e60012 !important;
+  padding: 7px 12px 7px !important;
 }
 
-:root[data-style='usagi'] .whale-msg-assistant .whale-msg-bubble {
-  background: transparent !important;
-  border: 0 !important;
-  box-shadow: none !important;
-  color: var(--ink) !important;
-  padding: 4px 4px 6px !important;
-  line-height: 1.65 !important;
-}
-
-/* Hobonichi memo checklist card with translucent coral washi-tape accent */
-:root[data-style='usagi'] .whale-a2ui-card {
-  position: relative !important;
-  overflow: visible !important;
-  margin-top: 12px !important;
+:root[data-style='phantom'] .whale-chat-composer {
+  border-radius: 0 !important;
   background: var(--surface) !important;
-  border: 1.8px solid var(--manga-ink) !important;
-  border-radius: 16px 18px 15px 17px !important;
-  box-shadow: var(--manga-sh) !important;
+  border: 2.5px solid var(--p5-ink) !important;
+  box-shadow: var(--p5-sh-sm) !important;
 }
 
-:root[data-style='usagi'] .whale-a2ui-card::before {
-  content: '';
-  position: absolute;
-  top: -9px;
-  left: 50%;
-  transform: translateX(-50%) rotate(-1.2deg);
-  width: 68px;
-  height: 16px;
-  background: rgba(255, 179, 198, 0.82);
-  border-radius: 2px;
-  pointer-events: none;
-  z-index: 2;
+:root[data-style='phantom'] .whale-send-btn:not(:disabled):not(.is-stop),
+:root[data-style='phantom'] .button-primary {
+  border-radius: 0 !important;
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border: 2.5px solid #0a0a0e !important;
+  box-shadow: 2.5px 2.5px 0 #ffe600 !important;
+  font-weight: 900 !important;
 }
 
-:root[data-style='usagi'] .whale-a2ui-check-row.is-done {
-  background: #fff0a8 !important;
-  color: #3d2616 !important;
-  border: 1.6px solid #3d2616 !important;
-  box-shadow: var(--manga-sh-sm) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-a2ui-check-row.is-done {
-  background: #3d321c !important;
-  color: #f8e9c6 !important;
-  border-color: #c69a68 !important;
-  box-shadow: 1.5px 1.5px 0 #0e0a07 !important;
+:root[data-style='phantom'] .whale-send-btn.is-stop {
+  border-radius: 0 !important;
+  background: #ffe600 !important;
+  color: #0a0a0e !important;
+  border: 2.5px solid #0a0a0e !important;
+  box-shadow: 2.5px 2.5px 0 #e60012 !important;
 }
 
-:root[data-style='usagi'] .whale-next-chip {
-  background: var(--surface) !important;
-  border: 1.6px solid var(--manga-ink) !important;
-  border-radius: 999px !important;
-  box-shadow: var(--manga-sh-sm) !important;
-  font-weight: 700 !important;
-}
-
-:root[data-style='usagi'] .whale-chat-composer-wrap {
-  background: transparent !important;
-  border-top: 0 !important;
-  padding: 6px 12px 6px !important;
-}
-
-:root[data-style='usagi'] .whale-chat-composer {
-  border-radius: 999px !important;
-  background: var(--surface) !important;
-  border: 1.8px solid var(--manga-ink) !important;
-  box-shadow: var(--manga-sh) !important;
-}
-
-:root[data-style='usagi'] .whale-send-btn:not(:disabled):not(.is-stop) {
-  background: #ffe478 !important;
-  color: #3d2616 !important;
-  border: 1.8px solid #3d2616 !important;
-  box-shadow: 1.5px 1.5px 0 #3d2616 !important;
-}
-
-:root[data-style='usagi'] .bottom-navigation {
-  margin: 2px 16px 8px !important;
-  border-radius: 999px !important;
+/* Full-Width Slanted Persona 5 Command Menu Bottom Bar */
+:root[data-style='phantom'] .bottom-navigation {
+  margin: 0 !important;
+  border-radius: 0 !important;
   background: var(--nav-bg) !important;
-  border: 1.8px solid var(--manga-ink) !important;
-  box-shadow: var(--manga-sh) !important;
-  padding: 4px 6px !important;
+  border: 0 !important;
+  border-top: 3px solid #e60012 !important;
+  box-shadow: none !important;
+  backdrop-filter: none !important;
+  -webkit-backdrop-filter: none !important;
+  padding: 4px 10px 6px !important;
 }
 
-:root[data-style='usagi'] .bottom-navigation-item.is-active {
-  background: #ffe478 !important;
-  color: #3d2616 !important;
-  border: 1.6px solid #3d2616 !important;
-  border-radius: 999px !important;
-  box-shadow: 1.5px 1.5px 0 #3d2616 !important;
+:root[data-style='phantom'] .bottom-navigation-item {
+  border-radius: 0 !important;
+  color: #b4b4c4 !important;
+  font-weight: 800 !important;
+}
+
+:root[data-style='phantom'] .bottom-navigation-item.is-active {
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  border-radius: 0 !important;
+  box-shadow: 3px 3px 0 #ffe600 !important;
+  transform: skewX(-8deg);
+  font-weight: 900 !important;
+}
+
+:root[data-style='phantom'] .bottom-navigation-item.is-active::before {
+  content: '★';
+  color: #ffe600;
+  font-size: 13px;
+  margin-right: 2px;
+  text-shadow: 1px 1px 0 #0a0a0e;
 }
 
 /* ============================================================================
@@ -1716,11 +1868,12 @@ body {
   background: var(--surface) !important;
 }
 
-:root[data-style='usagi'] .quiet-day-card {
+:root[data-style='phantom'] .quiet-day-card {
   background: var(--surface) !important;
-  border: 1.8px solid var(--manga-ink) !important;
-  border-radius: 16px 18px 15px 17px !important;
-  box-shadow: var(--manga-sh) !important;
+  border: 2.5px solid var(--p5-ink) !important;
+  border-left: 6px solid #e60012 !important;
+  border-radius: 0 !important;
+  box-shadow: var(--p5-sh) !important;
 }
 
 :root[data-style='pixel'] .quiet-day-card {
@@ -1941,33 +2094,33 @@ body {
   background: var(--accent) !important;
 }
 
-/* Theme 3: Usagi — Hand-Inked Buttercream Stationery Sticker */
-:root[data-style='usagi'] .whale-grok-status-row {
-  background: var(--surface) !important;
-  border: 1.6px solid var(--manga-ink) !important;
-  border-radius: 14px 16px 13px 15px !important;
-  box-shadow: var(--manga-sh-sm) !important;
-  padding: 6px 12px 6px 10px !important;
+/* Theme 3: Phantom — Persona 5 Calling-Card Live Presence Bar */
+:root[data-style='phantom'] .whale-grok-status-row {
+  background: #0d0d11 !important;
+  color: #ffffff !important;
+  border: 2.5px solid #e60012 !important;
+  border-radius: 0 !important;
+  box-shadow: 3.5px 3.5px 0 #ffe600 !important;
+  padding: 6px 13px 6px 10px !important;
+  transform: skewX(-4deg);
 }
 
-:root[data-style='usagi'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
-  background: linear-gradient(90deg, #8c5a2b 0%, #3d2616 48%, #c9791c 88%) !important;
+:root[data-style='phantom'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
+  background: linear-gradient(90deg, #ffffff 0%, #ffe600 48%, #ff3b4a 85%, #ffffff 100%) !important;
   background-size: 220% 100% !important;
   -webkit-background-clip: text !important;
   background-clip: text !important;
   color: transparent !important;
+  font-weight: 800 !important;
+  font-style: italic;
 }
 
-:root[data-style='usagi'][data-theme='dark'] .whale-grok-status-row.is-shimmering .whale-grok-status-label {
-  background: linear-gradient(90deg, #d6ba99 0%, #ffe478 50%, #ffbdd0 88%) !important;
-  background-size: 220% 100% !important;
-  -webkit-background-clip: text !important;
-  background-clip: text !important;
-  color: transparent !important;
-}
-
-:root[data-style='usagi'] .whale-status-pulse-dots i {
-  background: #e88d14 !important;
+:root[data-style='phantom'] .whale-status-pulse-dots i {
+  width: 5px !important;
+  height: 5px !important;
+  border-radius: 0 !important;
+  transform: rotate(45deg);
+  background: #ffe600 !important;
 }
 
 /* Theme 4: Pixel — Final Fantasy ATB & Crystal Resonance Status Window */
@@ -2089,20 +2242,16 @@ body {
   animation: gvEarR 2.1s ease-in-out 0.18s infinite;
 }
 
-/* B. Seamless Unified Backdrop Behind Bottom Composer & Bottom Navigation */
+/* B. Seamless Unified Backdrop Behind Bottom Composer & Bottom Navigation (Cute) */
 :root[data-style='cute'] .whale-chat-screen,
-:root[data-style='usagi'] .whale-chat-screen,
-:root[data-style='cute'] .whale-chat-composer-wrap,
-:root[data-style='usagi'] .whale-chat-composer-wrap {
+:root[data-style='cute'] .whale-chat-composer-wrap {
   background: transparent !important;
   border-top: 0 !important;
   box-shadow: none !important;
 }
 
 :root[data-style='cute'] .app-frame,
-:root[data-style='cute'] .app-main,
-:root[data-style='usagi'] .app-frame,
-:root[data-style='usagi'] .app-main {
+:root[data-style='cute'] .app-main {
   background: transparent !important;
 }
 
@@ -2143,9 +2292,14 @@ body {
   border-radius: 12px 12px 0 0 !important;
 }
 
-:root[data-style='usagi'][data-theme='dark'] .whale-page-modal-card {
-  background: #261e17 !important;
-  color: #fff4df !important;
+:root[data-style='phantom'] .whale-page-modal-card {
+  border-radius: 0 !important;
+  border-top: 4px solid #e60012 !important;
+  box-shadow: 0 -4px 0 #ffe600 !important;
+}
+:root[data-style='phantom'][data-theme='dark'] .whale-page-modal-card {
+  background: #14141b !important;
+  color: #fafafa !important;
 }
 
 :root[data-style='pixel'] .whale-page-modal-card {
@@ -2300,11 +2454,25 @@ body {
   border-radius: 4px !important;
 }
 
-:root[data-style='usagi'] .whale-approval-card,
-:root[data-style='usagi'] .whale-page-card {
-  border: 1.8px solid var(--manga-ink) !important;
-  border-radius: 16px 18px 15px 17px !important;
-  box-shadow: var(--manga-sh) !important;
+:root[data-style='phantom'] .whale-approval-card,
+:root[data-style='phantom'] .whale-page-card {
+  border: 2.5px solid var(--p5-ink) !important;
+  border-left: 6px solid #e60012 !important;
+  border-radius: 0 !important;
+  box-shadow: var(--p5-sh) !important;
+}
+
+:root[data-style='phantom'] .whale-approval-card .whale-receipt-btn {
+  border-radius: 0 !important;
+  border: 2px solid var(--p5-ink) !important;
+  font-weight: 800 !important;
+}
+
+:root[data-style='phantom'] .whale-approval-card .whale-receipt-btn.is-primary {
+  background: #e60012 !important;
+  color: #ffffff !important;
+  border-color: #0a0a0e !important;
+  box-shadow: 2.5px 2.5px 0 #ffe600 !important;
 }
 
 :root[data-style='pixel'] .whale-approval-card,
@@ -2328,15 +2496,13 @@ body {
   box-shadow: inset 1.5px 1.5px 0 #fff5d1, 2px 2px 0 #030510 !important;
 }
 
-/* B. True Centered Floating Capsule Bottom Nav (Cute & Usagi) — Zero Bottom Seam */
+/* B. True Centered Floating Capsule Bottom Nav (Cute) — Zero Bottom Seam */
 @media (max-width: 899px) {
-  :root[data-style='cute'] .app-shell,
-  :root[data-style='usagi'] .app-shell {
+  :root[data-style='cute'] .app-shell {
     grid-template-rows: minmax(0, 1fr) !important;
   }
 
-  :root[data-style='cute'] .bottom-navigation,
-  :root[data-style='usagi'] .bottom-navigation {
+  :root[data-style='cute'] .bottom-navigation {
     position: fixed !important;
     left: 50% !important;
     transform: translateX(-50%) !important;
@@ -2348,8 +2514,7 @@ body {
     padding: 4px 6px !important;
   }
 
-  :root[data-style='cute'] .whale-chat-composer-wrap,
-  :root[data-style='usagi'] .whale-chat-composer-wrap {
+  :root[data-style='cute'] .whale-chat-composer-wrap {
     padding-bottom: calc(68px + env(safe-area-inset-bottom, 10px)) !important;
   }
 }
@@ -2488,10 +2653,25 @@ body {
   border-radius: 4px !important;
 }
 
-:root[data-style='usagi'] .whale-header-hud,
-:root[data-style='usagi'] .whale-hud-popover {
-  border: 1.6px solid var(--manga-ink) !important;
-  box-shadow: var(--manga-sh-sm) !important;
+:root[data-style='phantom'] .whale-header-hud,
+:root[data-style='phantom'] .whale-hud-popover {
+  border-radius: 0 !important;
+  background: #0d0d11 !important;
+  color: #ffffff !important;
+  border: 2px solid #ffffff !important;
+  box-shadow: 2.5px 2.5px 0 #ffe600 !important;
+}
+
+:root[data-style='phantom'] .whale-header-hud .whale-hud-pct {
+  color: #ffffff !important;
+}
+
+:root[data-style='phantom'] .whale-header-hud .whale-hud-cost {
+  color: #ffe600 !important;
+}
+
+:root[data-style='phantom'] .whale-header-hud .whale-hud-arc {
+  stroke: #e60012 !important;
 }
 
 :root[data-style='pixel'] .whale-header-hud,
@@ -3107,16 +3287,21 @@ body {
   border-radius: 14px !important;
 }
 
-:root[data-style='usagi'] .whale-party-hud {
-  background: var(--surface);
-  border: 1.8px solid var(--manga-ink, #2b1a08);
-  border-radius: 16px 18px 15px 17px;
-  box-shadow: var(--manga-sh, 2px 3px 0 #2b1a08);
+:root[data-style='phantom'] .whale-party-hud {
+  background: #0d0d11;
+  color: #ffffff;
+  border: 2.5px solid #e60012;
+  border-radius: 0;
+  box-shadow: 4px 4px 0 #ffe600;
 }
 
-:root[data-style='usagi'] .whale-party-member {
-  border: 1.5px solid var(--manga-ink, #2b1a08) !important;
-  border-radius: 12px !important;
+:root[data-style='phantom'] .whale-party-member {
+  background: #17171f !important;
+  color: #fafafa !important;
+  border: 2px solid #ffffff !important;
+  border-left: 5px solid #e60012 !important;
+  border-radius: 0 !important;
+  box-shadow: 2.5px 2.5px 0 #0a0a0e !important;
 }
 
 :root[data-style='simple'] .whale-party-hud {

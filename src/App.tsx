@@ -7,7 +7,7 @@ import { Capacitor } from '@capacitor/core'
 import appMark from './assets/app-mark.png'
 import whaleWave from './assets/whale-wave.svg'
 import whaleChanBadge from './assets/whale-chan-badge.png'
-import usagiAvatar from './assets/usagi-avatar.png'
+import phantomAvatar from './assets/phantom-avatar.png'
 import pixelWhaleAvatar from './assets/whale-pixel-avatar.png'
 import { CuteIcon } from './components/CuteIcon'
 import { saveLanguage, t, useLanguage } from './i18n'
@@ -1340,8 +1340,8 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         <div className="heading-actions account-heading-actions">
           {interfaceStyle === 'pixel'
             ? <img className="whale-signature is-maid-badge is-pixel-sprite" src={pixelWhaleAvatar} alt="" width={34} height={34} />
-            : interfaceStyle === 'usagi'
-            ? <img className="whale-signature is-maid-badge" src={usagiAvatar} alt="" width={34} height={34} />
+            : interfaceStyle === 'phantom'
+            ? <img className="whale-signature is-maid-badge" src={phantomAvatar} alt="" width={34} height={34} />
             : interfaceStyle === 'cute'
               ? <img className="whale-signature is-maid-badge" src={whaleChanBadge} alt="" width={34} height={34} />
               : <img className="whale-signature" src={whaleWave} alt="" width={53} height={32} />}
@@ -3977,7 +3977,7 @@ export function App() {
       if (event.action === 'navigate' && event.view) {
         setActiveView(event.view as AppView)
       } else if (event.action === 'appearance') {
-        if (event.style === 'simple' || event.style === 'cute' || event.style === 'usagi' || event.style === 'pixel') saveInterfaceStyle(event.style)
+        if (event.style === 'simple' || event.style === 'cute' || event.style === 'phantom' || event.style === 'pixel') saveInterfaceStyle(event.style)
         if (event.theme === 'system' || event.theme === 'light' || event.theme === 'dark') saveThemeMode(event.theme)
         if (event.accent === 'ocean' || event.accent === 'mint' || event.accent === 'amber' || event.accent === 'rose') saveAccentMode(event.accent)
         if (typeof event.reduceMotion === 'boolean') {

@@ -7,7 +7,7 @@ import kotlin.math.roundToInt
 /**
  * 桌宠对话表面跟 App 主对话用同一套外观。
  * 数字对齐 src/whale-stitch-themes.css（最后加载、盖过前面的气泡样式）：
- * 用户气泡按 cute / simple / usagi / pixel 分，助手回复是无底色正文，输入条是胶囊。
+ * 用户气泡按 cute / simple / phantom / pixel 分，助手回复按主题呈现，输入条同步主题风格。
  */
 internal object ChatChrome {
     data class Tokens(
@@ -58,8 +58,8 @@ internal object ChatChrome {
     fun tokens(style: String, dark: Boolean): Tokens = when (style) {
         "simple" -> if (dark) Tokens(0xFF111214.toInt(), 0xFFF2F2EE.toInt(), 0xFF8C8F96.toInt(), 0xFF18191C.toInt())
         else Tokens(0xFFF8F8F5.toInt(), 0xFF111214.toInt(), 0xFF6B6D70.toInt(), 0xFFFFFFFF.toInt())
-        "usagi" -> if (dark) Tokens(0xFF1D1712.toInt(), 0xFFF5ECDC.toInt(), 0xFFAD9A82.toInt(), 0xFF292019.toInt())
-        else Tokens(0xFFFFF7E2.toInt(), 0xFF3D2616.toInt(), 0xFF7D614B.toInt(), 0xFFFFFDF7.toInt())
+        "phantom" -> if (dark) Tokens(0xFF0D0D11.toInt(), 0xFFFAFAFA.toInt(), 0xFFB4B4C4.toInt(), 0xFF17171F.toInt())
+        else Tokens(0xFFF5F2EB.toInt(), 0xFF0F0F14.toInt(), 0xFF52525C.toInt(), 0xFFFFFFFF.toInt())
         "pixel" -> if (dark) Tokens(0xFF060917.toInt(), 0xFFF5F0E3.toInt(), 0xFFA6B2D8.toInt(), 0xFF0E1A4A.toInt())
         else Tokens(0xFFF4EDE0.toInt(), 0xFF171C36.toInt(), 0xFF525978.toInt(), 0xFFFBF7EC.toInt())
         else -> if (dark) Tokens(0xFF061126.toInt(), 0xFFEEF5FF.toInt(), 0xFF98B2D8.toInt(), 0xFF101E3A.toInt())
@@ -75,17 +75,17 @@ internal object ChatChrome {
             } else {
                 solid(0xFF141517.toInt(), Color.WHITE, Radii(4, 4, 4, 4), 15, 11, 11, 1.45f, false)
             }
-            "usagi" -> solid(
-                0xFFFFE478.toInt(),
-                0xFF3D2616.toInt(),
-                Radii(18, 20, 4, 18),
+            "phantom" -> solid(
+                0xFFE60012.toInt(),
+                0xFFFFFFFF.toInt(),
+                Radii(2, 2, 2, 2),
                 14,
                 10,
                 10,
                 1.45f,
                 true,
-                stroke = if (dark) 0xFFF0CF8E.toInt() else 0xFF3D2616.toInt(),
-                strokeDp = 1.8f,
+                stroke = if (dark) 0xFFFFFFFF.toInt() else 0xFF0A0A0E.toInt(),
+                strokeDp = 2.5f,
             )
             "pixel" -> Bubble(
                 fill = if (dark) 0xFF4B1D35.toInt() else 0xFF223E96.toInt(),
@@ -129,15 +129,15 @@ internal object ChatChrome {
                 sendStroke = Color.TRANSPARENT,
                 sendRadiusDp = 4,
             )
-            "usagi" -> Composer(
+            "phantom" -> Composer(
                 fill = tone.surface,
-                stroke = if (dark) 0xFFF0CF8E.toInt() else 0xFF3D2616.toInt(),
-                strokeDp = 1.8f,
-                radiusDp = 999,
-                sendFill = 0xFFFFE478.toInt(),
-                sendText = 0xFF3D2616.toInt(),
-                sendStroke = 0xFF3D2616.toInt(),
-                sendRadiusDp = 999,
+                stroke = if (dark) 0xFFFAFAFA.toInt() else 0xFF0D0D11.toInt(),
+                strokeDp = 2.5f,
+                radiusDp = 0,
+                sendFill = 0xFFE60012.toInt(),
+                sendText = 0xFFFFFFFF.toInt(),
+                sendStroke = 0xFF0A0A0E.toInt(),
+                sendRadiusDp = 0,
             )
             "pixel" -> Composer(
                 fill = tone.surface,
@@ -167,7 +167,7 @@ internal object ChatChrome {
         val composer = composer(style, dark)
         return when (style) {
             "simple" -> Approval(tone.surface, tone.ink, tone.muted, if (dark) argb(46, 255, 255, 255) else 0xFFD4D4CC.toInt(), 1f, 4, composer.sendFill, composer.sendText)
-            "usagi" -> Approval(tone.surface, tone.ink, tone.muted, composer.stroke, 1.8f, 16, composer.sendFill, composer.sendText)
+            "phantom" -> Approval(tone.surface, tone.ink, tone.muted, 0xFFE60012.toInt(), 2.5f, 0, composer.sendFill, composer.sendText)
             "pixel" -> Approval(tone.surface, tone.ink, tone.muted, 0xFFD8B467.toInt(), 2f, 0, composer.sendFill, composer.sendText)
             else -> Approval(
                 fill = composer.fill,
@@ -211,6 +211,20 @@ internal object ChatChrome {
     }
 
     private fun assistant(style: String, dark: Boolean, tone: Tokens): Bubble {
+        if (style == "phantom") {
+            return solid(
+                tone.surface,
+                tone.ink,
+                Radii(2, 2, 2, 2),
+                14,
+                10,
+                10,
+                1.55f,
+                false,
+                stroke = if (dark) 0xFFFAFAFA.toInt() else 0xFF0D0D11.toInt(),
+                strokeDp = 2.5f,
+            )
+        }
         if (style == "pixel") {
             return Bubble(
                 fill = if (dark) 0xFF1D3588.toInt() else 0xFFFFFDF6.toInt(),

@@ -47,7 +47,7 @@ export function WorkingIndicator({
   const phrase: WorkPhrase = isWorkPhrase(label) ? label : '正在想'
   const iconCategory = category || phraseCategory(phrase)
   const cleanDetail = (detail || '').trim()
-  const useProceduralBot = style === 'simple' || style === 'cute' || style === 'pixel'
+  const useProceduralBot = style === 'simple' || style === 'cute' || style === 'phantom' || style === 'pixel'
   return (
     <div className={`whale-live-presence-wrap${reduced ? ' is-reduced-motion' : ''}`}>
       <div className={`whale-grok-status-row is-style-${style}${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>

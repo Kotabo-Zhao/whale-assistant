@@ -149,72 +149,7 @@
   --shadow-dock: inset 0 1px 0 rgba(255, 255, 255, 0.08), 0 14px 36px -12px rgba(0, 0, 0, 0.68);
 }
 
-/* --- 3. USAGI: Hobonichi Warm Paper & Velvet Cocoa (Zero Heavy Outlines!) --- */
-:root[data-style='usagi'] {
-  --bg: #faf6ec;
-  --surface: #fffdf9;
-  --surface-raised: #ffffff;
-  --surface-muted: #f4ecda;
-  --surface-hover: #ede2ca;
-  --surface-sunken: #f5efe0;
-  --header-bg: rgba(250, 246, 236, 0.82);
-  --ink: #2f2319;
-  --muted: #826e5a;
-  --field-label: #52402f;
-  --icon-muted: #87715c;
-  --line: rgba(120, 86, 48, 0.08);
-  --line-alt: rgba(120, 86, 48, 0.065);
-  --line-strong: rgba(120, 86, 48, 0.14);
-  --line-faint: rgba(120, 86, 48, 0.045);
-  --blue: #d98b24;
-  --blue-hover: #bf7617;
-  --blue-soft: rgba(217, 139, 36, 0.11);
-  --blue-line: rgba(217, 139, 36, 0.22);
-  --accent: #d98b24;
-  --accent-strong: #bf7617;
-  --accent-secondary: #e87a90;
-  --on-accent: #ffffff;
-  --brand-bg: #d98b24;
-  --radius-control: 14px;
-  --radius-inner: 16px;
-  --radius-card: 22px;
-  --radius-dock: 26px;
-  --shadow-card: 0 6px 24px -12px rgba(110, 74, 34, 0.10), 0 1px 3px rgba(110, 74, 34, 0.04);
-  --shadow-elevated: 0 16px 40px -14px rgba(110, 74, 34, 0.14), 0 2px 8px rgba(110, 74, 34, 0.05);
-  --shadow-dock: 0 12px 32px -12px rgba(110, 74, 34, 0.14);
-  --press-ease: cubic-bezier(0.22, 1, 0.36, 1);
-  --press-ms: 140ms;
-}
-
-:root[data-style='usagi'][data-theme='dark'] {
-  --bg: #15120f;
-  --surface: #1f1a15;
-  --surface-raised: #27201a;
-  --surface-muted: #2a231c;
-  --surface-hover: #332a22;
-  --surface-sunken: #191511;
-  --header-bg: rgba(21, 18, 15, 0.82);
-  --ink: #f5ecdc;
-  --muted: #ad9a82;
-  --field-label: #dfd0ba;
-  --icon-muted: #ad9a82;
-  --line: rgba(245, 224, 190, 0.07);
-  --line-alt: rgba(245, 224, 190, 0.055);
-  --line-strong: rgba(245, 224, 190, 0.12);
-  --line-faint: rgba(245, 224, 190, 0.035);
-  --blue: #eab354;
-  --blue-hover: #f3c471;
-  --blue-soft: rgba(234, 179, 84, 0.14);
-  --blue-line: rgba(234, 179, 84, 0.24);
-  --accent: #eab354;
-  --accent-strong: #f3c471;
-  --accent-secondary: #eb8da0;
-  --on-accent: #1d150c;
-  --brand-bg: #eab354;
-  --shadow-card: inset 0 1px 0 rgba(255, 240, 215, 0.05), 0 10px 28px -14px rgba(0, 0, 0, 0.65);
-  --shadow-elevated: inset 0 1px 0 rgba(255, 240, 215, 0.07), 0 18px 44px -12px rgba(0, 0, 0, 0.75);
-  --shadow-dock: inset 0 1px 0 rgba(255, 240, 215, 0.06), 0 14px 36px -12px rgba(0, 0, 0, 0.70);
-}
+/* --- 3. PHANTOM: Persona 5 Pop-Graffiti tokens live cleanly in src/whale-stitch-themes.css --- */
 
 /* --------------------------------------------------------------------------
  * 2. Atmospheric Canvas & Typographic Breathing Room
@@ -240,13 +175,7 @@ body {
     var(--bg) !important;
 }
 
-:root[data-style='usagi'] body,
-:root[data-style='usagi'] .app-shell,
-:root[data-style='usagi'] .whale-chat-screen {
-  background:
-    radial-gradient(110% 45% at 50% -12%, rgba(234, 179, 84, 0.10) 0%, transparent 60%),
-    var(--bg) !important;
-}
+
 
 .whale-power-badge,
 .whale-usage-pills span,
@@ -613,18 +542,7 @@ select:focus {
   box-shadow: 0 8px 22px -10px rgba(46, 124, 246, 0.40), inset 0 1px 0 rgba(255, 255, 255, 0.30) !important;
 }
 
-:root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
-  background: linear-gradient(135deg, #e29b36 0%, #eab258 100%) !important;
-  color: #ffffff !important;
-  border: 0 !important;
-  border-radius: 22px 22px 6px 22px !important;
-  box-shadow: 0 8px 22px -10px rgba(190, 120, 30, 0.32) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-msg-user .whale-msg-bubble {
-  background: linear-gradient(135deg, #c98627 0%, #dea043 100%) !important;
-  color: #1c140b !important;
-  font-weight: 560;
-}
+
 
 /* Assistant Replies: Borderless Editorial Flow Across All Themes */
 .whale-msg-assistant .whale-msg-bubble {
@@ -642,12 +560,7 @@ select:focus {
   box-shadow: var(--shadow-card) !important;
 }
 
-:root[data-style='usagi'] .whale-msg-assistant .whale-msg-bubble {
-  background: var(--surface) !important;
-  border-radius: 22px 22px 22px 6px !important;
-  padding: 13px 16px !important;
-  box-shadow: var(--shadow-card) !important;
-}
+
 
 /* Remove any leftover comic bubble tails */
 .whale-msg-assistant .whale-msg-bubble::after,
@@ -768,10 +681,14 @@ select:focus {
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.9), 0 6px 20px -10px rgba(46, 124, 246, 0.18) !important;
   color: #162438 !important;
 }
-.whale-style-card[data-preview='usagi'] {
-  background: linear-gradient(135deg, #fdfaf2 0%, #f5ecda 100%) !important;
-  box-shadow: 0 6px 20px -10px rgba(130, 92, 42, 0.18) !important;
-  color: #2f2319 !important;
+.whale-style-card[data-preview='phantom'] {
+  background: linear-gradient(135deg, #16161c 0%, #24070c 68%, #e60012 145%) !important;
+  box-shadow: 3px 3px 0 #0a0a0e !important;
+  color: #ffffff !important;
+  border: 2px solid #0a0a0e !important;
+}
+.whale-style-card[data-preview='phantom'] small {
+  color: rgba(255, 255, 255, 0.84) !important;
 }
 .whale-style-card[aria-pressed='true'] {
   outline: 2px solid var(--blue);
@@ -1397,185 +1314,8 @@ select:focus {
 :root[data-style='cute'] .whale-nav-item.is-active { color: var(--blue); background: var(--lg-pill); box-shadow: var(--lg-shadow-sm); }
 
 /* ============================================================================
- * 3. USAGI — Chiikawa / Nagano Hand-Drawn Manga (Warm Sepia Ink × Pastel Wash)
+ * 3. PHANTOM — Persona 5 Pop-Graffiti SNS (Single source of truth in whale-stitch-themes.css)
  * ============================================================================ */
-:root[data-style='usagi'] {
-  --bg: #fffbf0;
-  --surface: #ffffff;
-  --surface-raised: #ffffff;
-  --surface-muted: #fff2c6;
-  --header-bg: #fff7db;
-  --nav-bg: #fff8e0;
-  --ink: #3a2618;
-  --muted: #7a5c46;
-  --line: #3a2618;
-  --line-alt: rgba(58, 38, 24, 0.20);
-  --line-strong: #3a2618;
-  --blue: #e88d14;
-  --blue-soft: #fff0a8;
-  --blue-line: #3a2618;
-  --accent: #e88d14;
-  --accent-secondary: #ff94b2;
-  --on-accent: #3a2618;
-  --ok: #98f0a4;
-  --ok-soft: #dcfce2;
-  --warn: #ffe875;
-  --warn-soft: #fff4b8;
-  --danger: #ff9ab5;
-  --danger-soft: #ffe0e9;
-  --manga-ink: #3a2618;
-  --manga-sh: 2.5px 2.5px 0 rgba(58, 38, 24, 0.88);
-  --manga-sh-sm: 1.5px 1.5px 0 rgba(58, 38, 24, 0.82);
-}
-
-:root[data-style='usagi'][data-theme='dark'] {
-  --bg: #1e1712;
-  --surface: #2c221b;
-  --surface-raised: #352920;
-  --surface-muted: #403124;
-  --header-bg: #271e17;
-  --nav-bg: #271e17;
-  --ink: #fff5df;
-  --muted: #d9be9d;
-  --line: #f3d28f;
-  --line-alt: rgba(243, 210, 143, 0.28);
-  --line-strong: #f3d28f;
-  --blue: #ffd464;
-  --blue-soft: rgba(255, 212, 100, 0.22);
-  --blue-line: #f3d28f;
-  --accent: #ffd464;
-  --accent-secondary: #ff9ab8;
-  --on-accent: #24170c;
-  --ok-soft: rgba(134, 239, 172, 0.22);
-  --warn-soft: rgba(255, 212, 100, 0.22);
-  --danger-soft: rgba(255, 154, 184, 0.22);
-  --manga-ink: #f3d28f;
-  --manga-sh: 2.5px 2.5px 0 #0a0705;
-  --manga-sh-sm: 1.5px 1.5px 0 #0a0705;
-}
-
-:root[data-style='usagi'] svg { stroke-width: 2.15; stroke-linecap: round; stroke-linejoin: round; }
-
-:root[data-style='usagi'] .whale-chat-screen,
-:root[data-style='usagi'] .app-shell {
-  background-image:
-    radial-gradient(rgba(58, 38, 24, 0.09) 1px, transparent 1px),
-    radial-gradient(circle at 92% 8%, rgba(255, 232, 117, 0.45) 0%, transparent 32%),
-    radial-gradient(circle at 8% 88%, rgba(255, 184, 206, 0.34) 0%, transparent 32%) !important;
-  background-size: 15px 15px, 100% 100%, 100% 100% !important;
-  background-color: var(--bg) !important;
-}
-
-:root[data-style='usagi'][data-theme='dark'] .whale-chat-screen,
-:root[data-style='usagi'][data-theme='dark'] .app-shell {
-  background-image:
-    radial-gradient(rgba(243, 210, 143, 0.08) 1px, transparent 1px),
-    radial-gradient(circle at 88% 10%, rgba(255, 212, 100, 0.14) 0%, transparent 36%) !important;
-  background-size: 15px 15px, 100% 100% !important;
-  background-color: var(--bg) !important;
-}
-
-:root[data-style='usagi'] .whale-chat-header {
-  width: 100% !important;
-  margin: 0 !important;
-  background: var(--header-bg) !important;
-  border-bottom: 1.8px solid var(--manga-ink) !important;
-  padding: 6px 12px !important;
-}
-:root[data-style='usagi'] .whale-chat-brand-avatar { background: #fff !important; border: 1.8px solid var(--manga-ink) !important; border-radius: 54% 46% 52% 48% / 47% 53% 47% 53% !important; box-shadow: var(--manga-sh-sm) !important; }
-:root[data-style='usagi'] .whale-chat-brand-name { font-weight: 800 !important; }
-:root[data-style='usagi'] .whale-chat-mood-pill { background: #ffe875 !important; color: #3a2618 !important; border: 1.6px solid #3a2618 !important; border-radius: 12px 15px 12px 14px !important; box-shadow: 1.5px 1.5px 0 #3a2618 !important; font-weight: 800 !important; transform: rotate(-1.5deg); }
-:root[data-style='usagi'] .whale-mood-dot { background: #ff8fb1 !important; border: 1.4px solid #3a2618 !important; }
-:root[data-style='usagi'] .whale-icon-chip { background: var(--surface) !important; border: 1.6px solid var(--manga-ink) !important; border-radius: 11px 13px 11px 12px !important; box-shadow: var(--manga-sh-sm) !important; }
-
-:root[data-style='usagi'] .whale-worker-capsule {
-  margin: 9px 14px 2px !important;
-  background: #fff4bd !important; color: #3a2618 !important;
-  border: 1.8px solid #3a2618 !important;
-  border-radius: 15px 18px 15px 16px !important;
-  box-shadow: var(--manga-sh) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-worker-capsule { background: #3b2d21 !important; color: #fff5df !important; border-color: #f3d28f !important; }
-:root[data-style='usagi'] .whale-worker-capsule-dot { background: #ff8fb1 !important; border: 1.4px solid #3a2618 !important; }
-:root[data-style='usagi'] .whale-worker-capsule-btn { background: #ffb3c8 !important; color: #3a2618 !important; border: 1.5px solid #3a2618 !important; border-radius: 9px !important; font-weight: 800 !important; }
-
-:root[data-style='usagi'] .whale-msg-steps-pill {
-  background: var(--surface);
-  border: 1.5px dashed var(--manga-ink);
-  font-weight: 600;
-}
-
-/* Hand-inked pastel watercolor speech bubbles */
-:root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
-  background: #ffe875 !important; color: #3a2618 !important; font-weight: 600 !important;
-  border: 1.9px solid #3a2618 !important;
-  border-radius: 20px 22px 5px 19px / 18px 21px 6px 22px !important;
-  box-shadow: var(--manga-sh) !important;
-  padding: 10px 14px !important;
-}
-
-:root[data-style='usagi'] .whale-msg-assistant .whale-msg-bubble {
-  background: var(--surface) !important; color: var(--ink) !important;
-  border: 1.9px solid var(--manga-ink) !important;
-  border-radius: 21px 19px 22px 5px / 18px 22px 19px 6px !important;
-  box-shadow: var(--manga-sh) !important;
-  padding: 11px 14px !important;
-}
-:root[data-style='usagi'] .whale-msg-avatar { border: 1.8px solid var(--manga-ink) !important; background: #fff !important; box-shadow: var(--manga-sh-sm) !important; }
-
-:root[data-style='usagi'] .whale-a2ui-card,
-:root[data-style='usagi'] .whale-ios-group {
-  background: var(--surface) !important;
-  border: 2px solid var(--manga-ink) !important;
-  border-radius: 18px 22px 19px 21px / 21px 18px 22px 19px !important;
-  box-shadow: 3px 3px 0 var(--manga-ink) !important;
-  overflow: hidden;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-a2ui-card,
-:root[data-style='usagi'][data-theme='dark'] .whale-ios-group { box-shadow: 3px 3px 0 #0a0705 !important; }
-:root[data-style='usagi'] .whale-a2ui-head {
-  background-color: var(--surface-muted) !important;
-  background-image: radial-gradient(rgba(58, 38, 24, 0.12) 1px, transparent 1px) !important;
-  background-size: 7px 7px !important;
-  border-bottom: 1.8px solid var(--manga-ink) !important;
-}
-:root[data-style='usagi'] .whale-a2ui-tag { background: #ffb3c8 !important; color: #3a2618 !important; border: 1.5px solid #3a2618 !important; border-radius: 8px !important; box-shadow: 1.5px 1.5px 0 #3a2618 !important; font-weight: 800 !important; transform: rotate(-2deg); }
-
-:root[data-style='usagi'] .whale-a2ui-check-row {
-  border-radius: 13px 15px 12px 14px !important; min-height: 45px; padding: 9px 12px !important;
-  background: var(--surface) !important; border: 1.6px solid var(--manga-ink) !important; box-shadow: none !important;
-}
-:root[data-style='usagi'] .whale-a2ui-check-row.is-done {
-  opacity: 1 !important; background: #fff0a8 !important; color: #3a2618 !important;
-  border: 1.9px solid #3a2618 !important; box-shadow: var(--manga-sh-sm) !important;
-}
-:root[data-style='usagi'] .whale-a2ui-check-row.is-done .whale-a2ui-check-text,
-:root[data-style='usagi'] .whale-a2ui-check-row.is-done .whale-a2ui-check-ico { text-decoration: none !important; color: #3a2618 !important; }
-
-:root[data-style='usagi'] .whale-next-chip {
-  border-radius: 13px 15px 13px 14px !important; background: var(--surface) !important;
-  border: 1.6px solid var(--manga-ink) !important; color: var(--ink) !important;
-  box-shadow: var(--manga-sh-sm) !important; font-weight: 700 !important; padding: 5px 12px !important;
-}
-
-:root[data-style='usagi'] .whale-chat-composer { border-radius: 17px 20px 16px 19px !important; background: var(--surface) !important; border: 1.9px solid var(--manga-ink) !important; box-shadow: var(--manga-sh) !important; }
-:root[data-style='usagi'] .whale-composer-icon { background: var(--surface-muted) !important; border: 1.6px solid var(--manga-ink) !important; }
-:root[data-style='usagi'] .whale-send-btn { background: #ffe875 !important; color: #3a2618 !important; border: 1.8px solid #3a2618 !important; box-shadow: 1.5px 1.5px 0 #3a2618 !important; }
-
-:root[data-style='usagi'] .whale-setting-ico { width: 32px; height: 32px; border-radius: 10px 12px 9px 11px; color: #3a2618; border: 1.7px solid #3a2618; box-shadow: 1.5px 1.5px 0 #3a2618; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; transform: rotate(-2deg); }
-:root[data-style='usagi'] .whale-setting-ico.c-blue { background: #bae6fd; }
-:root[data-style='usagi'] .whale-setting-ico.c-green { background: #bbf7d0; }
-:root[data-style='usagi'] .whale-setting-ico.c-orange { background: #fef08a; }
-:root[data-style='usagi'] .whale-setting-ico.c-purple { background: #e9d5ff; }
-
-:root[data-style='usagi'] .whale-switch { width: 48px; height: 28px; border-radius: 999px; background: var(--surface-muted); border: 1.8px solid var(--manga-ink); position: relative; cursor: pointer; flex-shrink: 0; }
-:root[data-style='usagi'] .whale-switch.is-on { background: #ffe875; border-color: #3a2618; }
-:root[data-style='usagi'] .whale-switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 20px; height: 20px; border-radius: 999px; background: #fff; border: 1.6px solid #3a2618; transition: transform 160ms cubic-bezier(0.22, 1.35, 0.36, 1); }
-:root[data-style='usagi'] .whale-switch.is-on::after { transform: translateX(20px); }
-
-:root[data-style='usagi'] .whale-bottom-nav { margin: 0 14px 8px; border-radius: 16px 18px 15px 17px; background: var(--nav-bg); border: 1.9px solid var(--manga-ink); box-shadow: var(--manga-sh); padding: 3px 6px; min-height: 38px; }
-:root[data-style='usagi'] .whale-nav-item { color: var(--muted); border-radius: 10px; height: 30px; padding: 0 14px; font-size: 12px; font-weight: 800; }
-:root[data-style='usagi'] .whale-nav-item.is-active { color: #3a2618; background: #ffe875; border: 1.6px solid #3a2618; box-shadow: 1.5px 1.5px 0 #3a2618; }
 
 /* Real app .bottom-navigation three-theme compact polish */
 :root[data-style='simple'] .bottom-navigation {
@@ -1601,19 +1341,7 @@ select:focus {
   box-shadow: var(--lg-shadow-sm) !important;
   padding: 3px 6px !important;
 }
-:root[data-style='usagi'] .bottom-navigation {
-  margin: 2px 12px 4px !important;
-  border-radius: 16px 18px 15px 17px !important;
-  background: var(--nav-bg) !important;
-  border: 1.8px solid var(--manga-ink) !important;
-  box-shadow: var(--manga-sh-sm) !important;
-  padding: 3px 6px !important;
-}
-:root[data-style='usagi'] .bottom-navigation-item.is-active {
-  background: #ffe875 !important;
-  color: #3a2618 !important;
-  border: 1.4px solid #3a2618 !important;
-}
+
 
 /* ============================================================================
  * LAYOUT AUDIT FIXES (Starter Cards, Dynamic Island, Style Picker, Voice Head, Narrow Header)

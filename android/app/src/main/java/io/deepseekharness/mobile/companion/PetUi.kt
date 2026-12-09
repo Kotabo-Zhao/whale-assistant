@@ -27,76 +27,77 @@ import kotlin.math.roundToInt
 internal class PetUi(private val context: Context) {
     val palette = AppThemePreference.palette(AppLanguage.localizedContext(context))
     val dark: Boolean = (palette.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES
-    val styleName = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+    val styleName = context.getSharedPreferences("whale-interface", 0).getString("style", "cute")
+        ?.let { if (it == "usagi") "phantom" else it } ?: "cute"
     val simple = styleName == "simple"
-    val usagi = styleName == "usagi"
+    val phantom = styleName == "phantom"
     val pixel = styleName == "pixel"
 
     val surface: Int = when {
         pixel -> Color.parseColor(if (dark) "#0E1A4A" else "#FBF7EC")
-        usagi -> Color.parseColor(if (dark) "#231D17" else "#FFFDF7")
+        phantom -> Color.parseColor(if (dark) "#17171F" else "#FFFFFF")
         simple -> Color.parseColor(if (dark) "#141517" else "#FFFFFF")
         else -> Color.parseColor(if (dark) "#111D30" else "#FFFFFF")
     }
     val canvas: Int = when {
         pixel -> Color.parseColor(if (dark) "#060917" else "#F4EDE0")
-        usagi -> Color.parseColor(if (dark) "#1D1712" else "#FFF7E2")
+        phantom -> Color.parseColor(if (dark) "#0D0D11" else "#F5F2EB")
         simple -> Color.parseColor(if (dark) "#0C0D0F" else "#F7F6F2")
         else -> Color.parseColor(if (dark) "#09111D" else "#DCEEFF")
     }
     val ink: Int = when {
         pixel -> Color.parseColor(if (dark) "#F5F0E3" else "#171C36")
-        usagi -> Color.parseColor(if (dark) "#F5ECDC" else "#3D2616")
+        phantom -> Color.parseColor(if (dark) "#FAFAFA" else "#0F0F14")
         simple -> Color.parseColor(if (dark) "#F2F2F0" else "#111214")
         else -> Color.parseColor(if (dark) "#EAF1FB" else "#0F223D")
     }
     val muted: Int = when {
         pixel -> Color.parseColor(if (dark) "#A6B2D8" else "#525978")
-        usagi -> Color.parseColor(if (dark) "#B7A28A" else "#7E624A")
+        phantom -> Color.parseColor(if (dark) "#B4B4C4" else "#52525C")
         simple -> Color.parseColor(if (dark) "#96989E" else "#6A6D73")
         else -> Color.parseColor(if (dark) "#8AA2C2" else "#5C7394")
     }
     val accent: Int = when {
         pixel -> Color.parseColor(if (dark) "#D8B467" else "#1E3A8A")
-        usagi -> Color.parseColor(if (dark) "#F0B85A" else "#D98B24")
+        phantom -> Color.parseColor(if (dark) "#FFE600" else "#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
         else -> Color.parseColor(if (dark) "#67B8FF" else "#2E7CF6")
     }
     val rose: Int = when {
         pixel -> Color.parseColor(if (dark) "#9FD3FF" else "#B83B42")
-        usagi -> Color.parseColor(if (dark) "#EB8DA0" else "#E87A90")
+        phantom -> Color.parseColor("#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
         else -> Color.parseColor(if (dark) "#F59BB9" else "#F27AA3")
     }
     val honey: Int = palette.getColor(R.color.pet_honey)
     val soft: Int = when {
         pixel -> Color.parseColor(if (dark) "#162768" else "#EBE1CB")
-        usagi -> Color.parseColor(if (dark) "#2E261E" else "#F6EDD6")
+        phantom -> Color.parseColor(if (dark) "#1F1F29" else "#EBE6DC")
         simple -> Color.parseColor(if (dark) "#1C1E22" else "#EFECE6")
         else -> Color.parseColor(if (dark) "#142238" else "#E8F0F9")
     }
     val primary: Int = when {
         pixel -> Color.parseColor(if (dark) "#D8B467" else "#1E3A8A")
-        usagi -> Color.parseColor(if (dark) "#D99634" else "#FFE478")
+        phantom -> Color.parseColor("#E60012")
         simple -> Color.parseColor(if (dark) "#F05A2B" else "#D9481E")
         else -> Color.parseColor(if (dark) "#3B8EF5" else "#2E7CF6")
     }
     val onPrimary: Int = when {
         pixel -> Color.parseColor(if (dark) "#090C1F" else "#F8F4E8")
-        usagi -> Color.parseColor(if (dark) "#1A130B" else "#3D2616")
+        phantom -> Color.parseColor("#FFFFFF")
         else -> Color.parseColor("#FFFFFF")
     }
-    // Theme-aligned stroke/border alpha (Final Fantasy silver-ivory / sumi-indigo frame, Usagi manga ink, Simple/Cute hairline)
+    // Theme-aligned stroke/border alpha (Final Fantasy frame, Persona 5 ink, Simple/Cute hairline)
     val line: Int = when {
         pixel -> Color.parseColor(if (dark) "#E6DEC8" else "#1E2752")
-        usagi -> if (dark) Color.argb(64, 217, 160, 123) else Color.argb(72, 61, 38, 22)
+        phantom -> Color.parseColor(if (dark) "#FAFAFA" else "#0D0D11")
         simple -> if (dark) Color.argb(26, 255, 255, 255) else Color.argb(24, 17, 18, 20)
         else -> if (dark) Color.argb(28, 180, 216, 255) else Color.argb(22, 15, 34, 61)
     }
     val alert: Int = palette.getColor(R.color.pet_alert)
     val answer: Int = when {
         pixel -> Color.parseColor(if (dark) "#142466" else "#F5EEDC")
-        usagi -> Color.parseColor(if (dark) "#28211A" else "#FFFBF0")
+        phantom -> Color.parseColor(if (dark) "#1A1A23" else "#FFFFFF")
         simple -> Color.parseColor(if (dark) "#18191C" else "#F7F6F2")
         else -> Color.parseColor(if (dark) "#16263F" else "#F4F8FD")
     }
@@ -107,11 +108,11 @@ internal class PetUi(private val context: Context) {
     fun shape(fill: Int, radius: Int, stroke: Int? = null) = GradientDrawable().apply {
         setColor(fill)
         cornerRadius = when {
-            pixel -> 0f
+            pixel || phantom -> 0f
             simple -> dp(minOf(6, radius)).toFloat()
             else -> dp(radius).toFloat()
         }
-        if (stroke != null) setStroke(if (pixel) dp(2) else 1, stroke)
+        if (stroke != null) setStroke(if (pixel || phantom) dp(2) else 1, stroke)
     }
 
     fun action(fill: Int, radius: Int, stroke: Int? = null) =
@@ -146,7 +147,7 @@ internal class PetUi(private val context: Context) {
         }
         row.background = GradientDrawable().apply {
             setColor(surface)
-            val r = dp(if (pixel) 0 else if (simple) 18 else 24).toFloat()
+            val r = dp(if (pixel || phantom) 0 else if (simple) 18 else 24).toFloat()
             cornerRadii = floatArrayOf(r, r, r, r, 0f, 0f, 0f, 0f)
         }
         if (simple) {

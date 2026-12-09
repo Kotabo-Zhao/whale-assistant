@@ -21,7 +21,7 @@ class WhaleEmotionEngineTest {
 
     @Test
     fun `praise and playful banter cultivate bond level and playfulness`() {
-        var state = WhaleEmotionEngine.defaultState("u1", "乌萨奇")
+        var state = WhaleEmotionEngine.defaultState("p5", "怪盗团")
         repeat(4) {
             state = WhaleEmotionEngine.evolveFromTurn(state, "哈哈太可爱了，谢谢你真厉害！", hourOfDay = 15)
         }

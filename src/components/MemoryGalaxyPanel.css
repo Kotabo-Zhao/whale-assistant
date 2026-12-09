@@ -35,10 +35,18 @@
   --mg-tag-border: rgba(148, 163, 184, 0.26);
 }
 
-:root[data-style='usagi'] .mg-panel {
-  --mg-accent: #f59e0b;
-  --mg-accent-2: #ec4899;
-  --mg-orbit: rgba(58, 39, 24, 0.22);
+:root[data-style='phantom'] .mg-panel {
+  --mg-accent: #e60012;
+  --mg-accent-2: #ffe600;
+  --mg-orbit: rgba(230, 0, 18, 0.28);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, rgba(230, 0, 18, 0.10), rgba(13, 13, 17, 0.04) 55%, var(--surface) 100%);
+}
+
+:root[data-style='phantom'][data-theme='dark'] .mg-panel {
+  --mg-accent: #e60012;
+  --mg-accent-2: #ffe600;
+  --mg-orbit: rgba(255, 230, 0, 0.26);
+  --mg-canvas-bg: radial-gradient(circle at 50% 34%, #2b0910 0%, #12090d 62%, #0a0a0e 100%);
 }
 
 :root[data-style='pixel'] .mg-panel {
@@ -134,12 +142,13 @@
   box-shadow: 0 10px 26px rgba(15, 23, 42, 0.08);
 }
 
-:root[data-style='usagi'] .mg-canvas-card,
-:root[data-style='usagi'] .mg-detail-box,
-:root[data-style='usagi'] .mg-diff-box,
-:root[data-style='usagi'] .mg-mem-card {
-  border-width: 2px;
-  box-shadow: 3px 3px 0 var(--line);
+:root[data-style='phantom'] .mg-canvas-card,
+:root[data-style='phantom'] .mg-detail-box,
+:root[data-style='phantom'] .mg-diff-box,
+:root[data-style='phantom'] .mg-mem-card {
+  border-radius: 0;
+  border: 2.5px solid var(--p5-ink, #0d0d11);
+  box-shadow: var(--p5-sh, 4px 4px 0 #0d0d11);
 }
 
 :root[data-style='pixel'] .mg-canvas-card,

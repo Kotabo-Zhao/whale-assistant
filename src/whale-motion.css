@@ -35,8 +35,8 @@
   --motion-press: cubic-bezier(0.34, 1.56, 0.64, 1);
 }
 
-/* 3. Usagi — Nagano Comic Zine (snappy comic-book pop & sticker bounce) */
-:root[data-style='usagi'] {
+/* 3. Phantom — Persona 5 Pop-Graffiti (snappy slanted cut-in & comic slam) */
+:root[data-style='phantom'] {
   --motion-fast: 110ms;
   --motion-normal: 220ms;
   --motion-slow: 320ms;
@@ -89,7 +89,7 @@
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1); }
 }
 
-@keyframes whale-usagi-pop {
+@keyframes whale-phantom-slam {
   0% { opacity: 0; transform: translate3d(0, 10px, 0) scale(0.90) rotate(-1.5deg); }
   65% { opacity: 1; transform: translate3d(0, -2px, 0) scale(1.03) rotate(0.6deg); }
   100% { opacity: 1; transform: translate3d(0, 0, 0) scale(1) rotate(0deg); }
@@ -100,7 +100,7 @@
   50% { transform: translate3d(0, -5px, 0) rotate(-1.2deg); }
 }
 
-@keyframes whale-usagi-idle {
+@keyframes whale-phantom-idle {
   0%, 82%, 100% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
   88% { transform: translate3d(0, -5px, 0) rotate(-4deg) scale(1.04); }
   94% { transform: translate3d(0, 0, 0) rotate(2deg) scale(0.98); }
@@ -150,7 +150,7 @@
   100% { transform: translate3d(0, 0, 0) rotate(0deg); }
 }
 
-@keyframes whale-usagi-hop {
+@keyframes whale-phantom-kick {
   0% { transform: translate3d(0, 0, 0) rotate(0deg) scale(1); }
   36% { transform: translate3d(0, -4px, 0) rotate(-7deg) scale(1.09); }
   72% { transform: translate3d(0, 0.5px, 0) rotate(3deg) scale(0.97); }
@@ -306,8 +306,8 @@ select {
   transform: scale(0.948);
 }
 
-/* Usagi uses downward sticker press instead of generic scale shrink */
-:root[data-style='usagi'] button:not(.bottom-navigation-item):not(.sidebar-item):active {
+/* Phantom uses crisp diagonal comic-slam press into hard ink shadow */
+:root[data-style='phantom'] button:not(.bottom-navigation-item):not(.sidebar-item):active {
   transform: translate3d(0, 2px, 0);
 }
 
@@ -342,8 +342,8 @@ body,
   animation: whale-chan-float 3.6s ease-in-out infinite;
 }
 
-:root[data-style='usagi'] .whale-chat-hero-mark {
-  animation: whale-usagi-idle 4.2s ease-in-out infinite;
+:root[data-style='phantom'] .whale-chat-hero-mark {
+  animation: whale-phantom-idle 4.2s ease-in-out infinite;
 }
 
 :root[data-style='cute'] .whale-hero-stage::before {
@@ -378,19 +378,19 @@ body,
 :root[data-style='cute'] .whale-starter-card:nth-child(3) { animation-delay: 230ms; }
 :root[data-style='cute'] .whale-starter-card:nth-child(4) { animation-delay: 275ms; }
 
-/* Usagi Comic-Sticker Stagger */
-:root[data-style='usagi'] .whale-cute-greeting,
-:root[data-style='usagi'] .whale-chat-empty h2 {
-  animation: whale-usagi-pop 300ms var(--motion-spring) 45ms backwards;
+/* Phantom Calling-Card Stagger */
+:root[data-style='phantom'] .whale-cute-greeting,
+:root[data-style='phantom'] .whale-chat-empty h2 {
+  animation: whale-phantom-slam 300ms var(--motion-spring) 45ms backwards;
 }
-:root[data-style='usagi'] .whale-hub-pill,
-:root[data-style='usagi'] .whale-starter-card {
-  animation: whale-usagi-pop 320ms var(--motion-spring) backwards;
+:root[data-style='phantom'] .whale-hub-pill,
+:root[data-style='phantom'] .whale-starter-card {
+  animation: whale-phantom-slam 320ms var(--motion-spring) backwards;
 }
-:root[data-style='usagi'] .whale-starter-card:nth-child(1) { animation-delay: 90ms; }
-:root[data-style='usagi'] .whale-starter-card:nth-child(2) { animation-delay: 135ms; }
-:root[data-style='usagi'] .whale-starter-card:nth-child(3) { animation-delay: 180ms; }
-:root[data-style='usagi'] .whale-starter-card:nth-child(4) { animation-delay: 225ms; }
+:root[data-style='phantom'] .whale-starter-card:nth-child(1) { animation-delay: 90ms; }
+:root[data-style='phantom'] .whale-starter-card:nth-child(2) { animation-delay: 135ms; }
+:root[data-style='phantom'] .whale-starter-card:nth-child(3) { animation-delay: 180ms; }
+:root[data-style='phantom'] .whale-starter-card:nth-child(4) { animation-delay: 225ms; }
 
 /* Simple Precision Glide Stagger */
 :root[data-style='simple'] .whale-chat-empty h2 {
@@ -409,7 +409,7 @@ body,
  * Chat Elements: Avatars, Chips, Plan Bar, Composer, Voice & Streaming Caret
  * -------------------------------------------------------------------------- */
 :root[data-style='cute'] .whale-msg-inline-avatar,
-:root[data-style='usagi'] .whale-msg-inline-avatar {
+:root[data-style='phantom'] .whale-msg-inline-avatar {
   animation: whale-avatar-pop 320ms var(--motion-spring) backwards;
 }
 
@@ -506,12 +506,14 @@ body,
   box-shadow: 0 0 8px rgba(27, 126, 242, 0.45);
 }
 
-:root[data-style='usagi'] .whale-streaming > :last-child::after {
+:root[data-style='phantom'] .whale-streaming > :last-child::after {
   width: 8px;
   height: 8px;
   border-radius: 999px;
-  background: #f59e0b;
-  border: 1.2px solid #5c3a1b;
+  background: #e60012;
+  border: 1.4px solid #ffe600;
+  border-radius: 0;
+  transform: skewX(-10deg);
 }
 
 :root[data-style='pixel'] .whale-streaming > :last-child::after {
@@ -573,11 +575,11 @@ body,
   transform: scale(1.12) rotate(-6deg);
 }
 
-:root[data-style='usagi'] .whale-icon-chip.is-active svg,
-:root[data-style='usagi'] .whale-icon-chip.is-active img,
-:root[data-style='usagi'] .bottom-navigation-item.is-active svg,
-:root[data-style='usagi'] .bottom-navigation-item.is-active img {
-  animation: whale-usagi-hop 380ms var(--motion-spring);
+:root[data-style='phantom'] .whale-icon-chip.is-active svg,
+:root[data-style='phantom'] .whale-icon-chip.is-active img,
+:root[data-style='phantom'] .bottom-navigation-item.is-active svg,
+:root[data-style='phantom'] .bottom-navigation-item.is-active img {
+  animation: whale-phantom-kick 380ms var(--motion-spring);
 }
 
 .whale-thinking-bar,
@@ -647,7 +649,7 @@ body,
   }
 }
 :root[data-power-profile='eco'] .whale-chan-float,
-:root[data-power-profile='eco'] .whale-usagi-idle,
+:root[data-power-profile='eco'] .whale-phantom-idle,
 :root[data-power-profile='eco'] .whale-halo-breathe {
   animation: none !important;
 }
@@ -660,7 +662,7 @@ body,
  * `prefers-reduced-motion: reduce`. Each theme moves like its own material:
  *   1. simple — Classic iOS critically damped fluid glide (zero overshoot)
  *   2. cute   — Liquid Glass buoyant spring + prismatic specular light sweep
- *   3. usagi  — Chiikawa manga pop + physical stamp press-into-shadow
+ *   3. phantom — Persona 5 slanted cut-in pop + physical comic-slam press
  * ============================================================================ */
 
 /* --- Keyframes --- */
@@ -773,35 +775,35 @@ body,
 }
 :root[data-style='cute'] .page-pane:not(.is-hidden) { animation: whale-liquid-bubble-in 260ms cubic-bezier(0.34, 1.36, 0.64, 1); }
 
-/* --- 3. USAGI (Chiikawa Manga Pop + Physical Stamp Press) --- */
-:root[data-style='usagi'] .whale-msg {
+/* --- 3. PHANTOM (Persona 5 Slanted Cut-In + Comic Slam Press) --- */
+:root[data-style='phantom'] .whale-msg {
   animation: whale-manga-pop-in 300ms cubic-bezier(0.22, 1.42, 0.36, 1) both;
 }
-:root[data-style='usagi'] .whale-chat-brand-avatar {
+:root[data-style='phantom'] .whale-chat-brand-avatar {
   animation: whale-manga-hop 3.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
   will-change: transform;
 }
-:root[data-style='usagi'] .whale-a2ui-check-row,
-:root[data-style='usagi'] .whale-next-chip,
-:root[data-style='usagi'] .whale-icon-chip,
-:root[data-style='usagi'] .whale-send-btn,
-:root[data-style='usagi'] .whale-worker-capsule-btn,
-:root[data-style='usagi'] .whale-nav-item {
+:root[data-style='phantom'] .whale-a2ui-check-row,
+:root[data-style='phantom'] .whale-next-chip,
+:root[data-style='phantom'] .whale-icon-chip,
+:root[data-style='phantom'] .whale-send-btn,
+:root[data-style='phantom'] .whale-worker-capsule-btn,
+:root[data-style='phantom'] .whale-nav-item {
   transition: transform 110ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 110ms ease, background-color 120ms ease;
 }
-:root[data-style='usagi'] .whale-a2ui-check-row.is-done {
+:root[data-style='phantom'] .whale-a2ui-check-row.is-done {
   animation: whale-manga-wiggle 260ms cubic-bezier(0.22, 1.4, 0.36, 1);
 }
 /* Tactile comic stamp press: collapses into hard offset ink shadow */
-:root[data-style='usagi'] .whale-a2ui-check-row:active,
-:root[data-style='usagi'] .whale-next-chip:active,
-:root[data-style='usagi'] .whale-icon-chip:active,
-:root[data-style='usagi'] .whale-send-btn:active,
-:root[data-style='usagi'] .whale-worker-capsule-btn:active {
+:root[data-style='phantom'] .whale-a2ui-check-row:active,
+:root[data-style='phantom'] .whale-next-chip:active,
+:root[data-style='phantom'] .whale-icon-chip:active,
+:root[data-style='phantom'] .whale-send-btn:active,
+:root[data-style='phantom'] .whale-worker-capsule-btn:active {
   transform: translate3d(2px, 2px, 0) !important;
   box-shadow: 0 0 0 transparent !important;
 }
-:root[data-style='usagi'] .page-pane:not(.is-hidden) { animation: whale-manga-pop-in 240ms cubic-bezier(0.22, 1.35, 0.36, 1); }
+:root[data-style='phantom'] .page-pane:not(.is-hidden) { animation: whale-manga-pop-in 240ms cubic-bezier(0.22, 1.35, 0.36, 1); }
 
 /* --- 4. PIXEL (Final Fantasy Stepped JRPG Window Snap & Glove Pointer Cadence) --- */
 :root[data-style='pixel'] .whale-msg {

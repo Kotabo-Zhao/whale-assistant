@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef } from 'react'
 
-export type ProceduralBotStyle = 'simple' | 'cute' | 'pixel'
+export type ProceduralBotStyle = 'simple' | 'cute' | 'phantom' | 'pixel'
 export type ProceduralBotState = 'thinking' | 'searching' | 'working' | 'phone' | 'confirm'
 
 class Spring {
@@ -203,6 +203,102 @@ function drawCute(state: ProceduralBotState, f: FrameState, uid: string): string
   )
 }
 
+function drawPhantom(state: ProceduralBotState, f: FrameState): string {
+  // Persona 5 Phantom Thieves Pop-Graffiti Procedural Sprite
+  const ink = '#0a0a0e'
+  const crim = '#e60012'
+  const white = '#ffffff'
+  const yellow = '#ffe600'
+
+  const bounce = Math.sin(f.t * (state === 'working' ? 8.5 : 4.2)) * 2.6
+  const sway = (-6 + f.tilt * 0.65 + Math.sin(f.t * 2.8) * 2.4).toFixed(1)
+  const starSpin = ((f.t * (state === 'working' ? 90 : 32)) % 360).toFixed(1)
+  const cx = 50 + f.yaw * 3
+  const cy = 50 + bounce
+  const eyeSlide = f.eyeX * 3.2
+  const eyeScaleY = Math.max(0.18, 1 - f.blink * 0.9)
+
+  // Rotating crimson jagged 5-point Phantom Star backdrop
+  const starPts = '50,12 60,36 86,38 66,54 73,80 50,65 27,80 34,54 14,38 40,36'
+
+  let stateFx = ''
+  if (state === 'thinking') {
+    const qBob = (Math.sin(f.t * 5) * 3).toFixed(1)
+    stateFx =
+      `<g transform="translate(86 ${(24 + Number(qBob)).toFixed(1)}) rotate(11)">` +
+      `<polygon points="-10,-12 12,-10 10,12 -12,10" fill="${ink}"/>` +
+      `<polygon points="-8,-10 10,-8 8,10 -10,8" fill="${yellow}"/>` +
+      `<text x="-4" y="5" font-size="14" font-weight="900" font-style="italic" fill="${ink}">?</text>` +
+      '</g>' +
+      `<polygon points="18,74 21,80 28,81 22.5,85 24,91 18,87.5 12,91 13.5,85 8,81 15,80" fill="${white}" stroke="${ink}" stroke-width="1.8"/>`
+  } else if (state === 'searching') {
+    // Metaverse crimson lock-on radar reticle sweeping
+    const rx = (50 + Math.sin(f.t * 4.4) * 26).toFixed(1)
+    const ry = (50 + Math.cos(f.t * 3.2) * 14).toFixed(1)
+    stateFx =
+      `<g transform="translate(${rx} ${ry})">` +
+      `<polygon points="0,-13 13,0 0,13 -13,0" fill="none" stroke="${yellow}" stroke-width="2.4"/>` +
+      `<line x1="-17" y1="0" x2="-7" y2="0" stroke="${white}" stroke-width="2"/>` +
+      `<line x1="7" y1="0" x2="17" y2="0" stroke="${white}" stroke-width="2"/>` +
+      `<circle cx="0" cy="0" r="3" fill="${crim}" stroke="${ink}" stroke-width="1.2"/>` +
+      '</g>'
+  } else if (state === 'working') {
+    // Slanted P5 All-Out Attack comic slash bars + yellow action sparks
+    const s1 = ((f.t * 45) % 24)
+    const s2 = (((f.t * 45) + 12) % 24)
+    stateFx =
+      `<polygon points="${(78 + s1 * 0.4).toFixed(1)},18 ${(98 + s1 * 0.4).toFixed(1)},12 ${(94 + s1 * 0.4).toFixed(1)},21 ${(74 + s1 * 0.4).toFixed(1)},26" fill="${yellow}" stroke="${ink}" stroke-width="1.6"/>` +
+      `<polygon points="${(76 + s2 * 0.35).toFixed(1)},68 ${(100 + s2 * 0.35).toFixed(1)},60 ${(96 + s2 * 0.35).toFixed(1)},70 ${(72 + s2 * 0.35).toFixed(1)},77" fill="${white}" stroke="${ink}" stroke-width="1.6"/>` +
+      `<polygon points="10,22 24,14 21,23 8,30" fill="${crim}" stroke="${ink}" stroke-width="1.5"/>`
+  } else if (state === 'phone') {
+    // Popping P5 SNS red speech card
+    const pop = 0.85 + Math.max(0, Math.sin(f.t * 5.2)) * 0.22
+    stateFx =
+      `<g transform="translate(87 42) scale(${pop.toFixed(2)}) rotate(8)">` +
+      `<polygon points="-14,-14 14,-16 12,10 0,10 -8,18 -5,10 -14,10" fill="${ink}"/>` +
+      `<polygon points="-11,-11 11,-13 9,7 -1,7 -5,12 -3,7 -11,7" fill="${crim}"/>` +
+      `<rect x="-8" y="-6" width="14" height="3.2" fill="${white}"/>` +
+      `<rect x="-8" y="0" width="9" height="3" fill="${yellow}"/>` +
+      '</g>'
+  } else {
+    // Explosive Calling Card [!] Flash
+    const pulse = (1 + Math.sin(f.t * 7) * 0.08).toFixed(2)
+    stateFx =
+      `<g transform="translate(88 26) scale(${pulse}) rotate(12)">` +
+      `<polygon points="-11,-15 12,-13 10,14 -12,12" fill="${ink}"/>` +
+      `<polygon points="-8.5,-12.5 9.5,-10.5 7.8,11.5 -9.5,9.5" fill="${crim}"/>` +
+      `<polygon points="-2.5,-9 3.5,-9 2,2 -1.5,2" fill="${yellow}"/>` +
+      `<rect x="-2" y="4.5" width="4.2" height="4.2" fill="${white}"/>` +
+      '</g>'
+  }
+
+  return (
+    `<g transform="translate(50 52) rotate(${starSpin}) translate(-50 -52)">` +
+    `<polygon points="${starPts}" fill="${ink}" transform="translate(3 3)"/>` +
+    `<polygon points="${starPts}" fill="${crim}" stroke="${ink}" stroke-width="2.6"/>` +
+    '</g>' +
+    `<g transform="translate(${cx.toFixed(1)} ${cy.toFixed(1)}) rotate(${sway}) translate(-50 -50)">` +
+    // Tilted Phantom Top-Hat silhouette behind mask
+    `<polygon points="31,38 37,16 66,15 72,36 81,35 79,42 22,45 21,39" fill="${ink}"/>` +
+    `<polygon points="35,33 69,31 70,36 34,38" fill="${crim}"/>` +
+    `<polygon points="36,31 68,29 69,32 35,34" fill="${yellow}"/>` +
+    // Iconic White Masquerade Mask with sharp upswept wingtips
+    `<polygon points="50,47 64,41 85,36 78,54 71,65 59,68 50,62 41,68 29,65 22,54 15,36 36,41" fill="${ink}" transform="translate(3 3)"/>` +
+    `<polygon points="50,47 64,41 85,36 78,54 71,65 59,68 50,62 41,68 29,65 22,54 15,36 36,41" fill="${white}" stroke="${ink}" stroke-width="2.8" stroke-linejoin="miter"/>` +
+    // Sharp angular eye cutouts with animated crimson iris flash
+    `<g transform="translate(0 54) scale(1 ${eyeScaleY.toFixed(2)}) translate(0 -54)">` +
+    `<polygon points="27,48 44,52 41,59 30,57" fill="${ink}"/>` +
+    `<polygon points="73,48 56,52 59,59 70,57" fill="${ink}"/>` +
+    `<polygon points="${(32 + eyeSlide).toFixed(1)},51 ${(41 + eyeSlide).toFixed(1)},53 ${(39 + eyeSlide).toFixed(1)},56.5 ${(33 + eyeSlide).toFixed(1)},55.5" fill="${crim}"/>` +
+    `<polygon points="${(68 + eyeSlide).toFixed(1)},51 ${(59 + eyeSlide).toFixed(1)},53 ${(61 + eyeSlide).toFixed(1)},56.5 ${(67 + eyeSlide).toFixed(1)},55.5" fill="${crim}"/>` +
+    `<circle cx="${(37 + eyeSlide).toFixed(1)}" cy="54" r="1.5" fill="${white}"/>` +
+    `<circle cx="${(63 + eyeSlide).toFixed(1)}" cy="54" r="1.5" fill="${white}"/>` +
+    '</g>' +
+    '</g>' +
+    stateFx
+  )
+}
+
 function drawPixel(state: ProceduralBotState, f: FrameState): string {
   // Final Fantasy × Yoshitaka Amano 16-Bit Floating Faceted Crystal & Filigree Sprite
   const ink = '#070a1c'
@@ -348,7 +444,9 @@ export function ProceduralWaitingBot({
           ? drawSimple(state, f, uid)
           : style === 'cute'
             ? drawCute(state, f, uid)
-            : drawPixel(state, f)
+            : style === 'phantom'
+              ? drawPhantom(state, f)
+              : drawPixel(state, f)
     }
 
     if (reduced) {

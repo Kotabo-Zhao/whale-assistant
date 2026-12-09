@@ -14,14 +14,15 @@ import kotlin.math.sin
 
 /**
  * 桌宠端 3 套主题 × 10 种状态独立极简微光矢量动画（60 FPS 原生 Canvas）：
- * - usagi（乌萨奇）：暖金长兔耳/兔耳气泡/讨伐棒星芒/金星/小旗
+ * - phantom（怪盗团·女神异闻录 5）：绯红锯齿五角星 / 怪盗白面具剪影 / 预告信锐角闪光
  * - cute（鲸鱼娘）：海蓝鲸尾水泡/双层海浪/航海罗盘/珍珠光晕
  * - simple（极简）：Grok 同款六瓣星花/菱形棱镜/声呐雷达/双齿轮
  */
 internal class WhaleVectorStatusView(context: Context) : View(context) {
     private val stylePref = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
     private val baseColor = when (stylePref) {
-        "usagi" -> Color.parseColor("#F59E0B")
+        "phantom" -> Color.parseColor("#E60012")
+        "pixel" -> Color.parseColor("#D8B467")
         "cute" -> Color.parseColor("#38BDF8")
         else -> Color.parseColor("#2DD4BF")
     }
@@ -162,13 +163,18 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
                 drawSpokes(canvas, cx + r * 0.36f, cy + r * 0.26f, r * 0.38f, -ang * 1.25f, 6)
             }
             "analyzing", "reasoning" -> {
-                if (stylePref == "usagi") {
-                    // 乌萨奇兔耳气泡 + 跳动三点
-                    rect.set(cx - r * 0.9f, cy - r * 0.45f, cx + r * 0.9f, cy + r * 0.78f)
-                    canvas.drawRoundRect(rect, r * 0.45f, r * 0.45f, strokePaint)
+                if (stylePref == "phantom") {
+                    // 怪盗团预告信斜切对话卡 + 跃动三点
+                    path.reset()
+                    path.moveTo(cx - r * 0.92f, cy - r * 0.48f)
+                    path.lineTo(cx + r * 0.96f, cy - r * 0.62f)
+                    path.lineTo(cx + r * 0.84f, cy + r * 0.62f)
+                    path.lineTo(cx - r * 0.88f, cy + r * 0.72f)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
                     for (i in -1..1) {
-                        val lift = sin(rad * 2.0 + i * 1.1).toFloat() * r * 0.14f
-                        canvas.drawCircle(cx + i * r * 0.4f, cy + r * 0.16f - lift, sw * 0.75f, fillPaint)
+                        val lift = sin(rad * 2.2 + i * 1.1).toFloat() * r * 0.16f
+                        canvas.drawCircle(cx + i * r * 0.4f, cy + r * 0.08f - lift, sw * 0.78f, fillPaint)
                     }
                 } else if (stylePref == "cute") {
                     // 鲸鱼娘双层海浪波纹
@@ -192,15 +198,20 @@ internal class WhaleVectorStatusView(context: Context) : View(context) {
                 }
             }
             else -> {
-                if (stylePref == "usagi") {
-                    // 乌萨奇长兔耳轻晃 + 顶部小星点
-                    canvas.save(); canvas.rotate(rock, cx, cy + r * 0.3f)
-                    rect.set(cx - r * 0.46f, cy - r * 0.98f, cx - r * 0.08f, cy + r * 0.15f)
-                    canvas.drawRoundRect(rect, r * 0.22f, r * 0.22f, strokePaint)
-                    rect.set(cx + r * 0.08f, cy - r * 0.98f, cx + r * 0.46f, cy + r * 0.15f)
-                    canvas.drawRoundRect(rect, r * 0.22f, r * 0.22f, strokePaint)
-                    rect.set(cx - r * 0.75f, cy - r * 0.08f, cx + r * 0.75f, cy + r * 0.92f)
-                    canvas.drawArc(rect, 0f, 180f, false, softPaint)
+                if (stylePref == "phantom") {
+                    // 怪盗团尖翼面具剪影轻摆
+                    canvas.save(); canvas.rotate(rock, cx, cy)
+                    path.reset()
+                    path.moveTo(cx - r * 0.95f, cy - r * 0.42f)
+                    path.lineTo(cx, cy - r * 0.08f)
+                    path.lineTo(cx + r * 0.95f, cy - r * 0.42f)
+                    path.lineTo(cx + r * 0.72f, cy + r * 0.42f)
+                    path.lineTo(cx, cy + r * 0.18f)
+                    path.lineTo(cx - r * 0.72f, cy + r * 0.42f)
+                    path.close()
+                    canvas.drawPath(path, strokePaint)
+                    canvas.drawCircle(cx - r * 0.36f, cy + r * 0.04f, sw * 0.8f, fillPaint)
+                    canvas.drawCircle(cx + r * 0.36f, cy + r * 0.04f, sw * 0.8f, fillPaint)
                     canvas.restore()
                 } else if (stylePref == "cute") {
                     // 鲸鱼娘轻摆尾鳍 + 冒升小水泡

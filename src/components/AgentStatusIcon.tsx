@@ -78,38 +78,25 @@ export function AgentStatusIcon({ style, category }: AgentStatusIconProps) {
     )
   }
 
-  if (style === 'usagi') {
+  if (style === 'phantom') {
     const isScan = cat === 'web' || cat === 'phone' || cat === 'memory'
-    const isThinking = cat === 'thinking' || cat === 'reasoning'
     return (
       <svg className={cls} viewBox="0 0 24 24" width="24" height="24" aria-hidden="true">
         <g className="gv-bob">
-          {/* 轻晃的长兔耳 */}
-          <g className="gv-ear-l">
-            <path className="gv-main" d="M8.8 10.6C7.6 6.2 8.2 2.8 9.8 2.8C11.1 2.8 11.4 6.2 10.9 10.2" fill="none" strokeWidth="1.7" strokeLinecap="round" />
-          </g>
-          <g className="gv-ear-r">
-            <path className="gv-main" d="M15.2 10.6C16.4 6.2 15.8 2.8 14.2 2.8C12.9 2.8 12.6 6.2 13.1 10.2" fill="none" strokeWidth="1.7" strokeLinecap="round" />
-          </g>
-          {/* 圆润兔兔脸 */}
-          <ellipse className="gv-main" cx="12" cy="15.2" rx="6.6" ry="5.4" fill="none" strokeWidth="1.7" />
-          {/* 会眨眼/扫视的豆豆眼 */}
+          {/* P5 绯红锯齿五角星底纹 */}
+          <polygon points="12,1.5 14.8,8 22,8.2 16.4,12.8 18.6,19.8 12,15.8 5.4,19.8 7.6,12.8 2,8.2 9.2,8" fill="#e60012" stroke="#0a0a0e" strokeWidth="1.4" />
+          {/* 怪盗团白色尖翼面具 */}
+          <polygon points="3.2,8.8 12,11.2 20.8,8.8 18.2,15.6 12,13.6 5.8,15.6" fill="#ffffff" stroke="#0a0a0e" strokeWidth="1.5" strokeLinejoin="miter" />
+          {/* 锐利黑红眼瞳 */}
           <g className={isScan ? 'gv-eye-scan' : 'gv-blink-eye'}>
-            <circle className="gv-fill" cx="9.6" cy="14.6" r="1.15" />
-            <circle className="gv-fill" cx="14.4" cy="14.6" r="1.15" />
+            <polygon points="6.6,10.8 10.6,11.8 9.8,13.5 7.2,13" fill="#0a0a0e" />
+            <polygon points="17.4,10.8 13.4,11.8 14.2,13.5 16.8,13" fill="#0a0a0e" />
+            <circle cx="8.8" cy="12.2" r="0.85" fill="#e60012" />
+            <circle cx="15.2" cy="12.2" r="0.85" fill="#e60012" />
           </g>
-          {/* 暖粉腮红 */}
-          <ellipse fill="#ff94b2" cx="7.6" cy="16.2" rx="1.25" ry="0.7" opacity="0.72" />
-          <ellipse fill="#ff94b2" cx="16.4" cy="16.2" rx="1.25" ry="0.7" opacity="0.72" />
-          {/* 软萌小嘴巴 */}
-          <path className="gv-main" d="M11 16.4Q12 17.3 13 16.4" fill="none" strokeWidth="1.35" strokeLinecap="round" />
         </g>
-        {/* 思绪小金星 */}
-        {isThinking ? (
-          <path className="gv-fill gv-float-1" d="M19.8 3.6L20.3 5L21.7 5.5L20.3 6L19.8 7.4L19.3 6L17.9 5.5L19.3 5Z" />
-        ) : (
-          <circle className="gv-fill gv-float-2" cx="19.8" cy="6.2" r="1.3" />
-        )}
+        {/* 预告信明黄星芒 */}
+        <polygon className="gv-float-1" points="20,2 21,4.2 23.2,4.5 21.4,6 21.9,8.2 20,7 18.1,8.2 18.6,6 16.8,4.5 19,4.2" fill="#ffe600" stroke="#0a0a0e" strokeWidth="0.9" />
       </svg>
     )
   }

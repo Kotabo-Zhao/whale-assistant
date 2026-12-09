@@ -2272,90 +2272,7 @@
   flex-shrink: 0;
   filter: drop-shadow(0 2px 5px rgba(15, 23, 42, 0.22));
 }
-:root[data-style='usagi'] .whale-chat-header.is-minimal {
-  background: rgba(255, 253, 244, 0.92) !important;
-  border-bottom-color: rgba(245, 158, 11, 0.24) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-chat-header.is-minimal {
-  background: rgba(26, 19, 13, 0.92) !important;
-  border-bottom-color: rgba(251, 191, 36, 0.20) !important;
-}
-:root[data-style='usagi']:not([data-theme='dark']) .whale-msg-assistant .whale-msg-bubble {
-  background: linear-gradient(180deg, #fffef9 0%, #fff8dc 100%) !important;
-  color: #3b2613 !important;
-  border: 1px solid rgba(245, 158, 11, 0.42) !important;
-  box-shadow: 0 4px 14px rgba(180, 115, 24, 0.09) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-msg-assistant .whale-msg-bubble {
-  background: #281e14 !important;
-  color: #fef3c7 !important;
-  border: 1px solid #574028 !important;
-  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.34) !important;
-}
-:root[data-style='usagi'] .whale-msg-user .whale-msg-bubble {
-  background: linear-gradient(135deg, #fbbf24 0%, #f59e0b 100%) !important;
-  color: #2b1a08 !important;
-  font-weight: 500;
-}
-:root[data-style='usagi'] .whale-user-edit-btn {
-  color: rgba(43, 26, 8, 0.65);
-}
-:root[data-style='usagi'] .whale-kimi-wait-bar {
-  background: linear-gradient(120deg, rgba(251, 191, 36, 0.16) 0%, rgba(254, 243, 199, 0.55) 50%, rgba(251, 191, 36, 0.16) 100%) !important;
-  border-color: rgba(245, 158, 11, 0.45) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-kimi-wait-bar {
-  background: linear-gradient(120deg, rgba(44, 32, 20, 0.96) 0%, rgba(62, 44, 25, 0.92) 50%, rgba(44, 32, 20, 0.96) 100%) !important;
-  border-color: rgba(251, 191, 36, 0.36) !important;
-}
-:root[data-style='usagi'] .whale-kimi-status-text {
-  color: #78350f !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-kimi-status-text {
-  color: #fde68a !important;
-}
-:root[data-style='usagi'] .whale-ocean-wave i {
-  background: #f59e0b !important;
-}
-:root[data-style='usagi'] .whale-ocean-wave i:nth-child(2) { background: #fbbf24 !important; }
-:root[data-style='usagi'] .whale-ocean-wave i:nth-child(3) { background: #fb923c !important; }
-:root[data-style='usagi'] .whale-chat-composer {
-  border: 1.5px solid rgba(245, 158, 11, 0.52) !important;
-  background: linear-gradient(180deg, #fffef9 0%, #fff8dc 100%) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-chat-composer {
-  border-color: rgba(251, 191, 36, 0.34) !important;
-  background: linear-gradient(180deg, #2a1f14 0%, #211810 100%) !important;
-}
-:root[data-style='usagi'] .whale-send-btn {
-  background: #f59e0b !important;
-  color: #2b1a08 !important;
-}
-:root[data-style='usagi'] .whale-worker-capsule {
-  background: linear-gradient(120deg, rgba(251, 191, 36, 0.18), rgba(251, 146, 60, 0.14)) !important;
-  border-color: rgba(245, 158, 11, 0.42) !important;
-}
-:root[data-style='usagi'] .whale-worker-capsule-dot {
-  background: #f59e0b !important;
-}
-:root[data-style='usagi'] .whale-worker-capsule-btn {
-  background: #f59e0b !important;
-  color: #2b1a08 !important;
-}
-:root[data-style='usagi'] .whale-reasoning-box {
-  background: rgba(251, 191, 36, 0.12) !important;
-  border-color: rgba(245, 158, 11, 0.34) !important;
-}
-:root[data-style='usagi'] .whale-reasoning-box summary {
-  color: #b45309 !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-reasoning-box {
-  background: rgba(42, 31, 19, 0.88) !important;
-  border-color: rgba(251, 191, 36, 0.30) !important;
-}
-:root[data-style='usagi'][data-theme='dark'] .whale-reasoning-box summary {
-  color: #fcd34d !important;
-}
+/* Phantom (Persona 5) main theme rules live cleanly in src/whale-stitch-themes.css */
 
 /* === Grok Bot 风格极简微光矢量状态条（无冗余外框，60 FPS 丝滑几何动效） === */
 .whale-grok-status-row {
@@ -2401,11 +2318,11 @@
 :root[data-theme='dark'] .whale-grok-status-label {
   color: #cbd5e1;
 }
-:root[data-style='usagi'] .whale-grok-status-label {
-  color: #78350f;
+:root[data-style='phantom'] .whale-grok-status-label {
+  color: #ffffff;
 }
-:root[data-style='usagi'][data-theme='dark'] .whale-grok-status-label {
-  color: #fde68a;
+:root[data-style='phantom'][data-theme='dark'] .whale-grok-status-label {
+  color: #ffe600;
 }
 .whale-grok-status-sec {
   font-size: 11.5px;
@@ -2423,13 +2340,13 @@
   color: #2dd4bf;
   filter: drop-shadow(0 0 6px rgba(45, 212, 191, 0.45));
 }
-:root[data-style='usagi'] .grok-vec-svg {
-  color: #d97706;
-  filter: drop-shadow(0 0 5px rgba(245, 158, 11, 0.38));
+:root[data-style='phantom'] .grok-vec-svg {
+  color: #e60012;
+  filter: drop-shadow(1px 1px 0 #0a0a0e);
 }
-:root[data-style='usagi'][data-theme='dark'] .grok-vec-svg {
-  color: #fbbf24;
-  filter: drop-shadow(0 0 6px rgba(251, 191, 36, 0.48));
+:root[data-style='phantom'][data-theme='dark'] .grok-vec-svg {
+  color: #ffe600;
+  filter: drop-shadow(1px 1px 0 #e60012);
 }
 .grok-vec-svg .gv-main { stroke: currentColor; }
 .grok-vec-svg .gv-soft { stroke: currentColor; opacity: 0.36; }
@@ -2604,9 +2521,10 @@
   background: #142136;
   border-color: #283a57;
 }
-:root[data-style='usagi'][data-theme='dark'] .whale-wx-file-card {
-  background: #281e14;
-  border-color: #574028;
+:root[data-style='phantom'][data-theme='dark'] .whale-wx-file-card {
+  background: #17171f;
+  border-color: #e60012;
+  border-radius: 0;
 }
 .whale-wx-file-main {
   display: flex;
@@ -3217,14 +3135,16 @@
 }
 
 /* 四套主题专属动效质感适配 */
-:root[data-style='usagi'] .whale-typing-bubble-pill {
-  border-width: 2px;
-  box-shadow: 2.5px 2.5px 0 var(--line, #3a2718);
-  animation-timing-function: cubic-bezier(0.34, 1.48, 0.64, 1);
+:root[data-style='phantom'] .whale-typing-bubble-pill {
+  border-radius: 0;
+  border-width: 2.5px;
+  border-color: #e60012;
+  box-shadow: 3px 3px 0 #0a0a0e;
+  animation-timing-function: cubic-bezier(0.22, 1.48, 0.36, 1);
 }
 
-:root[data-style='usagi'] .whale-msg-bubble-stack .whale-msg-bubble {
-  animation-timing-function: cubic-bezier(0.34, 1.45, 0.64, 1);
+:root[data-style='phantom'] .whale-msg-bubble-stack .whale-msg-bubble {
+  animation-timing-function: cubic-bezier(0.22, 1.45, 0.36, 1);
 }
 
 :root[data-style='pixel'] .whale-typing-bubble-pill {

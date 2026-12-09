@@ -34,12 +34,14 @@ class ChatChromeTest {
     }
 
     @Test
-    fun usagiAndPixelKeepTheirOwnUserFrames() {
-        val usagi = ChatChrome.bubble("usagi", dark = false, user = true)
-        assertEquals(0xFFFFE478.toInt(), usagi.fill)
-        assertEquals(0xFF3D2616.toInt(), usagi.text)
-        assertEquals(0xFF3D2616.toInt(), usagi.stroke)
-        assertEquals(Color.TRANSPARENT, ChatChrome.bubble("usagi", dark = true, user = false).fill)
+    fun phantomAndPixelKeepTheirOwnUserFrames() {
+        val phantom = ChatChrome.bubble("phantom", dark = false, user = true)
+        assertEquals(0xFFE60012.toInt(), phantom.fill)
+        assertEquals(0xFFFFFFFF.toInt(), phantom.text)
+        assertEquals(0xFF0A0A0E.toInt(), phantom.stroke)
+        assertEquals(ChatChrome.Radii(2, 2, 2, 2), phantom.radii)
+        assertEquals(0xFF17171F.toInt(), ChatChrome.bubble("phantom", dark = true, user = false).fill)
+        assertEquals(0, ChatChrome.composer("phantom", dark = false).radiusDp)
         val pixel = ChatChrome.bubble("pixel", dark = false, user = true)
         assertEquals(0xFF223E96.toInt(), pixel.fill)
         assertEquals(0xFF0C1845.toInt(), pixel.fillEnd)

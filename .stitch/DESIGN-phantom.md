@@ -1,0 +1,14 @@
+# Design System: Whale Assistant — Phantom (《女神异闻录 5》怪盗团 SNS 波普涂鸦)
+- **Art Direction**: Inspired by *Persona 5* (Atlus) — bold Phantom Thieves pop-graffiti aesthetic with high-contrast crimson/pitch-black/cutout-white geometry, skewed calling-card headers, comic halftone dot washes, tilted SNS chat bubbles, and snappy comic-slam motion.
+- **Dark Mode — 怪盗夜袭 · 涩谷红黑夜 (Phantom Heist Night)**:
+  - Canvas: Pitch sumi-black `#0D0D11` with subtle diagonal crimson speed-slashes and halftone dot texture.
+  - Assistant Window (P5 SNS Incoming): Sharp charcoal cutout `#17171E` framed in pure paper-white `2.5px solid #FAFAFA` with hard crimson offset shadow (`4px 4px 0 #E60012`) and left crimson calling-card stripe.
+  - User Window (P5 SNS Outgoing): Blazing Phantom Crimson `#E60012` with crisp bold white `#FFFFFF` ink, `2.5px solid #0A0A0E` black contour, and acid-yellow/pitch-black punchy drop shadow.
+- **Light Mode — 怪盗预告信 · 白纸红墨波普 (Calling Card Paper Edition)**:
+  - Canvas: Manga newsprint off-white `#F5F2EB` with subtle halftone dot matrix and diagonal crimson/ink accents.
+  - Assistant Window: Pure cutout white `#FFFFFF` with bold `2.5px solid #111115` ink contour, crimson left stripe, and crisp `4px 4px 0 #111115` offset shadow.
+  - User Window: Iconic Persona 5 Crimson `#E60012` with pure white ink, heavy `#111115` ink contour, and `4px 4px 0 #111115` shadow.
+- **Signature P5 Craft**:
+  - Skewed/tilted calling-card headers, acid-yellow `#FFE600` 5-point Phantom Stars (`★`) on completed tasks and active command tabs.
+  - 60fps procedural Phantom Masquerade Mask & Calling-Card waiting animation (`ProceduralWaitingBot.tsx`).
+  - Custom 18-icon P5 pop-graffiti cutout SVG sprite set (`CuteIcon.tsx`) and Phantom Thief emblem avatar (`phantom-avatar.png`).

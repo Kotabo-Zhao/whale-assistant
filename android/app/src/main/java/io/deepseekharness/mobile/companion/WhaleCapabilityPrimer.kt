@@ -31,8 +31,8 @@ internal object WhaleCapabilityPrimer {
         ),
         DomainRule(
             id = "app_settings",
-            cues = listOf("主题", "深色", "浅色", "外观", "乌萨奇", "鲸鱼娘", "极简", "语言", "自治", "桌宠", "灵动岛", "悬浮", "设置", "字体", "省电"),
-            snippet = "- 软件自控与外观切换：`whale_call(tool=\"whale_app_settings_get\", argsJson=\"{}\")`、`whale_call(tool=\"whale_app_control\", argsJson=\"{\\\"action\\\":\\\"appearance\\\",\\\"style\\\":\\\"cute|simple|usagi\\\",\\\"theme\\\":\\\"light|dark|system\\\"}\")`。",
+            cues = listOf("主题", "深色", "浅色", "外观", "怪盗", "女神异闻录", "像素", "最终幻想", "鲸鱼娘", "极简", "语言", "自治", "桌宠", "灵动岛", "悬浮", "设置", "字体", "省电"),
+            snippet = "- 软件自控与外观切换：`whale_call(tool=\"whale_app_settings_get\", argsJson=\"{}\")`、`whale_call(tool=\"whale_app_control\", argsJson=\"{\\\"action\\\":\\\"appearance\\\",\\\"style\\\":\\\"cute|simple|phantom|pixel\\\",\\\"theme\\\":\\\"light|dark|system\\\"}\")`。",
         ),
         DomainRule(
             id = "workshop_create",

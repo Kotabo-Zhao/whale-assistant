@@ -236,7 +236,7 @@ internal class WhaleLiveIslandOverlay(
         val islandInk = if (ui.simple) Color.parseColor("#EDF1F7") else ui.ink
         val islandMuted = if (ui.simple) Color.parseColor("#94A3B8") else ui.muted
         val islandStroke = when {
-            ui.usagi -> ui.line
+            ui.phantom -> Color.parseColor("#E60012")
             ui.simple -> Color.parseColor("#253652")
             else -> ui.primary
         }
@@ -267,12 +267,12 @@ internal class WhaleLiveIslandOverlay(
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
         }
-        val liveChip = if (ui.usagi) TextView(context).apply {
-            text = "● LIVE"
+        val liveChip = if (ui.phantom) TextView(context).apply {
+            text = "★ LIVE"
             textSize = 9.5f
             setTypeface(typeface, Typeface.BOLD)
-            setTextColor(Color.parseColor("#FBBF24"))
-            background = ui.shape(Color.parseColor("#1C140D"), 999)
+            setTextColor(Color.parseColor("#FFE600"))
+            background = ui.shape(Color.parseColor("#E60012"), 0)
             setPadding(ui.dp(7), ui.dp(2), ui.dp(7), ui.dp(2))
         } else null
         val chevron = TextView(context).apply {
@@ -317,7 +317,7 @@ internal class WhaleLiveIslandOverlay(
             background = android.graphics.drawable.GradientDrawable(
                 android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT,
                 when {
-                    ui.usagi -> intArrayOf(Color.parseColor("#F59E0B"), Color.parseColor("#FF6B8B"))
+                    ui.phantom -> intArrayOf(Color.parseColor("#E60012"), Color.parseColor("#FFE600"))
                     ui.simple -> intArrayOf(Color.parseColor("#0F52BA"), Color.parseColor("#60A5FA"))
                     else -> intArrayOf(Color.parseColor("#1B7EF2"), Color.parseColor("#5CC8FF"), Color.parseColor("#FF6B9D"))
                 },
