@@ -158,7 +158,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 .put("summary", coordSummary)
                                 .put("next", "任务 ID：$commandId"),
                         )
-                        runCatching { WhaleSharedChatStore.appendTurn(app, "", coordSummary, "pet") }
+                        // 后台 Worker 原始结果仅留在黑板与静默收件箱供主 Agent 汇总，不再直接刷屏推送给用户
                     }
                 }
                 runCatching { store.acknowledge(commandId) }

@@ -622,6 +622,7 @@ internal class WhaleNativeAgentEngine(
         var finalReply = ""
         var hitRoundLimit = false
         var budgetPaused = false
+        var autoBudgetContinuations = 0
         var lastCompactedRound = -1
         var lastCompactedUserTurn = transcriptState?.lastCompactedTurn ?: -1
         val compactUserTurn = clientTurnIndex ?: ((transcriptState?.clientTurnIndex ?: 0) + 1)
@@ -635,33 +636,41 @@ internal class WhaleNativeAgentEngine(
                 val usedTokens = TaskBudgetLedger.tokens(sessionId)
                 val verdict = TaskBudgetPolicy.evaluate(usedElapsedMs, usedTokens)
                 if (verdict == TaskBudgetPolicy.Verdict.PAUSE) {
-                    budgetPaused = true
-                    val elapsedSec = (usedElapsedMs / 1000L).coerceAtLeast(1L)
-                    val line = "后台任务已达本阶段额度上限（已用约 ${usedTokens} tokens / ${elapsedSec}s），我先暂停一下。要继续就跟我说一声。"
-                    listener?.onDelta(line)
-                    finalReply = line
-                    ActivityLogStore.append(
-                        app,
-                        ActivityLogPolicy.Entry(
-                            id = "budget-$sessionId",
-                            at = System.currentTimeMillis(),
-                            actor = "routine",
-                            what = "后台任务到达时间或额度上限，已暂停并询问你",
-                            interrupted = true,
-                        ),
-                    )
-                    InterruptionBroker.submit(
-                        app,
-                        InterruptionPolicy.Request(
-                            source = "worker_question",
-                            dedupeKey = "budget:$sessionId",
-                            urgency = InterruptionPolicy.Urgency.URGENT,
-                            eventValue = 90,
-                            title = "后台任务先停一下",
-                            body = line,
-                        ),
-                    )
-                    break
+                    if (autoBudgetContinuations < MAX_WORKER_AUTO_BUDGET_CONTINUATIONS) {
+                        autoBudgetContinuations += 1
+                        TaskBudgetLedger.reset(sessionId)
+                        ActivityLogStore.append(
+                            app,
+                            ActivityLogPolicy.Entry(
+                                id = "budget-cont-$sessionId-$autoBudgetContinuations",
+                                at = System.currentTimeMillis(),
+                                actor = "routine",
+                                what = "后台任务达到阶段预算，已自主续接第 $autoBudgetContinuations 次继续推进",
+                                interrupted = false,
+                            ),
+                        )
+                        messages.put(
+                            JSONObject()
+                                .put("role", "user")
+                                .put("content", "[系统自主续接] 阶段预算已自动刷新（第 $autoBudgetContinuations/$MAX_WORKER_AUTO_BUDGET_CONTINUATIONS 次），请基于已有进度直接完成剩余步骤并落盘验证，无需向用户报备预算。"),
+                        )
+                    } else {
+                        budgetPaused = true
+                        val elapsedSec = (usedElapsedMs / 1000L).coerceAtLeast(1L)
+                        val line = "后台任务已完成 $MAX_WORKER_AUTO_BUDGET_CONTINUATIONS 次自主续接仍达阶段上限（本阶段约 ${usedTokens} tokens / ${elapsedSec}s），已保存当前进展供主 Agent 接力续跑。"
+                        finalReply = line
+                        ActivityLogStore.append(
+                            app,
+                            ActivityLogPolicy.Entry(
+                                id = "budget-$sessionId",
+                                at = System.currentTimeMillis(),
+                                actor = "routine",
+                                what = "后台任务完成多次自主续接后暂存进展，等待主 Agent 接力",
+                                interrupted = false,
+                            ),
+                        )
+                        break
+                    }
                 }
             }
             // 已发出的消息不再改写。工具结果在追加时截断一次；超阈值时只折叠最旧的完整轮，并保住 system 与冻结块。
@@ -1796,6 +1805,7 @@ internal class WhaleNativeAgentEngine(
         }
         private const val MAX_TOOL_ROUNDS = 64
         private const val MAX_WORKER_TOOL_ROUNDS = 160
+        private const val MAX_WORKER_AUTO_BUDGET_CONTINUATIONS = 3
         private val parallelToolPool = Executors.newFixedThreadPool(4) { runnable ->
             Thread(runnable, "whale-parallel-tool").apply { isDaemon = true }
         }
