@@ -77,7 +77,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 }
                 append(idx + 1).append(". [").append(r.roleLabel).append("] ").append(r.title)
                     .append("（状态：").append(stateLabel).append("，黑板键：").append(r.handoffKey).append("）\n")
-                append("   产出摘要：").append(r.summary.replace(Regex("\s+"), " ").take(420)).append("\n")
+                append("   产出摘要：").append(r.summary.replace(Regex("\\s+"), " ").take(420)).append("\n")
             }
             append("\n执行要求：\n")
             append("1. 如需完整细节请用 whale_worker_board 读取对应黑板键，整合为一份清晰、自然、完整的最终回复直接呈现给主人；\n")
@@ -145,8 +145,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         WhaleNativeLiveNotification.notifySettled(
                             app,
                             title = "已完成：$batchTitle",
-                            subtitle = finalText.replace("
-", " ").take(72),
+                            subtitle = finalText.replace("\n", " ").take(72),
                             taskId = batch.last().workerId,
                             needsConfirmation = false,
                         )
