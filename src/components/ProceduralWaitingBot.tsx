@@ -347,7 +347,25 @@ export function ProceduralWaitingBot({
       }
     }
 
+    let disposed = false
+    let syncRaf = false
+    let callingRaf = false
+
+    const scheduleNext = () => {
+      if (disposed || syncRaf) return
+      callingRaf = true
+      rafId = window.requestAnimationFrame(now => {
+        if (callingRaf) {
+          syncRaf = true
+        }
+        if (disposed) return
+        tick(now)
+      })
+      callingRaf = false
+    }
+
     const tick = (now: number) => {
+      if (disposed) return
       const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
       lastTs = now
       t += dt
@@ -381,11 +399,12 @@ export function ProceduralWaitingBot({
         pulseT,
         dark: isDarkTheme(),
       })
-      rafId = window.requestAnimationFrame(tick)
+      scheduleNext()
     }
 
-    rafId = window.requestAnimationFrame(tick)
+    scheduleNext()
     return () => {
+      disposed = true
       window.cancelAnimationFrame(rafId)
       if (blinkTimer !== null) window.clearTimeout(blinkTimer)
     }
