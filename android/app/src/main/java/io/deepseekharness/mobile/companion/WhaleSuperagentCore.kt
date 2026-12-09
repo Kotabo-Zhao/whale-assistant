@@ -503,13 +503,11 @@ internal object WhaleSuperagentCore {
             fun formatReport(): String = buildString {
                 append(if (passed) "[独立验收通过] " else "[独立验收未通过] ").append(summary)
                 if (checks.isNotEmpty()) {
-                    append("
-")
+                    append("\n")
                     checks.forEachIndexed { idx, c ->
                         append("${idx + 1}. [${if (c.passed) "PASS" else "FAIL"}] ${c.item}")
                         if (c.evidence.isNotBlank()) append(" — ${c.evidence}")
-                        append("
-")
+                        append("\n")
                     }
                 }
             }.trim()
@@ -517,9 +515,8 @@ internal object WhaleSuperagentCore {
 
         fun parseCriteria(raw: String): List<String> {
             if (raw.isBlank()) return emptyList()
-            return raw.split('
-', ';', '；')
-                .map { it.trim().replaceFirst(Regex("^(?:[-*•]|\d+[.)、])\s*"), "").trim() }
+            return raw.split('\n', ';', '；')
+                .map { it.trim().replaceFirst(Regex("^(?:[-*•]|\\d+[.)、])\\s*"), "").trim() }
                 .filter { it.length >= 2 }
                 .distinct()
                 .take(8)
@@ -541,11 +538,10 @@ internal object WhaleSuperagentCore {
             return UnderstandingPrompt.Value(
                 "你是独立验收官（圣骑 / Verifier）。请严格对照 criteria 与 deterministicChecks 核验 workerOutput 是否真正满足每一条验收标准。" +
                     "注意：不要轻信口头“已完成/已测试”，若缺少实质内容或确定性检查失败，对应条目必须判 passed=false。" +
-                    "只返回合法 JSON：{"verdict":"pass"|"fail","summary":"一句话总评","checks":[{"item":"标准","passed":true|false,"evidence":"具体依据"}]}。",
+                    "只返回合法 JSON：{\"verdict\":\"pass\"|\"fail\",\"summary\":\"一句话总评\",\"checks\":[{\"item\":\"标准\",\"passed\":true|false,\"evidence\":\"具体依据\"}]}。",
                 payload.toString(),
             )
         }
-
         fun parseVerdict(rawOutput: String, criteria: List<String>): Outcome {
             val clean = rawOutput.trim()
                 .removePrefix("```json")
