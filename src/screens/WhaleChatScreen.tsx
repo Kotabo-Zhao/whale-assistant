@@ -32,7 +32,8 @@ import {
 import grokMark from '../assets/whale-grok-mark.png'
 import whaleChanAvatar from '../assets/whale-chan-avatar.png'
 import usagiAvatar from '../assets/usagi-avatar.png'
-import pixelWhaleAvatar from '../assets/whale-pixel-avatar.png'
+import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
+import { PixelDioramaStage } from '../components/PixelDioramaStage'
 import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
 import { explicitThinkingEffort } from '../chat/thinkingIntensity'
@@ -1669,13 +1670,30 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         {settledMessages.length === 0 ? (
           <div className="whale-chat-empty">
             <div className="whale-hero-stage">
-              <img
-                src={heroMark}
-                alt=""
-                width={style === 'simple' ? 56 : 88}
-                height={style === 'simple' ? 56 : 88}
-                className="whale-chat-hero-mark"
-              />
+              {isPixel ? (
+                <>
+                  <PixelDioramaStage />
+                  <div className="whale-pixel-amano-divider" aria-hidden="true">
+                    <svg width="210" height="10" viewBox="0 0 105 5" shapeRendering="crispEdges">
+                      <rect x="0" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
+                      <rect x="42" y="1" width="3" height="3" fill="#9fd3ff" />
+                      <rect x="51" y="0" width="3" height="5" fill="#f5e2a6" />
+                      <rect x="50" y="1" width="5" height="3" fill="#d8b467" />
+                      <rect x="52" y="2" width="1" height="1" fill="#ffffff" />
+                      <rect x="60" y="1" width="3" height="3" fill="#9fd3ff" />
+                      <rect x="67" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
+                    </svg>
+                  </div>
+                </>
+              ) : (
+                <img
+                  src={heroMark}
+                  alt=""
+                  width={style === 'simple' ? 56 : 88}
+                  height={style === 'simple' ? 56 : 88}
+                  className="whale-chat-hero-mark"
+                />
+              )}
             </div>
             <span className="whale-cute-greeting">{isUsagi ? t('呀哈！乌萨奇一直都在哦～') : t('主人，小鲸鱼一直都在哦～')}</span>
             <h2>{t('今天想一起做点什么？')}</h2>

@@ -15,8 +15,13 @@ import org.json.JSONObject
 internal data class WhaleDesign(
     val sea: Boolean, val dark: Boolean, val canvas: Int, val surface: Int, val raised: Int,
     val ink: Int, val muted: Int, val line: Int, val accent: Int, val onAccent: Int, val soft: Int,
+    val pixel: Boolean = false,
 ) {
-    val radius get() = if (sea) 12 else 26
+    val radius get() = when {
+        pixel -> 0
+        sea -> 12
+        else -> 26
+    }
     val nativeStyle get() = when {
         sea && dark -> R.style.WhaleFamilySeaDark
         sea -> R.style.WhaleFamilySeaLight
@@ -53,9 +58,14 @@ internal data class WhaleDesign(
 
     companion object {
         fun of(context: Context): WhaleDesign {
-            val sea = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") == "simple"
+            val style = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+            val sea = style == "simple"
+            val pixel = style == "pixel"
             val dark = AppThemePreference.isDark(AppThemePreference.current(context), AppThemePreference.systemNight(context))
             val values = when {
+                // Final Fantasy × Yoshitaka Amano 16-Bit Pixel Art (pixel)
+                pixel && dark -> listOf("#060917", "#0e1a4a", "#162768", "#f5f0e3", "#a6b2d8", "#d8b467", "#d8b467", "#090c1f", "#1d3588")
+                pixel -> listOf("#f4ede0", "#fbf7ec", "#ebe1cb", "#171c36", "#525978", "#1e2752", "#c59b42", "#10142a", "#e2d5b8")
                 // Deep-Sea Precision Instrument (simple)
                 sea && dark -> listOf("#07090d", "#10151e", "#151c28", "#f1f4f9", "#8895aa", "#1f2837", "#5ca4ff", "#07090d", "#18253b")
                 sea -> listOf("#f7f8fa", "#ffffff", "#edf0f5", "#0d1117", "#5a6475", "#e2e7ef", "#1456d1", "#ffffff", "#e8f0fe")
@@ -63,7 +73,7 @@ internal data class WhaleDesign(
                 dark -> listOf("#0b1220", "#131d32", "#192641", "#ecf2fc", "#8ea3c4", "#22324f", "#6bc3ff", "#0b1220", "#1c2d4d")
                 else -> listOf("#f3f7fc", "#ffffff", "#e8f0fa", "#16243a", "#5c7291", "#dce6f4", "#257af4", "#ffffff", "#e6f0ff")
             }.map(Color::parseColor)
-            return WhaleDesign(sea, dark, values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8])
+            return WhaleDesign(sea, dark, values[0], values[1], values[2], values[3], values[4], values[5], values[6], values[7], values[8], pixel)
         }
 
         /** Context.getColor is final. Resolve the family at the shared resource boundary. */

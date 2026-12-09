@@ -1,8 +1,11 @@
 import { useEffect, useRef, useState } from 'react'
 import { BACKGROUND_EVENT, readBackground } from '../appearance'
+import { useInterfaceStyle } from '../theme'
+import { PixelAmbientBackdrop } from './PixelAmbientBackdrop'
 
 /** 只渲染本地解密产生的对象 URL；隐藏页面和减少动态效果时暂停视频。 */
 export function AppBackground() {
+  const style = useInterfaceStyle()
   const [media, setMedia] = useState<{ url: string; video: boolean } | null>(null)
   const video = useRef<HTMLVideoElement>(null)
   useEffect(() => {
@@ -37,7 +40,8 @@ export function AppBackground() {
     reduced?.addEventListener('change', sync)
     return () => { document.removeEventListener('visibilitychange', sync); reduced?.removeEventListener('change', sync) }
   }, [media])
-  return media && <div className="app-background" aria-hidden="true">
+  if (!media) return style === 'pixel' ? <PixelAmbientBackdrop /> : null
+  return <div className="app-background" aria-hidden="true">
     {media.video ? <video ref={video} src={media.url} muted autoPlay loop playsInline controls={false} disablePictureInPicture preload="auto"
       onLoadedData={() => { if (!document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) void video.current?.play().catch(() => undefined) }}
       onCanPlay={() => { if (!document.hidden && !window.matchMedia?.('(prefers-reduced-motion: reduce)').matches) void video.current?.play().catch(() => undefined) }}

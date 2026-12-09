@@ -12,13 +12,14 @@ import android.webkit.WebView
  * - 极简·精密仪器（simple）：140ms 指数减速曲线 + 4dp 轻位移，零过冲；
  * - 鲸鱼娘·瓷釉（cute）：250ms 柔和微弹曲线 + 10dp 轻浮入场 + 弹性按压回弹；
  * - 乌萨奇·手账（usagi）：210ms 脆弹漫画曲线 + 2dp 贴纸按压下沉反馈；
- * - 像素·复古游戏（pixel）：界面已是独立风格；动效目前沿用 cute 曲线，没有单独的第四套插值。
+ * - 像素·复古游戏（pixel）：110ms 利落零过冲 JRPG 窗口切换 + 2dp 硬位移像素按压反馈。
  * - 全程使用 `withLayer()` 硬件合成层，并在系统省电模式/低电量/减少动效时自动降级为零开销直切。
  */
 internal object WhaleMotion {
     private val grokCurve = PathInterpolator(0.16f, 1f, 0.3f, 1f)
     private val cuteCurve = PathInterpolator(0.22f, 1.16f, 0.36f, 1f)
     private val usagiCurve = PathInterpolator(0.24f, 1.24f, 0.38f, 1f)
+    private val pixelCurve = PathInterpolator(0.2f, 1f, 0.2f, 1f)
 
     private fun styleOf(context: Context): String =
         context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
@@ -41,22 +42,26 @@ internal object WhaleMotion {
         val style = styleOf(view.context)
         val scale = WhalePowerGovernor.durationScale(profile)
         val baseMs = when (style) {
+            "pixel" -> 110L
             "simple" -> 140L
             "usagi" -> 215L
             else -> 250L
         }
         val duration = (baseMs * scale).toLong().coerceAtLeast(80L)
         val liftDp = when (style) {
+            "pixel" -> 2f
             "simple" -> 4f
             "usagi" -> 8f
             else -> 10f
         }
         val startScale = when (style) {
+            "pixel" -> 0.99f
             "simple" -> 0.985f
             "usagi" -> 0.945f
             else -> 0.96f
         }
         val curve = when (style) {
+            "pixel" -> pixelCurve
             "simple" -> grokCurve
             "usagi" -> usagiCurve
             else -> cuteCurve
@@ -97,6 +102,26 @@ internal object WhaleMotion {
 
         val style = styleOf(view.context)
         val density = view.resources.displayMetrics.density
+        if (style == "pixel") {
+            // 16-Bit 像素硬位移按压：干脆右下偏移 2dp 后立即复位，零弹性过冲
+            val pxShift = 2f * density
+            view.animate()
+                .withLayer()
+                .translationX(pxShift)
+                .translationY(pxShift)
+                .setDuration(40L)
+                .withEndAction {
+                    view.animate()
+                        .withLayer()
+                        .translationX(0f)
+                        .translationY(0f)
+                        .setDuration(70L)
+                        .setInterpolator(pixelCurve)
+                        .start()
+                }
+                .start()
+            return
+        }
         if (style == "usagi") {
             // 乌萨奇贴纸按压：干脆下沉 2dp 后回弹
             view.animate()

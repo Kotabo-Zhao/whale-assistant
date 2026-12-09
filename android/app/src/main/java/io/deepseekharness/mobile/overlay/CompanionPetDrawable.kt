@@ -26,8 +26,14 @@ internal class CompanionPetDrawable(
     private val usagiTheme: Boolean = false,
     private val pixelTheme: Boolean = false,
 ) : Drawable(), AutoCloseable {
-    private val paint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
-    private val prevPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG)
+    private val paint = Paint(if (pixelTheme) 0 else Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        isFilterBitmap = !pixelTheme
+        isDither = false
+    }
+    private val prevPaint = Paint(if (pixelTheme) 0 else Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+        isFilterBitmap = !pixelTheme
+        isDither = false
+    }
     private val source = Rect()
     private val prevSource = Rect()
     private val destination = RectF()

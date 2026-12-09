@@ -64,11 +64,18 @@ export function WorkingIndicator({
             · {cleanDetail}
           </span>
         )}
-        <span className="whale-status-pulse-dots" aria-hidden="true">
-          <i />
-          <i />
-          <i />
-        </span>
+        {style === 'pixel' ? (
+          <span className="whale-pixel-atb-bar" aria-hidden="true">
+            <span className="whale-pixel-atb-label">ATB</span>
+            <span className="whale-pixel-atb-track"><i /></span>
+          </span>
+        ) : (
+          <span className="whale-status-pulse-dots" aria-hidden="true">
+            <i />
+            <i />
+            <i />
+          </span>
+        )}
       </div>
     </div>
   )

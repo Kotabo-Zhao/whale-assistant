@@ -3497,15 +3497,23 @@
 .whale-chat-screen .whale-msg-col,
 .whale-chat-screen .whale-msg-bubble-stack,
 .whale-chat-screen .whale-msg-bubble,
-.whale-chat-screen .whale-markdown {
+.whale-chat-screen .whale-markdown,
+.whale-chat-screen .whale-a2ui-card,
+.whale-chat-screen .whale-msg-steps {
   box-sizing: border-box;
   max-width: 100%;
   min-width: 0;
 }
 
+.whale-chat-screen .whale-msg-col,
+.whale-chat-screen .whale-msg-bubble-stack {
+  width: 100%;
+  align-items: stretch;
+}
+
 .whale-chat-screen .whale-msg-assistant {
   align-self: stretch !important;
-  width: auto !important;
+  width: 100% !important;
   max-width: 100% !important;
   min-width: 0 !important;
 }
@@ -3523,14 +3531,37 @@
   max-width: 100% !important;
   min-width: 0 !important;
   box-sizing: border-box !important;
-  overflow-wrap: anywhere;
-  word-break: break-word;
+  overflow-x: clip;
+  overflow-wrap: anywhere !important;
+  word-break: break-word !important;
 }
 
 .whale-chat-screen .whale-msg-assistant .whale-msg-bubble {
   /* Fill the row, but never the screen: stretch is capped by max-width. */
   align-self: stretch;
   width: 100% !important;
+}
+
+.whale-chat-screen .whale-markdown p,
+.whale-chat-screen .whale-markdown li,
+.whale-chat-screen .whale-markdown blockquote,
+.whale-chat-screen .whale-markdown h1,
+.whale-chat-screen .whale-markdown h2,
+.whale-chat-screen .whale-markdown h3,
+.whale-chat-screen .whale-markdown h4,
+.whale-chat-screen .whale-markdown a,
+.whale-chat-screen .whale-markdown code:not(pre code),
+.whale-chat-screen .whale-a2ui-check-text,
+.whale-chat-screen .whale-msg-steps,
+.whale-page-modal-body {
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-word;
+}
+
+.whale-chat-screen .whale-markdown code:not(pre code) {
+  white-space: break-spaces;
 }
 
 .whale-chat-screen .whale-msg-bubble img,
@@ -3543,15 +3574,25 @@
 .whale-chat-screen .whale-table-wrap,
 .whale-chat-screen .whale-msg-bubble pre,
 .whale-chat-screen .katex-display {
+  display: block;
+  width: 100%;
   max-width: 100%;
   min-width: 0;
   box-sizing: border-box;
+}
+
+.whale-chat-screen .whale-markdown .katex {
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  vertical-align: bottom;
 }
 
 .whale-chat-screen .whale-table-wrap,
 .whale-chat-screen .whale-msg-bubble pre,
 .whale-chat-screen .katex-display {
   overflow-x: auto;
+  overflow-y: hidden;
 }
 
 .whale-composer-dock {
