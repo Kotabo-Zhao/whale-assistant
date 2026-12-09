@@ -276,4 +276,38 @@ class WhalePersonalAgentEvalTest {
             tmpDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun eval08_teamCompletionCoordinatorWakeupBarrierAndPrompt() {
+        assertFalse(WorkerRuntimeWake.shouldTriggerCoordinatorWakeup(activeWorkerCount = 1, pendingReportCount = 2, consecutiveWakeups = 0))
+        assertTrue(WorkerRuntimeWake.shouldTriggerCoordinatorWakeup(activeWorkerCount = 0, pendingReportCount = 2, consecutiveWakeups = 0))
+        assertFalse(WorkerRuntimeWake.shouldTriggerCoordinatorWakeup(activeWorkerCount = 0, pendingReportCount = 1, consecutiveWakeups = 3))
+
+        val prompt = WorkerRuntimeWake.buildCoordinatorWakeupPrompt(
+            listOf(
+                WorkerRuntimeWake.CompletedWorkerReport(
+                    workerId = "w1",
+                    title = "竞品调研",
+                    roleLabel = "学者",
+                    handoffKey = "party/researcher/w1",
+                    state = "done",
+                    summary = "已完成 3 份核心指标对比",
+                    finishedAtMs = 1000L,
+                ),
+                WorkerRuntimeWake.CompletedWorkerReport(
+                    workerId = "w2",
+                    title = "脚本验证",
+                    roleLabel = "圣骑",
+                    handoffKey = "party/verifier/w2",
+                    state = "paused",
+                    summary = "已跑完 80% 用例，剩余边界待补跑",
+                    finishedAtMs = 2000L,
+                ),
+            ),
+        )
+        assertTrue(prompt.contains("共 2 项"))
+        assertTrue(prompt.contains("party/researcher/w1"))
+        assertTrue(prompt.contains("阶段暂存（可自主续跑）"))
+        assertTrue(prompt.contains("不要把半成品直接甩给主人"))
+    }
 }

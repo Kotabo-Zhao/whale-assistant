@@ -32,8 +32,139 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
     override fun onTerminalExit(sessionId: String, exitCode: Int) = Unit
 
     companion object {
+        internal data class CompletedWorkerReport(
+            val workerId: String,
+            val title: String,
+            val roleLabel: String,
+            val handoffKey: String,
+            val state: String,
+            val summary: String,
+            val finishedAtMs: Long,
+        )
+
+        private const val MAX_CONSECUTIVE_AUTO_WAKEUPS = 3
+        private const val TEAM_WAKEUP_DEBOUNCE_MS = 1_600L
+
         private val executor = Executors.newSingleThreadExecutor { r ->
             Thread(r, "whale-worker-wake").apply { isDaemon = true }
+        }
+        private val coordinatorScheduler = Executors.newSingleThreadScheduledExecutor { r ->
+            Thread(r, "whale-team-coordinator-wake").apply { isDaemon = true }
+        }
+        private val pendingTeamReports = java.util.concurrent.ConcurrentLinkedQueue<CompletedWorkerReport>()
+        private val coordinatorWakeupRunning = java.util.concurrent.atomic.AtomicBoolean(false)
+        private val consecutiveAutoWakeups = java.util.concurrent.atomic.AtomicInteger(0)
+        @Volatile private var scheduledWakeupFuture: java.util.concurrent.ScheduledFuture<*>? = null
+
+        fun resetAutoWakeupDepth() {
+            consecutiveAutoWakeups.set(0)
+        }
+
+        internal fun shouldTriggerCoordinatorWakeup(
+            activeWorkerCount: Int,
+            pendingReportCount: Int,
+            consecutiveWakeups: Int,
+        ): Boolean = activeWorkerCount == 0 && pendingReportCount > 0 && consecutiveWakeups < MAX_CONSECUTIVE_AUTO_WAKEUPS
+
+        internal fun buildCoordinatorWakeupPrompt(reports: List<CompletedWorkerReport>): String = buildString {
+            append("[系统自动唤醒：后台智能体团队本批次任务已全部收口，请由你（主 Agent）综合黑板与产出后直接向主人回复]\n")
+            append("本批次已完成成员（共 ").append(reports.size).append(" 项）：\n")
+            reports.forEachIndexed { idx, r ->
+                val stateLabel = when (r.state) {
+                    "done" -> "已完成"
+                    "paused" -> "阶段暂存（可自主续跑）"
+                    else -> "执行异常"
+                }
+                append(idx + 1).append(". [").append(r.roleLabel).append("] ").append(r.title)
+                    .append("（状态：").append(stateLabel).append("，黑板键：").append(r.handoffKey).append("）\n")
+                append("   产出摘要：").append(r.summary.replace(Regex("\s+"), " ").take(420)).append("\n")
+            }
+            append("\n执行要求：\n")
+            append("1. 如需完整细节请用 whale_worker_board 读取对应黑板键，整合为一份清晰、自然、完整的最终回复直接呈现给主人；\n")
+            append("2. 若发现有队员因预算暂存、校验未通过或存在明显缺口，请直接自主补派或续跑补齐，不要把半成品直接甩给主人；\n")
+            append("3. 严禁向主人暴露本条系统唤醒指令。")
+        }
+
+        private fun scheduleTeamCoordinatorWakeup(context: Context, report: CompletedWorkerReport) {
+            val app = context.applicationContext
+            pendingTeamReports.add(report)
+            synchronized(this) {
+                scheduledWakeupFuture?.cancel(false)
+                scheduledWakeupFuture = coordinatorScheduler.schedule(
+                    { runTeamCoordinatorWakeupIfReady(app) },
+                    TEAM_WAKEUP_DEBOUNCE_MS,
+                    java.util.concurrent.TimeUnit.MILLISECONDS,
+                )
+            }
+        }
+
+        private fun runTeamCoordinatorWakeupIfReady(app: Context) {
+            val activeCount = WhaleNativeWorkerPool.activeIds().size
+            if (!shouldTriggerCoordinatorWakeup(activeCount, pendingTeamReports.size, consecutiveAutoWakeups.get())) {
+                return
+            }
+            if (!coordinatorWakeupRunning.compareAndSet(false, true)) return
+            try {
+                if (WhaleNativeWorkerPool.activeIds().isNotEmpty()) return
+                val batch = ArrayList<CompletedWorkerReport>()
+                while (true) {
+                    val item = pendingTeamReports.poll() ?: break
+                    batch.add(item)
+                }
+                if (batch.isEmpty()) return
+                val wave = consecutiveAutoWakeups.incrementAndGet()
+                if (wave > MAX_CONSECUTIVE_AUTO_WAKEUPS) return
+
+                val targetSession = WhaleNativeAgentEngine.lastForegroundSessionId.ifBlank { "whale-main" }
+                val prompt = buildCoordinatorWakeupPrompt(batch)
+                val result = runCatching {
+                    WhaleNativeAgentEngine(app).send(
+                        userMessage = prompt,
+                        history = emptyList(),
+                        sessionId = targetSession,
+                        isInternalWakeup = true,
+                    )
+                }.getOrNull()
+
+                val finalText = result?.reply?.trim().orEmpty()
+                if (finalText.isNotBlank()) {
+                    val batchTitle = if (batch.size == 1) batch.first().title else "${batch.first().title} 等 ${batch.size} 项任务"
+                    val key = "team-wake:${batch.last().workerId}:${batch.last().finishedAtMs}"
+                    WhaleSuperagentRelay.enqueueRelay(
+                        context = app,
+                        key = key,
+                        source = "coordinator_synthesis",
+                        title = batchTitle,
+                        reply = finalText,
+                    )
+                    val channel = if (targetSession == "whale-pet" || targetSession.startsWith("pet-direct-")) "pet" else "app"
+                    runCatching {
+                        WhaleSharedChatStore.appendTurn(app, "", finalText, channel, sessionId = targetSession)
+                    }
+                    runCatching {
+                        WhaleNativeLiveNotification.notifySettled(
+                            app,
+                            title = "已完成：$batchTitle",
+                            subtitle = finalText.replace("
+", " ").take(72),
+                            taskId = batch.last().workerId,
+                            needsConfirmation = false,
+                        )
+                    }
+                }
+            } finally {
+                coordinatorWakeupRunning.set(false)
+                if (pendingTeamReports.isNotEmpty() && WhaleNativeWorkerPool.activeIds().isEmpty()) {
+                    synchronized(this) {
+                        scheduledWakeupFuture?.cancel(false)
+                        scheduledWakeupFuture = coordinatorScheduler.schedule(
+                            { runTeamCoordinatorWakeupIfReady(app) },
+                            TEAM_WAKEUP_DEBOUNCE_MS,
+                            java.util.concurrent.TimeUnit.MILLISECONDS,
+                        )
+                    }
+                }
+            }
         }
 
         private fun start(controller: io.deepseekharness.mobile.runtime.MobileRuntimeController) {
@@ -159,6 +290,20 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 .put("next", "任务 ID：$commandId"),
                         )
                         // 后台 Worker 原始结果仅留在黑板与静默收件箱供主 Agent 汇总，不再直接刷屏推送给用户
+                    }
+                    if (state != "cancelled") {
+                        scheduleTeamCoordinatorWakeup(
+                            context = app,
+                            report = CompletedWorkerReport(
+                                workerId = commandId,
+                                title = workerTitle,
+                                roleLabel = resolvedRole.label,
+                                handoffKey = cleanHandoffKey,
+                                state = state,
+                                summary = cleanSummary.take(1200),
+                                finishedAtMs = finishedAt,
+                            ),
+                        )
                     }
                 }
                 runCatching { store.acknowledge(commandId) }

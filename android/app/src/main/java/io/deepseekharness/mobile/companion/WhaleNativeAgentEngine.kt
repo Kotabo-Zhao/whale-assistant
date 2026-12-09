@@ -210,12 +210,18 @@ internal class WhaleNativeAgentEngine(
         resetSession: Boolean = false,
         assistantTurnId: String? = null,
         thinkingEffort: String? = null,
+        isInternalWakeup: Boolean = false,
     ): ChatResult {
         bindThinkingEffort(thinkingEffort)
         val startedAt = System.currentTimeMillis()
         val isWorkerSession = sessionId.startsWith("whale-worker-")
         activeScene = if (isWorkerSession) "worker" else "chat"
-        if (isWorkerSession) TaskBudgetLedger.reset(sessionId)
+        if (isWorkerSession) {
+            TaskBudgetLedger.reset(sessionId)
+        } else if (!isInternalWakeup) {
+            lastForegroundSessionId = sessionId
+            WorkerRuntimeWake.resetAutoWakeupDepth()
+        }
         activeBudgetKey.set(if (isWorkerSession) sessionId else "")
         val trimmed = userMessage.trim().ifEmpty { if (images.isNotEmpty()) "请帮我看看这张图片并给出实用建议。" else "" }
         require(trimmed.isNotEmpty()) { "请输入内容后再发送" }
@@ -1804,6 +1810,7 @@ internal class WhaleNativeAgentEngine(
             }
         }
         private const val MAX_TOOL_ROUNDS = 64
+        @Volatile var lastForegroundSessionId: String = "whale-main"
         private const val MAX_WORKER_TOOL_ROUNDS = 160
         private const val MAX_WORKER_AUTO_BUDGET_CONTINUATIONS = 3
         private val parallelToolPool = Executors.newFixedThreadPool(4) { runnable ->
