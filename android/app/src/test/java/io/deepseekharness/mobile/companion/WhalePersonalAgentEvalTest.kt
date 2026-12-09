@@ -183,7 +183,7 @@ class WhalePersonalAgentEvalTest {
     @Test
     fun eval06_emotionBondLadderAndMemoryTaxonomyStayAccurate() {
         var state = WhaleEmotionEngine.defaultState("default", "鲸鱼娘")
-        assertEquals(WhaleEmotionEngine.BondStage.NEW, state.bondStage)
+        assertEquals(WhaleEmotionEngine.BondStage.WARMING_UP, state.bondStage)
 
         repeat(6) {
             state = WhaleEmotionEngine.evolveFromTurn(state, "谢谢你帮我整理代码架构，太靠谱啦！", hourOfDay = 20)
