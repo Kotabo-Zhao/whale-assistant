@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="350" viewBox="0 0 900 350" role="img" aria-label="星标数与下载量累计折线图：星标 1、下载 120（数据抓取于 2026-12-08）">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="350" viewBox="0 0 900 350" role="img" aria-label="星标数与下载量累计折线图：星标 1、下载 239（数据抓取于 2026-12-09）">
   <title>星标与下载量累计（Kotabo-Zhao/whale-assistant）</title>
-  <desc>蓝线为各 Release 资产下载量的累计值，按发布日计入；黄线为星标累计值，按加星时间计入。数据抓取于 2026-12-08。</desc>
+  <desc>蓝线为各 Release 资产下载量的累计值，按发布日计入；黄线为星标累计值，按加星时间计入。数据抓取于 2026-12-09。</desc>
   <style>
     text { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
     .label { fill: #57606a; }
@@ -10,8 +10,8 @@
   <text x="66" y="26" class="label" font-size="11">星标累计</text>
   <text x="66" y="46" class="metric" font-size="19">1</text>
   <text x="170" y="26" class="label" font-size="11">下载累计</text>
-  <text x="170" y="46" class="metric" font-size="19">120</text>
-  <text x="834.00" y="26" class="label" font-size="11" text-anchor="end">抓取于 2026-12-08</text>
+  <text x="170" y="46" class="metric" font-size="19">239</text>
+  <text x="834.00" y="26" class="label" font-size="11" text-anchor="end">抓取于 2026-12-09</text>
   <g transform="translate(302, 24)">
     <rect x="0" y="8" width="12" height="3" rx="1.5" fill="#e3a008"/>
     <text x="18" y="13" class="label" font-size="11">星标</text>
@@ -23,27 +23,27 @@
     <text x="54" y="302.00" text-anchor="end" font-size="11" fill="#4285f4">0</text>
     <text x="846.00" y="302.00" text-anchor="start" font-size="11" fill="#e3a008">0</text>
     <line x1="66" y1="243.00" x2="834.00" y2="243.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="247.00" text-anchor="end" font-size="11" fill="#4285f4">50</text>
+    <text x="54" y="247.00" text-anchor="end" font-size="11" fill="#4285f4">63</text>
     <text x="846.00" y="247.00" text-anchor="start" font-size="11" fill="#e3a008">0</text>
     <line x1="66" y1="188.00" x2="834.00" y2="188.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="192.00" text-anchor="end" font-size="11" fill="#4285f4">100</text>
+    <text x="54" y="192.00" text-anchor="end" font-size="11" fill="#4285f4">125</text>
     <text x="846.00" y="192.00" text-anchor="start" font-size="11" fill="#e3a008">1</text>
     <line x1="66" y1="133.00" x2="834.00" y2="133.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="137.00" text-anchor="end" font-size="11" fill="#4285f4">150</text>
+    <text x="54" y="137.00" text-anchor="end" font-size="11" fill="#4285f4">188</text>
     <text x="846.00" y="137.00" text-anchor="start" font-size="11" fill="#e3a008">1</text>
     <line x1="66" y1="78.00" x2="834.00" y2="78.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="82.00" text-anchor="end" font-size="11" fill="#4285f4">200</text>
+    <text x="54" y="82.00" text-anchor="end" font-size="11" fill="#4285f4">250</text>
     <text x="846.00" y="82.00" text-anchor="start" font-size="11" fill="#e3a008">1</text>
 
     <line x1="66.00" y1="298.00" x2="66.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
     <text x="66.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">11-25</text>
-    <line x1="479.54" y1="298.00" x2="479.54" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="479.54" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-02</text>
+    <line x1="450.00" y1="298.00" x2="450.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="450.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-02</text>
     <line x1="834.00" y1="298.00" x2="834.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="834.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-08</text>
-  <path d="M 66.00 249.60 H 125.08 V 235.30 H 184.15 V 235.30 H 243.23 V 202.30 H 302.31 V 194.60 H 361.38 V 194.60 H 420.46 V 192.40 H 479.54 V 186.90 H 538.62 V 185.80 H 597.69 V 185.80 H 656.77 V 184.70 H 715.85 V 183.60 H 774.92 V 170.40 H 834.00 V 166.00 L 834.00 298.00 L 66.00 298.00 Z" fill="#4285f4" fill-opacity="0.14"/>
-  <path d="M 66.00 249.60 H 125.08 V 235.30 H 184.15 V 235.30 H 243.23 V 202.30 H 302.31 V 194.60 H 361.38 V 194.60 H 420.46 V 192.40 H 479.54 V 186.90 H 538.62 V 185.80 H 597.69 V 185.80 H 656.77 V 184.70 H 715.85 V 183.60 H 774.92 V 170.40 H 834.00 V 166.00" fill="none" stroke="#4285f4" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M 66.00 298.00 H 125.08 V 298.00 H 184.15 V 298.00 H 243.23 V 298.00 H 302.31 V 298.00 H 361.38 V 298.00 H 420.46 V 298.00 H 479.54 V 298.00 H 538.62 V 298.00 H 597.69 V 298.00 H 656.77 V 298.00 H 715.85 V 298.00 H 774.92 V 78.00 H 834.00 V 78.00" fill="none" stroke="#e3a008" stroke-width="2" stroke-linejoin="round"/>
+    <text x="834.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-09</text>
+  <path d="M 66.00 259.28 H 120.86 V 247.84 H 175.71 V 247.84 H 230.57 V 221.44 H 285.43 V 215.28 H 340.29 V 215.28 H 395.14 V 207.36 H 450.00 V 193.28 H 504.86 V 188.00 H 559.71 V 188.00 H 614.57 V 180.08 H 669.43 V 173.92 H 724.29 V 148.40 H 779.14 V 124.64 H 834.00 V 87.68 L 834.00 298.00 L 66.00 298.00 Z" fill="#4285f4" fill-opacity="0.14"/>
+  <path d="M 66.00 259.28 H 120.86 V 247.84 H 175.71 V 247.84 H 230.57 V 221.44 H 285.43 V 215.28 H 340.29 V 215.28 H 395.14 V 207.36 H 450.00 V 193.28 H 504.86 V 188.00 H 559.71 V 188.00 H 614.57 V 180.08 H 669.43 V 173.92 H 724.29 V 148.40 H 779.14 V 124.64 H 834.00 V 87.68" fill="none" stroke="#4285f4" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 66.00 298.00 H 120.86 V 298.00 H 175.71 V 298.00 H 230.57 V 298.00 H 285.43 V 298.00 H 340.29 V 298.00 H 395.14 V 298.00 H 450.00 V 298.00 H 504.86 V 298.00 H 559.71 V 298.00 H 614.57 V 298.00 H 669.43 V 298.00 H 724.29 V 78.00 H 779.14 V 78.00 H 834.00 V 78.00" fill="none" stroke="#e3a008" stroke-width="2" stroke-linejoin="round"/>
   <circle cx="834.00" cy="78.00" r="3" fill="#e3a008"/>
-  <circle cx="834.00" cy="166.00" r="3" fill="#4285f4"/>
+  <circle cx="834.00" cy="87.68" r="3" fill="#4285f4"/>
 </svg>
