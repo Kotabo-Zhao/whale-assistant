@@ -274,6 +274,7 @@ class CompanionMemoryStore(context: Context) {
                 if (parsed != null) {
                     row.put("category", parsed.key)
                     row.put("categoryLabel", parsed.label)
+                    row.put("categorySource", "explicit")
                 }
             }
             if (pinned != null) {

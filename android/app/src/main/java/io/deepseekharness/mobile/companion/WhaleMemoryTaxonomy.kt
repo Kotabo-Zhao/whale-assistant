@@ -99,7 +99,8 @@ internal object WhaleMemoryTaxonomy {
     /** 用向后兼容的方式补齐一条记忆 JSON 的结构化元数据字段。 */
     fun enrichRow(row: JSONObject): JSONObject {
         val text = row.optString("text", "").trim()
-        val existingCat = parseCategory(row.optString("category", ""))
+        val isExplicitCat = row.optString("categorySource", "") == "explicit" || row.optBoolean("categoryPinned", false)
+        val existingCat = if (isExplicitCat) parseCategory(row.optString("category", "")) else null
         val cat = existingCat ?: classify(text)
         row.put("category", cat.key)
         row.put("categoryLabel", cat.label)

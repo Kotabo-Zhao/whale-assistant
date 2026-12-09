@@ -27,6 +27,14 @@ internal object WhaleEmotionEngine {
         CONCERNED("认真留意", "细心稳重，主动帮主人兜底排查"),
     }
 
+    enum class BondStage(val label: String, val styleGuide: String) {
+        ACQUAINTANCE("初识礼貌", "保持温和礼貌与分寸感，多观察对方习惯，不贸然开过熟的玩笑"),
+        WARMING_UP("渐熟破冰", "语气比初识更松弛自然，主动顺着对方偏好的节奏回复，偶尔带一点轻巧呼应"),
+        PARTNER("默契搭档", "像一起并肩做事的老搭档，直接接续共同语境、主动预判下一步，可以自然轻松调侃"),
+        CLOSE_FRIEND("亲密老友", "说话高度自然熟稔有温度，像真正懂对方的老朋友，可顺嘴带出彼此熟悉的话题与默契，直言不讳且护短"),
+        SOUL_BOND("深度羁绊", "极高默契与专属感，懂得留白与情绪兜底，一句话就能接住对方没说出口的潜台词"),
+    }
+
     data class EmotionState(
         val personaId: String,
         val mood: Mood = Mood.CALM,
@@ -39,10 +47,22 @@ internal object WhaleEmotionEngine {
         val trust: Int = 35,
         val interactions: Int = 0,
         val growthNotes: List<String> = emptyList(),
+        val recentTopics: List<String> = emptyList(),
+        val streakDays: Int = 1,
+        val lastActiveDay: String = "",
         val updatedAtMs: Long = System.currentTimeMillis(),
     ) {
         val bondLevel: Int
             get() = (1 + (trust / 11)).coerceIn(1, 10)
+
+        val bondStage: BondStage
+            get() = when {
+                bondLevel <= 2 -> BondStage.ACQUAINTANCE
+                bondLevel <= 4 -> BondStage.WARMING_UP
+                bondLevel <= 6 -> BondStage.PARTNER
+                bondLevel <= 8 -> BondStage.CLOSE_FRIEND
+                else -> BondStage.SOUL_BOND
+            }
 
         fun json(): JSONObject = JSONObject()
             .put("personaId", personaId)
@@ -61,7 +81,11 @@ internal object WhaleEmotionEngine {
                     .put("empathy", empathy)
                     .put("trust", trust),
             )
+            .put("bondStage", bondStage.label)
             .put("growthNotes", JSONArray(growthNotes))
+            .put("recentTopics", JSONArray(recentTopics))
+            .put("streakDays", streakDays)
+            .put("lastActiveDay", lastActiveDay)
             .put("updatedAtMs", updatedAtMs)
     }
 
@@ -174,6 +198,25 @@ internal object WhaleEmotionEngine {
         }
         while (notes.size > MAX_GROWTH_NOTES) notes.removeAt(0)
 
+        val nowMs = System.currentTimeMillis()
+        val cal = Calendar.getInstance().apply { timeInMillis = nowMs }
+        val todayKey = String.format(Locale.US, "%04d-%02d-%02d", cal.get(Calendar.YEAR), cal.get(Calendar.MONTH) + 1, cal.get(Calendar.DAY_OF_MONTH))
+        val nextStreak = when {
+            current.lastActiveDay.isBlank() -> 1
+            current.lastActiveDay == todayKey -> current.streakDays.coerceAtLeast(1)
+            else -> {
+                val gapHours = ((nowMs - current.updatedAtMs).coerceAtLeast(0L) / 3_600_000L)
+                if (gapHours <= 40L) (current.streakDays + 1).coerceAtMost(999) else 1
+            }
+        }
+        val topics = current.recentTopics.toMutableList()
+        for (tag in WhaleMemoryTaxonomy.extractTags(raw, limit = 2)) {
+            if (tag.length >= 2 && tag !in topics) {
+                topics.add(tag)
+            }
+        }
+        while (topics.size > 5) topics.removeAt(0)
+
         return current.copy(
             mood = mood,
             energy = energy,
@@ -185,7 +228,10 @@ internal object WhaleEmotionEngine {
             trust = trust,
             interactions = nextCount,
             growthNotes = notes,
-            updatedAtMs = System.currentTimeMillis(),
+            recentTopics = topics,
+            streakDays = nextStreak,
+            lastActiveDay = todayKey,
+            updatedAtMs = nowMs,
         )
     }
 
@@ -214,6 +260,16 @@ internal object WhaleEmotionEngine {
                 trust = t.optInt("trust", 35).coerceIn(10, 98),
                 interactions = o.optInt("interactions", 0).coerceAtLeast(0),
                 growthNotes = notes,
+                recentTopics = buildList {
+                    val arr = o.optJSONArray("recentTopics")
+                    if (arr != null) {
+                        for (i in 0 until arr.length()) {
+                            arr.optString(i).takeIf(String::isNotBlank)?.let(::add)
+                        }
+                    }
+                },
+                streakDays = o.optInt("streakDays", 1).coerceAtLeast(1),
+                lastActiveDay = o.optString("lastActiveDay", ""),
                 updatedAtMs = o.optLong("updatedAtMs", System.currentTimeMillis()),
             )
         }.getOrElse { defaultState(personaId, personaName) }
@@ -253,11 +309,20 @@ internal object WhaleEmotionEngine {
         return next
     }
 
-    /** 构造极简 3 行动态情感提示（放在动态区，不破坏静态 KV 前缀缓存）。 */
+    /** 构造有明确关系阶段体感与共同记忆的动态性格提示（不破坏静态 KV 前缀缓存）。 */
     fun buildDynamicPrompt(state: EmotionState): String = buildString {
-        append("[当前情感与性格养成状态（请自然融入语气，切勿生硬报数值）]\n")
-        append("- 心境：").append(state.mood.label).append("（").append(state.mood.toneHint)
-            .append("）｜羁绊 Lv.").append(state.bondLevel).append("（已互动 ").append(state.interactions).append(" 轮）\n")
+        val stage = state.bondStage
+        val gapHours = ((System.currentTimeMillis() - state.updatedAtMs).coerceAtLeast(0L) / 3_600_000L)
+        append("[当前情感与关系熟稔度（请自然体现在称呼、语气与默契里，切勿生硬报数值）]\n")
+        append("- 关系阶段：").append(stage.label).append("（羁绊 Lv.").append(state.bondLevel)
+            .append(" · 互动 ").append(state.interactions).append(" 轮")
+        if (state.streakDays >= 2) append(" · 连续相伴 ").append(state.streakDays).append(" 天")
+        append("）→ ").append(stage.styleGuide).append("\n")
+        append("- 此刻心境：").append(state.mood.label).append("（").append(state.mood.toneHint).append("）")
+        if (gapHours >= 18L && state.interactions >= 3) {
+            append("｜距上次聊已隔一阵，开场可自然带一句轻巧的久别问候")
+        }
+        append("\n")
         val dominant = listOf(
             "温暖" to state.warmth,
             "俏皮" to state.playfulness,
@@ -265,15 +330,18 @@ internal object WhaleEmotionEngine {
             "干脆" to state.directness,
             "共情" to state.empathy,
         ).sortedByDescending { it.second }.take(3).joinToString("·") { it.first }
-        append("- 当前养成性格主轴：").append(dominant)
+        append("- 养成性格主轴：").append(dominant)
+        if (state.recentTopics.isNotEmpty()) {
+            append("｜近期共同话题：").append(state.recentTopics.takeLast(4).joinToString("、"))
+        }
         if (state.growthNotes.isNotEmpty()) {
-            append("｜相处默契：").append(state.growthNotes.takeLast(2).joinToString("；"))
+            append("\n- 已养成的相处默契：").append(state.growthNotes.takeLast(3).joinToString("；"))
         }
     }
 
-    /** 每满 12 轮有效互动触发一次后台轻量模型深度复盘，提炼个性化相处默契。 */
+    /** 第 4 轮触发首次性格默契提炼，之后每满 12 轮深度复盘，让变熟的体感来得更快。 */
     fun shouldRunDeepReflection(state: EmotionState): Boolean =
-        state.interactions > 0 && state.interactions % 12 == 0
+        state.interactions > 0 && (state.interactions == 4 || state.interactions % 12 == 0)
 
     fun buildReflectionPrompt(
         personaName: String,

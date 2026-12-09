@@ -3112,12 +3112,12 @@
 .whale-live-presence-wrap {
   display: flex;
   flex-direction: column;
-  align-items: stretch;
+  align-items: flex-start;
   gap: 6px;
   width: 100%;
-  max-width: 100%;
+  max-width: calc(100vw - 32px);
   min-width: 0;
-  overflow: hidden;
+  overflow: visible;
   box-sizing: border-box;
   animation: whalePresenceIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
 }

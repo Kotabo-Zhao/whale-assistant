@@ -45,17 +45,42 @@ const DOMAIN_MAP: Record<DomainKey, DomainMeta> = Object.fromEntries(
 ) as Record<DomainKey, DomainMeta>
 
 function inferDomain(row: CompanionRow): DomainKey {
+  const explicitSource = (row as Record<string, unknown>).categorySource === 'explicit'
   const raw = typeof row.category === 'string' ? row.category.toLowerCase().trim() : ''
+  if (explicitSource && (raw === 'profile' || raw === 'preference' || raw === 'project' || raw === 'people' || raw === 'routine' || raw === 'constraint')) {
+    return raw
+  }
+  const t = (row.text || '').trim().toLowerCase()
+  if (!t) return 'profile'
+  if (/忌口|过敏|免打扰|底线|禁止|绝不|不要给我|别给我|不要推|绝对不要|保密|隐私边界/.test(t)) {
+    return 'constraint'
+  }
+  const rules: Array<[DomainKey, string[], number]> = [
+    ['constraint', ['不要', '别用', '务必', '规则', '边界', '提醒我别', '只用', '必须'], 1],
+    ['project', ['项目', '开发', '面试', '考试', '研究', '方案', '需求', '重构', '上线', '论文', '频道', '计划', '目标', '架构', '代码', '汇报'], 2],
+    ['people', ['同事', '老板', '导师', '朋友', '家人', '父母', '妈妈', '爸爸', '伴侣', '老婆', '老公', '女友', '男友', '女儿', '儿子', '客户', '团队', '同学'], 2],
+    ['routine', ['每周', '每天', '例会', '早起', '熬夜', '睡觉', '起床', '睡眠', '通勤', '作息', '健身', '跑步', '运动', '日程', '打卡', '午休', '周末'], 2],
+    ['preference', ['喜欢', '讨厌', '偏好', '习惯', '爱吃', '爱喝', '奶茶', '咖啡', '美式', '控糖', '清淡', '风格', '语气', '简洁', '直接', '主题', '审美', '称呼'], 2],
+    ['profile', ['我是', '我叫', '职业', '工程师', '住在', '来自', '毕业', '学校', '公司', '背景', '擅长', '工作是', '专业'], 2],
+  ]
+  let bestKey: DomainKey | null = null
+  let bestScore = 0
+  for (const [key, cues, weight] of rules) {
+    let hits = 0
+    for (const cue of cues) {
+      if (t.includes(cue)) hits++
+    }
+    const score = hits * weight
+    if (score > bestScore) {
+      bestScore = score
+      bestKey = key
+    }
+  }
+  if (bestKey) return bestKey
   if (raw === 'profile' || raw === 'preference' || raw === 'project' || raw === 'people' || raw === 'routine' || raw === 'constraint') {
     return raw
   }
-  const t = (row.text || '').toLowerCase()
-  if (/项目|工作|面试|芯片|代码|开发|方案|汇报|目标|计划|学习|考试|论文|职业|公司/.test(t)) return 'project'
-  if (/早起|熬夜|睡觉|起床|作息|健身|跑步|运动|每周|每天|日程|打卡|通勤|午休/.test(t)) return 'routine'
-  if (/喜欢|讨厌|偏好|奶茶|咖啡|吃|喝|控糖|忌口|辣|清淡|风格|电影|音乐|颜色|审美/.test(t)) return 'preference'
-  if (/妈妈|爸爸|家人|老婆|老公|女友|男友|朋友|同事|老板|导师|孩子|同学/.test(t)) return 'people'
-  if (/不要|禁止|别|务必|记住|规则|边界|隐私|保密|提醒我别/.test(t)) return 'constraint'
-  return 'profile'
+  return t.startsWith('我是') || t.startsWith('我在') || t.startsWith('我叫') ? 'profile' : 'preference'
 }
 
 function shortLabel(text: string): string {
