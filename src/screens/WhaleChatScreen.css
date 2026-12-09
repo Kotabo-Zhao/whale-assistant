@@ -2371,6 +2371,17 @@
   width: 22px;
   height: 22px;
 }
+.whale-grok-status-icon.is-procedural {
+  width: 36px;
+  height: 32px;
+  animation: none !important;
+}
+.whale-procedural-bot {
+  display: block;
+  width: 36px;
+  height: 32px;
+  overflow: visible;
+}
 .whale-grok-status-label {
   flex: 1 1 0%;
   min-width: 0;

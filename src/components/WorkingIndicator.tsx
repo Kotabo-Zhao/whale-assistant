@@ -3,6 +3,7 @@ import { isWorkPhrase, localizeWorkLine, phraseCategory, type WorkPhrase } from 
 import { t } from '../i18n'
 import { useInterfaceStyle } from '../theme'
 import { AgentStatusIcon } from './AgentStatusIcon'
+import { ProceduralWaitingBot, type ProceduralBotStyle } from './ProceduralWaitingBot'
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(() => {
@@ -46,11 +47,16 @@ export function WorkingIndicator({
   const phrase: WorkPhrase = isWorkPhrase(label) ? label : '正在想'
   const iconCategory = category || phraseCategory(phrase)
   const cleanDetail = (detail || '').trim()
+  const useProceduralBot = style === 'simple' || style === 'cute' || style === 'pixel'
   return (
     <div className={`whale-live-presence-wrap${reduced ? ' is-reduced-motion' : ''}`}>
       <div className={`whale-grok-status-row is-style-${style}${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
-        <span className="whale-grok-status-icon" aria-hidden="true">
-          <AgentStatusIcon style={style} category={iconCategory} />
+        <span className={`whale-grok-status-icon${useProceduralBot ? ' is-procedural' : ''}`} aria-hidden="true">
+          {useProceduralBot ? (
+            <ProceduralWaitingBot style={style as ProceduralBotStyle} category={iconCategory} phrase={phrase} reduced={reduced} />
+          ) : (
+            <AgentStatusIcon style={style} category={iconCategory} />
+          )}
         </span>
         <span className="whale-grok-status-label" aria-live="polite">{localizeWorkLine(phrase)}</span>
         {cleanDetail && (
