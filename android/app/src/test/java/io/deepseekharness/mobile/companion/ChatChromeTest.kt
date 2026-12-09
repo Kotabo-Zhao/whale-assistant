@@ -41,9 +41,16 @@ class ChatChromeTest {
         assertEquals(0xFF3D2616.toInt(), usagi.stroke)
         assertEquals(Color.TRANSPARENT, ChatChrome.bubble("usagi", dark = true, user = false).fill)
         val pixel = ChatChrome.bubble("pixel", dark = false, user = true)
-        assertEquals(0xFF0D4B5C.toInt(), pixel.fill)
-        assertEquals(0xFFF2C94C.toInt(), pixel.stroke)
+        assertEquals(0xFF223E96.toInt(), pixel.fill)
+        assertEquals(0xFF0C1845.toInt(), pixel.fillEnd)
+        assertEquals(0xFFD8B467.toInt(), pixel.stroke)
         assertEquals(ChatChrome.Radii(0, 0, 0, 0), pixel.radii)
+        val pixelDark = ChatChrome.bubble("pixel", dark = true, user = true)
+        assertEquals(0xFF4B1D35.toInt(), pixelDark.fill)
+        assertEquals(0xFFD8B467.toInt(), pixelDark.stroke)
+        val pixelAssistant = ChatChrome.bubble("pixel", dark = true, user = false)
+        assertEquals(0xFF1D3588.toInt(), pixelAssistant.fill)
+        assertEquals(0xFFE6DEC8.toInt(), pixelAssistant.stroke)
         assertEquals(0, ChatChrome.composer("pixel", dark = true).radiusDp)
     }
 
