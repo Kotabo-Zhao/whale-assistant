@@ -31,16 +31,17 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
     override fun onTerminalOutput(sessionId: String, dataBase64: String, suppressPublicOutput: Boolean) = Unit
     override fun onTerminalExit(sessionId: String, exitCode: Int) = Unit
 
+    internal data class CompletedWorkerReport(
+        val workerId: String,
+        val title: String,
+        val roleLabel: String,
+        val handoffKey: String,
+        val state: String,
+        val summary: String,
+        val finishedAtMs: Long,
+    )
+
     companion object {
-        internal data class CompletedWorkerReport(
-            val workerId: String,
-            val title: String,
-            val roleLabel: String,
-            val handoffKey: String,
-            val state: String,
-            val summary: String,
-            val finishedAtMs: Long,
-        )
 
         private const val MAX_CONSECUTIVE_AUTO_WAKEUPS = 3
         private const val TEAM_WAKEUP_DEBOUNCE_MS = 1_600L
