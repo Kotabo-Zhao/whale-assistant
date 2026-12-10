@@ -268,14 +268,14 @@ if tap_by_label "外观|Appearance|主题|Theme"; then
   sleep 2
   capture "$OUT_DIR/visual-appearance.png"
 
-  if tap_by_label "乌萨奇|Usagi"; then
+  if tap_by_label "怪盗|Phantom"; then
     sleep 2
     adb shell input keyevent KEYCODE_BACK || true
     sleep 2
     request_smoke_page chat
     tap_nav left "对话|Conversation" || true
     sleep 3
-    capture "$OUT_DIR/visual-usagi-chat.png"
+    capture "$OUT_DIR/visual-phantom-chat.png"
   fi
 
   request_smoke_page account

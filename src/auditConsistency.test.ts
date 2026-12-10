@@ -98,7 +98,7 @@ describe('audit copy matches the code', () => {
   })
 
   it('keeps the version badge, license line, and gitleaks title on Whale Assistant', () => {
-    expect(read('README.md')).toContain('Version-0.5.0--whale.1')
+    expect(read('README.md')).toContain('Version-0.6.0--whale.1')
     expect(read('LICENSE')).toContain('Copyright (c) 2026 Whale Assistant contributors')
     expect(read('LICENSE')).not.toContain('DeepSeek Harness Mobile contributors')
     expect(read('.gitleaks.toml')).toContain('title = "Whale Assistant"')

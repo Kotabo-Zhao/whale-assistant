@@ -37,7 +37,7 @@ function normalizeCategory(raw: string): AgentStatusCategory {
 /**
  * 4 套主题 × 拟人化灵动表情状态动画（眨眼、腮红、微浮呼吸、扫视眼神、思绪气泡/水花）：
  * - cute（鲸鱼娘）：会眨眼、轻晃呼吸、带腮红与状态小动作的 Q 版小鲸鱼
- * - usagi（乌萨奇）：会晃长兔耳、眨豆豆眼、带腮红与小表情的 Q 版乌萨奇
+ * - phantom（怪盗）：女神异闻录 5 怪盗团红黑波普风灵动状态图标
  * - pixel（像素）：16-bit 会眨眼吐水花的像素小鲸鱼（crispEdges）
  * - simple（极简）：克制但有呼吸感与轻眨双眸的极简拟人光点
  */

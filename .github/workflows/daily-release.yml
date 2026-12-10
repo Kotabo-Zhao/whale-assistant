@@ -97,7 +97,7 @@ jobs:
 
       - name: Run Android unit tests & build Lite APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((147 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
 
       - name: Prepare release artifacts
         id: meta

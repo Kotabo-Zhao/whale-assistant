@@ -1,11 +1,11 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`0.6.0-whale.1`）是一款 100% 原生 Android 个人 Super Agent，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
-- **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。
+- **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。
 - **设置与工作台中心（`src/App.tsx`、`src/ui/appNavigation.ts`、`src/components/WhaleAutonomyCard.tsx`）**：聚焦「常用 · AI 模型 · 人格与陪伴 · 外观与语言」四大设置分组，集成自治预设（`fluent / balanced / strict`）、44dp–160dp 桌宠无级缩放、供应商密钥管理、记忆与资料库、任务面板及离线功能工坊。
 - **前端桥接层（`src/platform/native.ts`、`src/platform/types.ts`）**：统一对接 Android 侧 `MobileRuntimePlugin` 暴露的 140 个 `@PluginMethod`。
 
@@ -14,7 +14,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 ### 2.1 多轮流式推理引擎与 Harness 工程防线
 - **主推理循环（`companion/WhaleNativeAgentEngine.kt`）**：
   - **Prefix Cache 友好结构**：静态角色人设与核心工具规则固定在 `system` 提示词中；主人档案、当前时间、未完成待办、Worker 摘要、目标图、Playbook、Skill/MCP 目录、RAG 片段与动态世界书统一注入在最新 `user` 消息前，避免破坏服务端前缀缓存。
-  - **全双工控制（`RunControl`）**：支持推理中即时打断重跑与工具间隙无缝插话注入。
+  - **全双工控制（`RunControl`）**：支持推理中即时打断重跑、工具间隙无缝插话注入，以及通过 `steerableToolFutures` 在运行只读工具期间立即响应 `steer` 中断。
   - **瞬时故障重试与慢工具自动转后台**：基于 `WhaleSuperagentCore.isTransientFailure` 对 408/429/5xx 与网络抖动执行指数退避重试，用户可见层说「网络有点慢，我再试一次」。前台慢工具（联网、代码、MCP、远程执行等，见 `WhaleConversationExperience.SLOW_HANDOFF_TOOLS`）超过 **25 秒**自动提升为后台 Worker（`promoted_to_background`），并拉起前台服务。进程被杀后由开机恢复和 `setAndAllowWhileIdle` 闹钟续跑，不需要等下一条用户消息；Doze 下闹钟可能延迟数分钟。
   - **开工确认与分段消息**：进入回合后立刻用本地模板发 `ack`（不等主模型）；带工具调用的那一轮文字作为 `interim` 留下，终稿不会盖掉。快捷回复只在明确下一步时出现。对外发送、付款和不可恢复的删除每次都走 `WhaleApprovalGate`。主人亲口要求忘掉的单条本地记忆立刻删除并给出 10 分钟撤销。安装类批准保留 12 小时。
   - **Playbook 自动沉淀**：连续成功 ≥3 步的屏控路径自动提炼写入 `WhalePlaybookStore`。
@@ -24,6 +24,9 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
   - `ImageOffloadPolicy`：多轮视觉/截屏任务自动卸载最旧 `image_url`，仅保留最新 4 张。
   - `ToolBatchScheduler` & `ToolCallRecovery`：连续只读工具分入并行组（4 线程执行），写操作作为独占屏障；异常或中止时自动补齐缺失的 `tool_call_id` 占位结果。
   - `FsObservationGate`（`mtime + size` 读后写新鲜度校验）、`SessionTodoStore`（整表任务清单）、`PrefixCacheCompactor`（上下文超 56k 字符时触发 KV 友好 `<compacted-summary>` 检查点）、`ContextForkHelper`（从 `WhaleSharedChatStore` 提取父会话近期前缀供 Worker 继承）。
+- **增强型 Harness 防线（`companion/WhaleHarnessGuards.kt`）**：
+  - `WhaleReplyLoopGuard`（回复复读检测）、`StreamRetryBoundary`（流式首字前可重试边界）、`WhaleTurnFence`（回合代际栅栏防过期事件串扰）、`WhaleMicrocompactor` & `SharedWindowCompactionPolicy`（零 LLM 成本微压缩与统一压缩窗口）。
+  - `WhaleRunawayGuard`（同类错误族、轮询空转、重复结果 5 维失控熔断）、`WhaleReasoningNormalizer`（跨模型思考块规范化与签名重置）、`WhaleAssemblyFingerprint`（工具与提示词装配指纹）、`WhaleDreamLock`（记忆整理单飞互斥锁）。
 
 ### 2.2 内嵌 Python 3.11 + PTC 与 3+1 并发 Worker
 - **内嵌 CPython 3.11 与 PTC（`companion/WhaleCodeRunner.kt`、`android/app/src/main/python/whale_runner.py`）**：
@@ -33,7 +36,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 - **3+1 并发 Worker 池与调度内核（`companion/WhaleNativeWorkerPool.kt`、`companion/WhaleSuperagentCore.kt`）**：
   - 3 个常规后台并发槽 + 1 个用户交互专属抢占槽（`WorkerSlots`），保证人类追问不被后台任务饿死。
   - 确定性 7 态 `TicketStage`（`person/delivery` > `person/answer` > `person/review` > `person/blocked|failed` > `working/queued` > `idle` > `working`）与 `waitsForPerson` 挂起判定。
-  - 支持追问直达运行中 Worker（`deliverFollowup`，区分 `deliveredInputs` 与 `readInputIds`）、600 字符截断预览 + `read: "worker/<id>"` 按需分页读取。
+  - 支持追问直达运行中 Worker（`deliverFollowup`，区分 `deliveredInputs` 与 `readInputIds`）、600 字符截断预览 + `read: "worker/<id>"` 按需分页读取、基于工具证据链的 `VerificationGate.assembleEvidenceBrief` 验收、小队完成自动唤醒主协调 Agent、静默非必要前台播报与已结束任务自动回收。
   - 内置 SQLite 事务型持久副作用队列 `WhaleEffectsQueue`（`generation + seq` CAS + `LaterException` 无惩罚延迟）与主动智能 `off / observe / auto` 三档模式（`ProactiveObserveStore`）。
 
 ### 2.3 原生工具注册与开放扩展生态
@@ -49,7 +52,7 @@ Whale Assistant（`0.5.0-whale.1`）是一款 100% 原生 Android 个人 Super A
 - **检索与记忆体系**：
   - `companion/SemanticEmbeddings.kt` + `SemanticIndex.kt` + `WhaleNativeRagRetriever.kt`：**已移除 103 MB 离线 BGE ONNX 模型与 `onnxruntime` 原生库**；默认走零成本本机 SQLite 词法检索（资料库 600ms / 长期记忆 400ms 并行预算）+ 大模型自主检索。若用户配置了 OpenAI 兼容 `/embeddings` 接口（默认兼容硅基流动 `BAAI/bge-base-zh-v1.5`，768 维），自动启用本地 SQLite 向量缓存 + 词法 RRF 混合检索。
   - `companion/WhaleAutoMemoryObserver.kt`：零空闲 Token 消耗监听无障碍「收藏成功」信号与 `MediaStore` 系统截屏，跳过银行/支付/密码页与密码框后自动入库并触发后台语义提炼。
-  - `companion/WhaleGoalGraphStore.kt`（跨会话持久化目标图）、`companion/WhalePlaybookStore.kt`（程序性习惯规则库）、`companion/WhaleSharedChatStore.kt`（App ↔ 桌宠 40 条共享会话双向同步）。
+  - `companion/WhaleGoalGraphStore.kt`（跨会话持久化目标图，含连续 3 轮阻塞自动审计阈值）、`companion/WhalePlaybookStore.kt`（程序性习惯规则库）、`companion/WhaleSharedChatStore.kt`（App ↔ 桌宠 40 条共享会话双向同步）。
 - **模型路由与精准计费**：
   - `companion/WhaleModelRouter.kt`：`FAST / BALANCED / DEEP` 三级复杂度路由 + 当日预算 ≥85% 自动降级 + 用户分场景模型覆写。
   - `companion/WhaleTokenMeter.kt`：兼容 DeepSeek、OpenAI/Qwen/GLM、Anthropic 三种缓存命中格式，按公开单价（含 DeepSeek 工作日 UTC 峰谷 2× 费率）分场景（`chat / worker / phone`）核算并实时同步到桌宠胶囊。

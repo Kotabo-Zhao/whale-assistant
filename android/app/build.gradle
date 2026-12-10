@@ -154,8 +154,8 @@ android {
         applicationId 'io.deepseekharness.mobile'
         minSdk 26
         targetSdk 35
-        versionCode ((project.findProperty('whaleVersionCode')?.toString()?.toInteger()) ?: 147)
-        versionName '0.5.0-whale.1'
+        versionCode ((project.findProperty('whaleVersionCode')?.toString()?.toInteger()) ?: 148)
+        versionName '0.6.0-whale.1'
 
         buildConfigField 'String', 'DEFAULT_MANIFEST_URL', envBuildValue('DSH_RUNTIME_MANIFEST_URL')
         buildConfigField 'String', 'DEFAULT_MANIFEST_SHA256', envBuildValue('DSH_RUNTIME_MANIFEST_SHA256')

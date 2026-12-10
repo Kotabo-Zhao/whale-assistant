@@ -4,7 +4,7 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-100%25%20Native-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-0.5.0--whale.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-0.6.0--whale.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **运行在 Android 设备上的 100% 原生个人 Super Agent 与随身桌面萌宠。**  
@@ -12,13 +12,13 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `0.5.0-whale.1`（Lite 纯原生版，~63 MB） |
+| 应用版本 | `0.6.0-whale.1`（Lite 纯原生版，~63 MB） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
-| 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
+| 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
 | 原生工具 | 127 项进程内原生工具（18 项常驻 + 意图排序按需搜索）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端（工具 + 资源） |
 | 多 Agent 协作 | 5 职阶角色分工（军师 / 学者 / 工匠 / 圣骑 / 冒险者）+ 共享黑板（`whale_worker_board`，兼容 `put/write`、`get/read`）+ 5 角色 × 4 主题专属动画 HUD |
-| 界面主题 | `simple`（极简）/ `cute`（鲸鱼娘）/ `usagi`（乌萨奇）/ `pixel`（16-Bit 像素幻想舞台 + 原生 Pixel Light/Dark 主题） |
+| 界面主题 | `simple`（极简）/ `cute`（洛托姆水系图鉴）/ `phantom`（P5 怪盗红黑波普）/ `pixel`（16-Bit 像素幻想舞台 + 原生 Pixel Light/Dark 主题） |
 | 记忆与资料库 | **L1 核心记忆 + L2 知识资料库**分层架构 + `UnifiedRecallEngine` 多词拆解并行检索（SQLite WAL + 写时结构化分类 + L1/L2 双层薄地图 + 可选云端向量 RRF 融合） |
 | 语音引擎 | 界面精简为纯语音识别（STT）输入，默认离线调用 Android 原生 `SpeechRecognizer`；底层语音引擎保留本地 TTS 与可选硅基流动云端升级能力 |
 | 覆盖升级 | 每日构建固定 `whale-nightly-debug.keystore` + 递增 `versionCode`，支持无缝覆盖安装 |
@@ -34,13 +34,13 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ### 2. 多模态对话、16-Bit 像素幻想主题与精简设置
 - **多模态输入**：支持文字、系统原生语音识别输入、相册发图（前端 Canvas 压缩）与**视频自动抽取关键帧**发送。
 - **全双工中途插话与分段回复**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`，同时停掉后台任务）。长任务会先回一句开工确认，中途只在出结果、遇阻或改计划时报一句；快捷回复胶囊只在确有下一步时出现。对外发送、删除、安装和支付会先弹出确认卡。
-- **四套界面风格与深度打磨的 16-Bit 像素主题**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·雾面瓷白）、`usagi`（乌萨奇·漫画手绘）、`pixel`（16-Bit 像素幻想风，采用 Final Fantasy × 天野喜孝美术方向），支持主题强调色切换。像素主题内置双层视差像素微缩舞台（[`PixelDioramaStage`](src/components/PixelDioramaStage.tsx)）、~8fps 低功耗星尘氛围层（[`PixelAmbientBackdrop`](src/components/PixelAmbientBackdrop.tsx)）、12 格 ATB 战斗进度条以及 Android 原生独立 `WhaleFamilyPixelLight` / `WhaleFamilyPixelDark` 主题。
+- **四套界面风格与深度打磨的 16-Bit 像素主题**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（16-Bit 像素幻想风，采用 Final Fantasy × 天野喜孝美术方向），支持主题强调色切换。像素主题内置双层视差像素微缩舞台（[`PixelDioramaStage`](src/components/PixelDioramaStage.tsx)）、~8fps 低功耗星尘氛围层（[`PixelAmbientBackdrop`](src/components/PixelAmbientBackdrop.tsx)）、12 格 ATB 战斗进度条以及 Android 原生独立 `WhaleFamilyPixelLight` / `WhaleFamilyPixelDark` 主题。
 - **4 大设置分组**：设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
 
 ### 3. 角色化多 Agent 协作与动画 RPG 小队状态 HUD
 - **5 大专职小队角色 + 共享黑板接力**：[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) 内置 5 个专职 `AgentRole`——**军师（`planner`）**、**学者（`researcher`）**、**工匠（`operator`）**、**圣骑（`verifier`）** 与 **冒险者（`general`）**。派发后台任务时可按角色与 `handoff_key` 自动分工，执行结果自动写入共享黑板（`whale_worker_board`）供下游队员接力。
 - **动画 RPG 小队状态 HUD**：[`AgentPartyHud`](src/components/AgentPartyHud.tsx) + [`agentParty.ts`](src/chat/agentParty.ts) 在对话顶部以像素/卡通小队队列实时可视化所有运行中的后台 Agent，用角色动画帧与状态徽标直观反馈「思考、执行、等待追问、已完成、异常」，展开可查看每位队员的实时进度与黑板交接键。
-- **3+1 线程隔离并发 Worker**：3 个常规并发槽 + 1 个用户追问专属抢占槽，配合 [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt) 的 7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 **25 秒**自动转后台与高重要性完成通知。引擎层通过 `ThreadLocal` 隔离多会话预算与状态，并采用有界慢工具线程池防止并发串态。
+- **3+1 线程隔离并发 Worker 与静默协调**：3 个常规并发槽 + 1 个用户追问专属抢占槽，配合 [`WhaleSuperagentCore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSuperagentCore.kt) 的 7 态确定性 `TicketStage` 调度，支持追问直达运行中 Worker（`deliverFollowup`）、前台慢工具 **25 秒**自动转后台、小队全部完成后自动唤醒主协调 Agent 汇总，以及静默非必要后台状态推送并自动回收已结束任务（避免桌宠待办角标残留）。引擎层通过 `ThreadLocal` 隔离多会话预算与状态，并采用有界慢工具线程池防止并发串态。
 
 ### 4. 内嵌 CPython 3.11 + DeepSeek Harness 核心防线
 - **内嵌原生 Python 3.11 + 编程式工具调用（PTC）**：通过 Chaquopy（[`WhaleCodeRunner`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCodeRunner.kt) + [`whale_runner.py`](android/app/src/main/python/whale_runner.py)）无需外部 Linux 环境即可毫秒级运行 Python；支持在脚本中通过 `tools.<工具名>(**kwargs)` 串联最多 16 次原生工具并用 `inspect(...)` 返回精炼结论（内置防递归保护与最高 180 秒超时，线程级 `stdout`/`stderr` 与工作目录隔离）。
@@ -49,7 +49,11 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
   - **大输出落盘与首尾裁剪（`SpillAndPruneManager`）**：超过 6,400 字符的工具输出先无损落盘至 `spill/<id>`（可用 `whale_read_resource` 按页回查），并按 Unicode 码点安全保留首尾；两轮前历史输出自动首尾精简。
   - **视觉预算控制（`ImageOffloadPolicy`）**：多轮控屏/看图自动卸载最旧图片，仅保留最新 4 张画面。
   - **分段并发与协议修复（`ToolBatchScheduler` / `ToolCallRecovery`）**：连续只读工具 4 线程并行、写操作独占屏障；中途取消或异常时自动补齐缺失的 `tool_call_id` 占位结果。
-  - **KV 缓存友好压缩与读后写守卫**：长任务超 56k 字符时保持静态前缀不变追加结构化 `<compacted-summary>`；代码编辑前校验文件 `mtime + size` 防盲改；内置 `whale_todo_write` 整表任务追踪。
+  - **KV 缓存友好压缩、读后写守卫与 P0–P2 Harness 防线（[`WhaleHarnessGuards`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleHarnessGuards.kt)）**：
+  - 长任务先做零 LLM 成本的时间衰减微压缩（`WhaleMicrocompactor`），超 56k 字符再触发 KV 友好 `<compacted-summary>`；代码编辑前校验文件 `mtime + size` 防盲改。
+  - **防复读与五维失控拦截**：`WhaleReplyLoopGuard` 拦截高重复自言自语；`WhaleRunawayGuard` 综合同类报错、轮询原地打转与重复结果 5 维信号自动刹车。
+  - **流式首字前重试、回合代际隔离与插话即断**：`StreamRetryBoundary` 仅在首个内容块输出前安全重试；`WhaleTurnFence` 用单调代际号丢弃过期事件；只读工具在执行中收到用户 `steer` 插话时可立即中断重跑。
+  - **深度思考防串扰、证据简报验收与防重做梦锁**：`WhaleReasoningNormalizer` 归一化跨模型思考块；后台 Worker 验收通过 `VerificationGate.assembleEvidenceBrief` 基于实际工具证据链判定；目标图连续阻塞 3 轮触发自动审计；`WhaleDreamLock` 防止夜间记忆整理并发踩踏。
 
 ### 5. SoM 双模闭环极速控屏、意图工具搜索与开放扩展
 - **SoM（Set-of-Mark）双模闭环控屏 v2**：[`WhaleFastPhoneController`](android/app/src/main/java/io/deepseekharness/mobile/accessibility/WhaleFastPhoneController.kt) 自动剪枝控件树并分配 `#ref` 短编号，支持最多 8 步原子批量操作、`dispatchGesture` 手势回退与剪贴板粘贴兜底；[`WhaleVisionToolHandlers`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionToolHandlers.kt) 与 [`WhaleVisionScreenAnalyzer`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionScreenAnalyzer.kt) 联合实现闭环校验——`#ref` 点击后若控件树无变化则自动回退至归一化视觉坐标点击，并在 Canvas / WebView / 游戏等场景下通过 16×16 像素亮度差分验证画面是否真实变化；严格坚守密码、验证码、支付与系统受保护应用零妥协拦截。
@@ -63,7 +67,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ```text
 ┌──────────────────────────────────────────────────────────────────┐
 │  WebView UI 层（React 18 + TypeScript + Vite + Capacitor 7）      │
-│  · simple / cute / usagi / pixel 四套风格 · 16-Bit 像素幻想舞台    │
+│  · simple / cute / phantom / pixel 四套风格 · 16-Bit 像素舞台     │
 │  · 动画 RPG 多 Agent 小队 HUD · App ↔ 桌宠双向同步 · 4 大设置分组 │
 └──────────────────────────▲───────────────────────────────────────┘
                            │ MobileRuntimePlugin（140 个 Bridge 方法）
