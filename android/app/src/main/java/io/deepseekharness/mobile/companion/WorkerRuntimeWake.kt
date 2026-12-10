@@ -822,7 +822,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                         label = st.label,
                                         ok = st.ok,
                                         detail = st.detail,
-                                        elapsedMs = st.elapsedMs,
+                                        elapsedMs = st.durationMs,
                                     )
                                 },
                                 deterministicNotes = detNotes,

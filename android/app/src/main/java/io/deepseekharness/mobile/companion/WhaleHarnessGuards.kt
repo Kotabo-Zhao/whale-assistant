@@ -616,9 +616,9 @@ internal class WhaleRunawayGuard(
             "whale_web_render",
         )
         private val UUID_REGEX = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
-        private val PATH_REGEX = Regex("(/[\w.\-]+){2,}")
-        private val NUMBER_REGEX = Regex("\b\d+\b")
-        private val WS_REGEX = Regex("\s+")
+        private val PATH_REGEX = Regex("""(/[\w.\-]+){2,}""")
+        private val NUMBER_REGEX = Regex("""\b\d+\b""")
+        private val WS_REGEX = Regex("""\s+""")
 
         internal fun normalizeErrorFamily(raw: String): String {
             val cleaned = raw.trim().take(400)
