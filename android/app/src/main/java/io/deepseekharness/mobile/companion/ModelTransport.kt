@@ -8,7 +8,7 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-internal class TransientHttpException(message: String) : IllegalStateException(message)
+internal open class TransientHttpException(message: String) : IllegalStateException(message)
 
 /** 模型请求出口。生产环境走 HttpURLConnection，单测注入假实现以捕获请求体。 */
 internal interface ModelTransport {
@@ -104,7 +104,11 @@ internal class HttpModelTransport : ModelTransport {
             if (reasoning.isNotEmpty()) hooks.onReasoning(reasoning)
             val content = optString(message, "content")
             if (content.isNotEmpty()) hooks.onDelta(content)
-            return replyOf(content, message.optJSONArray("tool_calls"), reasoning, usage, fallbackPromptChars = call.messages.toString().length, fallbackCompletionChars = text.length)
+            val reply = replyOf(content, message.optJSONArray("tool_calls"), reasoning, usage, fallbackPromptChars = call.messages.toString().length, fallbackCompletionChars = text.length)
+            if (!hooks.isCancelled() && StreamRetryBoundary.isEmptyCompletion(reply.content, reply.toolCalls, reply.completionTokens, reply.reportedByApi)) {
+                throw EmptyCompletionException()
+            }
+            return reply
         } finally {
             hooks.detach(conn)
             conn.disconnect()
@@ -115,45 +119,64 @@ internal class HttpModelTransport : ModelTransport {
         val contentBuilder = StringBuilder()
         val reasoningBuilder = StringBuilder()
         val toolAccumulators = linkedMapOf<Int, MutableToolCall>()
+        val replyLoopGuard = WhaleReplyLoopGuard()
         var usage: JSONObject? = null
-        reader.useLines { lines ->
-            for (rawLine in lines) {
-                if (hooks.isCancelled()) break
-                val line = rawLine.trim()
-                if (line.isEmpty() || !line.startsWith("data:")) continue
-                val payload = line.removePrefix("data:").trim()
-                if (payload == "[DONE]") break
-                val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                if (usage == null) usage = chunk.optJSONObject("usage")
-                val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
-                val deltaReasoning = optString(delta, "reasoning_content")
-                if (deltaReasoning.isNotEmpty()) {
-                    reasoningBuilder.append(deltaReasoning)
-                    hooks.onReasoning(deltaReasoning)
-                }
-                val deltaText = optString(delta, "content")
-                if (deltaText.isNotEmpty()) {
-                    contentBuilder.append(deltaText)
-                    hooks.onDelta(deltaText)
-                }
-                val deltaCalls = delta.optJSONArray("tool_calls")
-                if (deltaCalls != null) {
-                    for (i in 0 until deltaCalls.length()) {
-                        val tc = deltaCalls.optJSONObject(i) ?: continue
-                        val idx = tc.optInt("index", i)
-                        val acc = toolAccumulators.getOrPut(idx) { MutableToolCall() }
-                        val id = optString(tc, "id")
-                        if (id.isNotEmpty()) acc.id = id
-                        val fn = tc.optJSONObject("function")
-                        if (fn != null) {
-                            val namePart = optString(fn, "name")
-                            if (namePart.isNotEmpty()) acc.name.append(namePart)
-                            val argsPart = optString(fn, "arguments")
-                            if (argsPart.isNotEmpty()) acc.arguments.append(argsPart)
+        var streamOutputCommitted = false
+        try {
+            reader.useLines { lines ->
+                for (rawLine in lines) {
+                    if (hooks.isCancelled()) break
+                    val line = rawLine.trim()
+                    if (line.isEmpty() || !line.startsWith("data:")) continue
+                    val payload = line.removePrefix("data:").trim()
+                    if (payload == "[DONE]") break
+                    val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                    if (usage == null) usage = chunk.optJSONObject("usage")
+                    val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
+                    val deltaReasoning = optString(delta, "reasoning_content")
+                    if (deltaReasoning.isNotEmpty()) {
+                        replyLoopGuard.feedReasoning(deltaReasoning)?.let { trip ->
+                            throw ReplyLoopDetectedException(trip)
+                        }
+                        reasoningBuilder.append(deltaReasoning)
+                        hooks.onReasoning(deltaReasoning)
+                    }
+                    val deltaText = optString(delta, "content")
+                    if (deltaText.isNotEmpty()) {
+                        replyLoopGuard.feedText(deltaText)?.let { trip ->
+                            throw ReplyLoopDetectedException(trip)
+                        }
+                        if (deltaText.any { !it.isWhitespace() }) {
+                            streamOutputCommitted = true
+                        }
+                        contentBuilder.append(deltaText)
+                        hooks.onDelta(deltaText)
+                    }
+                    val deltaCalls = delta.optJSONArray("tool_calls")
+                    if (deltaCalls != null) {
+                        for (i in 0 until deltaCalls.length()) {
+                            val tc = deltaCalls.optJSONObject(i) ?: continue
+                            val idx = tc.optInt("index", i)
+                            val acc = toolAccumulators.getOrPut(idx) { MutableToolCall() }
+                            val id = optString(tc, "id")
+                            if (id.isNotEmpty()) acc.id = id
+                            val fn = tc.optJSONObject("function")
+                            if (fn != null) {
+                                val namePart = optString(fn, "name")
+                                if (namePart.isNotEmpty()) acc.name.append(namePart)
+                                val argsPart = optString(fn, "arguments")
+                                if (argsPart.isNotEmpty()) acc.arguments.append(argsPart)
+                            }
                         }
                     }
                 }
             }
+        } catch (ioe: java.io.IOException) {
+            // 在吐出可见正文前的流式前奏或半截 tool_calls 阶段断流，标记为可安全重试的前奏异常（ZCode stream-retry-boundary）
+            if (!hooks.isCancelled() && !streamOutputCommitted) {
+                throw RetryablePreludeStreamException("流式前奏阶段网络中断，准备自动重试：${ioe.message}", ioe)
+            }
+            throw ioe
         }
         val toolCalls = if (toolAccumulators.isEmpty()) {
             null
@@ -174,7 +197,7 @@ internal class HttpModelTransport : ModelTransport {
                 }
             }
         }
-        return replyOf(
+        val reply = replyOf(
             contentBuilder.toString(),
             toolCalls,
             reasoningBuilder.toString(),
@@ -182,6 +205,10 @@ internal class HttpModelTransport : ModelTransport {
             fallbackPromptChars = 0,
             fallbackCompletionChars = contentBuilder.length,
         )
+        if (!hooks.isCancelled() && StreamRetryBoundary.isEmptyCompletion(reply.content, reply.toolCalls, reply.completionTokens, reply.reportedByApi)) {
+            throw EmptyCompletionException()
+        }
+        return reply
     }
 
     private fun replyOf(

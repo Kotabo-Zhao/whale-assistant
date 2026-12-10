@@ -160,9 +160,11 @@ internal class WhaleNativeAgentEngine(
     private class TurnUsageAcc {
         var reportedPromptTokens: Long = 0L
         var cacheHitTokens: Long = 0L
+        var lastPromptTokens: Long = 0L
         fun addReported(prompt: Long, cacheHit: Long, cacheMiss: Long? = null) {
             val (denom, hit, _) = WhaleUsageBuckets.normalize(prompt, cacheHit, cacheMiss)
             if (denom > 0L) {
+                lastPromptTokens = denom
                 reportedPromptTokens += denom
                 cacheHitTokens += hit
             }
@@ -211,6 +213,55 @@ internal class WhaleNativeAgentEngine(
         assistantTurnId: String? = null,
         thinkingEffort: String? = null,
         isInternalWakeup: Boolean = false,
+    ): ChatResult {
+        val fenceTurnId = WhaleTurnFence.claim(sessionId)
+        val guardedListener = WhaleTurnFence.guardListener(sessionId, fenceTurnId, listener)
+        val guardedProgress: ((round: Int, step: String, preview: String) -> Unit)? = if (onProgress == null) {
+            null
+        } else {
+            { round, step, preview ->
+                if (!WhaleTurnFence.isReleased(sessionId, fenceTurnId)) {
+                    onProgress.invoke(round, step, preview)
+                }
+            }
+        }
+        return try {
+            sendInternal(
+                userMessage = userMessage,
+                history = history,
+                sessionId = sessionId,
+                listener = guardedListener,
+                onProgress = guardedProgress,
+                control = control,
+                images = images,
+                clientTurnIndex = clientTurnIndex,
+                lastAssistantTurnId = lastAssistantTurnId,
+                resetSession = resetSession,
+                assistantTurnId = assistantTurnId,
+                thinkingEffort = thinkingEffort,
+                isInternalWakeup = isInternalWakeup,
+                fenceTurnId = fenceTurnId,
+            )
+        } finally {
+            WhaleTurnFence.release(sessionId, fenceTurnId)
+        }
+    }
+
+    private fun sendInternal(
+        userMessage: String,
+        history: List<Pair<String, String>>,
+        sessionId: String,
+        listener: StreamListener?,
+        onProgress: ((round: Int, step: String, preview: String) -> Unit)?,
+        control: RunControl?,
+        images: List<String>,
+        clientTurnIndex: Int?,
+        lastAssistantTurnId: String?,
+        resetSession: Boolean,
+        assistantTurnId: String?,
+        thinkingEffort: String?,
+        isInternalWakeup: Boolean,
+        fenceTurnId: String,
     ): ChatResult {
         bindThinkingEffort(thinkingEffort)
         val startedAt = System.currentTimeMillis()
@@ -631,6 +682,8 @@ internal class WhaleNativeAgentEngine(
         var autoBudgetContinuations = 0
         var lastCompactedRound = -1
         var lastCompactedUserTurn = transcriptState?.lastCompactedTurn ?: -1
+        var consecutiveCompactionFailures = 0
+        var lastProviderPromptTokens = 0L
         val compactUserTurn = clientTurnIndex ?: ((transcriptState?.clientTurnIndex ?: 0) + 1)
         val parkedApprovals = ArrayList<String>()
         var stopForApproval = false
@@ -679,17 +732,47 @@ internal class WhaleNativeAgentEngine(
                     }
                 }
             }
-            // 已发出的消息不再改写。工具结果在追加时截断一次；超阈值时只折叠最旧的完整轮，并保住 system 与冻结块。
-            if (WhalePromptLayout.shouldCompact(
+            // 两级上下文压缩（源自 ZCode microcompact.ts + policy.ts）：
+            // 先尝试零 LLM 成本微压缩（保留最近 5 条工具结果，仅清理更早的大体积返回）；若微压缩后已落回安全水位，则直接跳过昂贵的全量摘要。
+            val idleElapsedMs = if (round == 0 && (transcriptState?.lastSharedSyncMs ?: 0L) > 0L) {
+                (startedAt - (transcriptState?.lastSharedSyncMs ?: startedAt)).coerceAtLeast(0L)
+            } else {
+                0L
+            }
+            val microResult = WhaleMicrocompactor.maybeMicrocompact(
+                messages = messages,
+                protectedPrefixCount = headerCount,
+                fullCompactionThresholdChars = WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD,
+                idleElapsedMs = idleElapsedMs,
+            )
+            if (microResult.applied) {
+                val statsNow = WhaleContextBudgeter.lastTurnStats
+                WhaleContextBudgeter.lastTurnStats = statsNow.copy(
+                    compactHistoryChars = (statsNow.compactHistoryChars - microResult.savedChars).coerceAtLeast(0),
+                )
+                pendingBreakReason = "microcompact"
+                livePrefixFresh = true
+            }
+            val shouldRunFullCompaction = consecutiveCompactionFailures < SharedWindowCompactionPolicy.MAX_CONSECUTIVE_FAILURES && (
+                WhalePromptLayout.shouldCompact(
                     WhaleHarnessCore.PrefixCacheCompactor.estimateMessagesChars(messages),
                     WhaleHarnessCore.PrefixCacheCompactor.COMPACTION_CHAR_THRESHOLD,
                     round,
                     lastCompactedRound,
                     compactUserTurn,
                     lastCompactedUserTurn,
+                ) || (
+                    lastProviderPromptTokens > 0L &&
+                        (lastCompactedRound < 0 || round >= lastCompactedRound + 4) &&
+                        SharedWindowCompactionPolicy.shouldTriggerByProviderTokens(
+                            lastPromptTokens = lastProviderPromptTokens,
+                            consecutiveFailures = consecutiveCompactionFailures,
+                        )
+                    )
                 )
-            ) {
+            if (shouldRunFullCompaction) {
                 lastCompactedRound = round
+                var foldedOk = false
                 runCatching {
                     val compactReq = JSONArray()
                     for (ci in 0 until messages.length()) compactReq.put(messages.get(ci))
@@ -698,7 +781,6 @@ internal class WhaleNativeAgentEngine(
                     val compactModel = WhaleSessionModelPin.compactionModel(endpoint.model, fastOverride)
                     val previousScene = activeScene
                     val hashesBeforeCompact = liveHashes
-                    var foldedOk = false
                     activeScene = "compaction"
                     try {
                         val summaryTurn = callChatCompletionsWithRetry(
@@ -729,6 +811,7 @@ internal class WhaleNativeAgentEngine(
                                 livePrefixFresh = true
                                 foldedOk = true
                                 lastCompactedUserTurn = compactUserTurn
+                                lastProviderPromptTokens = 0L
                                 WhaleHarnessCore.PrefixCacheCompactor.clearCheckpoint(app, sessionId)
                             }
                         }
@@ -737,6 +820,7 @@ internal class WhaleNativeAgentEngine(
                         if (!foldedOk) liveHashes = hashesBeforeCompact
                     }
                 }
+                if (foldedOk) consecutiveCompactionFailures = 0 else consecutiveCompactionFailures += 1
             }
 
             val roundPhrase = if (round == 0) WorkStatusPhrase.THINKING else WorkStatusPhrase.SYNTHESIS
@@ -815,6 +899,9 @@ internal class WhaleNativeAgentEngine(
                     continue
                 }
                 throw err
+            }
+            if (turnUsage.lastPromptTokens > 0L) {
+                lastProviderPromptTokens = turnUsage.lastPromptTokens
             }
             if (control?.cancelled?.get() == true) {
                 finalReply = turn.content.trim().ifBlank { partialStream.trim() }
@@ -1246,7 +1333,8 @@ internal class WhaleNativeAgentEngine(
         if (reportedCompression.first > 0) {
             runCatching { WhaleTokenMeter.recordCompression(app, reportedCompression.first, reportedCompression.second) }
         }
-        if (useTranscript && !wasCancelled) {
+        val fencedOut = WhaleTurnFence.isReleased(sessionId, fenceTurnId)
+        if (useTranscript && !wasCancelled && !fencedOut) {
             if (modelTextForTranscript.isNotBlank()) {
                 messages.put(JSONObject().put("role", "assistant").put("content", modelTextForTranscript))
             }
@@ -1272,7 +1360,7 @@ internal class WhaleNativeAgentEngine(
             state.lastSharedSyncMs = maxOf(state.lastSharedSyncMs, crossChannelSyncedAtMs, latestSharedAt)
             transcriptStore.save(sessionId, state)
         }
-        if (!wasCancelled && !budgetPaused && !isWorkerSession) {
+        if (!wasCancelled && !fencedOut && !budgetPaused && !isWorkerSession) {
             val okSteps = steps.filter { it.ok }
             if (okSteps.size >= 2) {
                 runCatching {
@@ -1598,6 +1686,8 @@ internal class WhaleNativeAgentEngine(
         var lastError: Throwable? = null
         for ((epIdx, target) in candidates.withIndex()) {
             val maxAttempts = if (epIdx == 0) 3 else 1
+            var emptyCompletionRetries = 0
+            var reasoningLoopRetries = 0
             for (attempt in 0..maxAttempts) {
                 if (control?.cancelled?.get() == true) throw InterruptedException("cancelled")
                 try {
@@ -1605,9 +1695,29 @@ internal class WhaleNativeAgentEngine(
                     return callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc, trackPrefix = trackPrefix)
                 } catch (error: Throwable) {
                     if (control?.cancelled?.get() == true || control?.steerInterrupt?.get() == true) throw error
+                    lastError = error
+                    if (error is EmptyCompletionException) {
+                        if (emptyCompletionRetries < EmptyCompletionException.MAX_RETRIES && attempt < maxAttempts) {
+                            emptyCompletionRetries += 1
+                            val delayMs = WhaleSuperagentCore.backoffMs(attempt, baseMs = 1000L, maxMs = 4_000L)
+                            runCatching { Thread.sleep(delayMs) }
+                            continue
+                        }
+                        if (epIdx < candidates.lastIndex) break
+                        throw error
+                    }
+                    if (error is ReplyLoopDetectedException) {
+                        // 思考阶段陷入复读时透明重试 1 次；若正文已复读或重试仍复读则中止并报错
+                        if (error.trip.reasoning && reasoningLoopRetries < 1 && attempt < maxAttempts) {
+                            reasoningLoopRetries += 1
+                            listener?.onProgress("思路出现重复，重新整理一次", "info")
+                            runCatching { Thread.sleep(600L) }
+                            continue
+                        }
+                        throw error
+                    }
                     val isTransient = error is TransientHttpException ||
                         WhaleSuperagentCore.isTransientFailure(errorText = "${error.javaClass.simpleName} ${error.message.orEmpty()}")
-                    lastError = error
                     if (!isTransient) {
                         if (epIdx < candidates.lastIndex) break
                         throw error
@@ -1617,7 +1727,9 @@ internal class WhaleNativeAgentEngine(
                         throw error
                     }
                     val delayMs = WhaleSuperagentCore.backoffMs(attempt, baseMs = 1500L, maxMs = 12_000L)
-                    listener?.onProgress("网络有点慢，我再试一次", "blocker")
+                    if (error !is RetryablePreludeStreamException) {
+                        listener?.onProgress("网络有点慢，我再试一次", "blocker")
+                    }
                     runCatching { Thread.sleep(delayMs) }
                 }
             }
