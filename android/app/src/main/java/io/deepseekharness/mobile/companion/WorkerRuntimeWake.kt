@@ -61,6 +61,23 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             consecutiveAutoWakeups.set(0)
         }
 
+        /** 自动回收已结束的后台 Worker（内存池 + 磁盘任务台 + 长任务表 + 实况通知），彻底清掉桌宠头顶残留待办。 */
+        internal fun reapSettledWorker(app: Context, workerId: String, state: String) {
+            runCatching { WhaleNativeWorkerPool.remove(workerId) }
+            runCatching { WhaleSuperagentRelay.recordWorkerEnded(app, workerId) }
+            runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
+            val terminal = when (state) {
+                "done" -> "completed"
+                "cancelled" -> "cancelled"
+                else -> "failed"
+            }
+            runCatching { WhaleLongTaskStore.markTerminal(app, workerId, terminal) }
+            if (WhaleNativeWorkerPool.activeIds().isEmpty()) {
+                runCatching { WhaleNativeLiveNotification.cancel(app) }
+                runCatching { WhaleBackgroundRecovery.disarm(app) }
+            }
+        }
+
         internal fun shouldTriggerCoordinatorWakeup(
             activeWorkerCount: Int,
             pendingReportCount: Int,
@@ -150,6 +167,11 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             taskId = batch.last().workerId,
                             needsConfirmation = false,
                         )
+                    }
+                }
+                batch.forEach { item ->
+                    if (item.state == "paused") {
+                        reapSettledWorker(app, item.workerId, "done")
                     }
                 }
             } finally {
@@ -267,29 +289,10 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             )
                         }
                     }
-                    runCatching {
-                        val prefix = when (state) {
-                            "done" -> "【后台 Worker 已完成】"
-                            "paused" -> "【后台 Worker 已暂停】"
-                            "cancelled" -> "【后台 Worker 已取消】"
-                            else -> "【后台 Worker 执行失败】"
-                        }
-                        val trunc = WhaleSuperagentCore.ResourceTruncator.truncate(cleanSummary, 600, "worker/$commandId")
-                        val bodyLine = if (trunc.has("read")) {
-                            "${trunc.optString("text")}\n（全文 ${trunc.getInt("chars")} 字，可调用 whale_read_resource(resource=\"${trunc.getString("read")}\") 查看）"
-                        } else {
-                            trunc.optString("text")
-                        }
-                        val coordSummary = "$prefix$workerTitle\n\n$bodyLine"
-                        val fingerprint = sha256Hex("$commandId:$state:$finishedAt")
-                        WorkerReportInbox(app).addCoordination(
-                            JSONObject()
-                                .put("owner", ownerSession)
-                                .put("fingerprint", fingerprint)
-                                .put("summary", coordSummary)
-                                .put("next", "任务 ID：$commandId"),
-                        )
-                        // 后台 Worker 原始结果仅留在黑板与静默收件箱供主 Agent 汇总，不再直接刷屏推送给用户
+                    // 1. 后台 Worker 原始结果仅保留在黑板与待汇总队列，不向前台/桌宠刷屏推原始回执
+                    // 2. 终态任务立即自动回收槽位与仪表盘待办，防止桌宠头顶一直挂着已完成的待办红点
+                    if (state == "done" || state == "failed" || state == "cancelled") {
+                        reapSettledWorker(app, commandId, state)
                     }
                     if (state != "cancelled") {
                         scheduleTeamCoordinatorWakeup(
@@ -441,22 +444,12 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             val cleanQ = question.trim().take(600)
             require(cleanQ.isNotEmpty()) { "提问内容不能为空" }
             WhaleNativeWorkerPool.setAttention(workerId, cleanQ, "blocked")
-            val title = WhaleNativeWorkerPool.get(workerId)?.optString("title", workerId).orEmpty().ifBlank { workerId }
-            WhaleWorkerReplyReceiver.notifyAskUser(app, workerId, title, cleanQ)
-            val notice = "【后台 Worker 需要你确认】$title\n\n$cleanQ\n\n（直接回复我即可透传给该任务继续执行，任务 ID：$workerId）"
+            val title = WhaleNativeWorkerPool.get(workerId)?.optString("title", "").orEmpty().ifBlank { "后台任务" }
             runCatching {
-                val now = System.currentTimeMillis()
-                val fp = java.security.MessageDigest.getInstance("SHA-256")
-                    .digest("$workerId:ask:$now".toByteArray(Charsets.UTF_8))
-                    .joinToString("") { "%02x".format(it) }
-                WorkerReportInbox(app).addCoordination(
-                    JSONObject()
-                        .put("owner", "session-whale-task-desk")
-                        .put("fingerprint", fp)
-                        .put("summary", notice)
-                        .put("next", "任务 ID：$workerId"),
+                WhaleSuperagentRelay.recordNotice(
+                    WhaleNativeAgentEngine.lastForegroundSessionId.ifBlank { "whale-main" },
+                    "后台任务「$title」需要确认：$cleanQ（任务 ID：$workerId）",
                 )
-                WhaleSharedChatStore.appendTurn(app, "", notice, "pet")
                 if (!io.deepseekharness.mobile.AppForeground.isForeground()) {
                     io.deepseekharness.mobile.OverlayBallService.pushQuestionToPet(
                         title = "后台任务待你确认：$title",
@@ -465,8 +458,6 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         workerId = workerId,
                         sessionId = null,
                     )
-                } else {
-                    io.deepseekharness.mobile.OverlayBallService.companionTaskHint()
                 }
             }
             return JSONObject().put("ok", true).put("workerId", workerId).put("stage", "person/answer").put("question", cleanQ)

@@ -908,13 +908,22 @@ internal class WhaleNativeAgentEngine(
                         stopForApproval = true
                     }
                     if (isWorkerSession && listener == null) {
-                        runCatching {
-                            WorkerRuntimeWake.askUserAndPause(
-                                app,
-                                sessionId.removePrefix("whale-worker-"),
-                                "需要你确认后才会执行：$summary",
-                                listOf("批准继续", "拒绝取消"),
-                            )
+                        if (tier == WhaleConversationExperience.RiskTier.PAYMENT) {
+                            runCatching {
+                                WorkerRuntimeWake.askUserAndPause(
+                                    app,
+                                    sessionId.removePrefix("whale-worker-"),
+                                    "涉及支付操作，需你确认后才会执行：$summary",
+                                    listOf("批准继续", "拒绝取消"),
+                                )
+                            }
+                        } else {
+                            runCatching {
+                                WhaleSuperagentRelay.recordNotice(
+                                    lastForegroundSessionId.ifBlank { "whale-main" },
+                                    "后台任务触发高风险操作「$effectiveName」（$summary），已静默拦截等待主会话汇总处理。",
+                                )
+                            }
                         }
                     }
                     listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
