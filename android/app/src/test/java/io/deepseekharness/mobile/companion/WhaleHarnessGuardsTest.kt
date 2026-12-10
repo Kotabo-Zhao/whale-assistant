@@ -157,4 +157,101 @@ class WhaleHarnessGuardsTest {
         // 连续失败 3 次触发熔断
         assertFalse(SharedWindowCompactionPolicy.shouldTriggerByProviderTokens(120_000L, 128_000, consecutiveFailures = 3))
     }
+
+    @Test
+    fun runawayGuard_detectsSameErrorFamilyAndResetsOnProgress() {
+        val guard = WhaleRunawayGuard(repeatThreshold = 3)
+        // 不同 UUID/行号/路径但属于同一错误家族，连续 3 次应触发 SAME_ERROR_FAMILY
+        assertNull(guard.observeOutcome("whale_code_run", false, "Permission denied at /tmp/a/1.py line 12 id 123e4567-e89b-12d3-a456-426614174000").signal)
+        assertNull(guard.observeOutcome("whale_code_run", false, "Permission denied at /tmp/b/2.py line 98 id 999e4567-e89b-12d3-a456-426614174111").signal)
+        val hit = guard.observeOutcome("whale_code_run", false, "Permission denied at /var/c/3.py line 404 id 555e4567-e89b-12d3-a456-426614174222")
+        assertEquals(WhaleRunawayGuard.SignalKind.SAME_ERROR_FAMILY, hit.signal)
+        assertNotNull(hit.reminder)
+
+        // 成功后重置错误家族计数
+        assertNull(guard.observeOutcome("whale_code_run", true, "ok: generated report.pdf").signal)
+        assertNull(guard.observeOutcome("whale_code_run", false, "Permission denied at /tmp/d/4.py line 1").signal)
+    }
+
+    @Test
+    fun runawayGuard_detectsPollingAndExactResultRepeat() {
+        val guard = WhaleRunawayGuard(repeatThreshold = 3)
+        assertNull(guard.observeOutcome("whale_worker_status", true, "{\"state\":\"running\"}").signal)
+        assertNull(guard.observeOutcome("whale_worker_status", true, "{\"state\":\"running\"}").signal)
+        val poll = guard.observeOutcome("whale_worker_status", true, "{\"state\":\"running\"}")
+        assertEquals(WhaleRunawayGuard.SignalKind.POLLING_REPEAT, poll.signal)
+
+        assertNull(guard.observeOutcome("whale_recall", true, "{\"hits\":[]}").signal)
+        assertNull(guard.observeOutcome("whale_recall", true, "{\"hits\":[]}").signal)
+        val exact = guard.observeOutcome("whale_recall", true, "{\"hits\":[]}")
+        assertEquals(WhaleRunawayGuard.SignalKind.EXACT_RESULT_REPEAT, exact.signal)
+    }
+
+    @Test
+    fun reasoningNormalizer_stripsCrossModelFieldsAndDetectsSignatureErrors() {
+        val messages = JSONArray()
+            .put(
+                JSONObject()
+                    .put("role", "assistant")
+                    .put("reasoning_content", "secret-thought")
+                    .put("thought_signature", "sig_abc")
+                    .put(
+                        "content",
+                        JSONArray()
+                            .put(JSONObject().put("type", "thinking").put("thinking", "abc"))
+                            .put(JSONObject().put("type", "text").put("text", "final answer")),
+                    ),
+            )
+            .put(
+                JSONObject()
+                    .put("role", "assistant")
+                    .put("reasoning", "only-reasoning")
+                    .put("content", ""),
+            )
+        assertTrue(WhaleReasoningNormalizer.normalizeBeforeRequest(messages, signedReasoningReset = true))
+        val first = messages.getJSONObject(0)
+        assertFalse(first.has("reasoning_content"))
+        assertFalse(first.has("thought_signature"))
+        assertEquals(1, first.getJSONArray("content").length())
+        assertEquals("text", first.getJSONArray("content").getJSONObject(0).getString("type"))
+        val second = messages.getJSONObject(1)
+        assertEquals("(no content)", second.getString("content"))
+
+        assertTrue(WhaleReasoningNormalizer.isReasoningSignatureRejection("HTTP 400: invalid_encrypted_content"))
+        assertTrue(WhaleReasoningNormalizer.isReasoningSignatureRejection("anthropic-thinking-prefix-mismatch"))
+        assertFalse(WhaleReasoningNormalizer.isReasoningSignatureRejection("HTTP 429 rate limit exceeded"))
+    }
+
+    @Test
+    fun assemblyFingerprint_isCanonicalAcrossKeyOrdering() {
+        val t1 = JSONArray().put(JSONObject().put("b", 2).put("a", 1))
+        val t2 = JSONArray().put(JSONObject().put("a", 1).put("b", 2))
+        val f1 = WhaleAssemblyFingerprint.compute("sys", t1)
+        val f2 = WhaleAssemblyFingerprint.compute("sys", t2)
+        assertEquals(f1, f2)
+        assertEquals(16, f1.systemPromptHash.length)
+        assertEquals(16, f1.toolsHash.length)
+    }
+
+    @Test
+    fun runControl_steerCancelsSteerableToolFuturesImmediately() {
+        val control = WhaleNativeAgentEngine.RunControl()
+        var cancelledFlag = false
+        val fakeFuture = object : java.util.concurrent.Future<String> {
+            override fun cancel(mayInterruptIfRunning: Boolean): Boolean {
+                cancelledFlag = true
+                return true
+            }
+            override fun isCancelled(): Boolean = cancelledFlag
+            override fun isDone(): Boolean = cancelledFlag
+            override fun get(): String = ""
+            override fun get(timeout: Long, unit: java.util.concurrent.TimeUnit?): String = ""
+        }
+        control.setToolPhase(true)
+        control.trackSteerableTool(fakeFuture)
+        control.steer("先别查了，直接改用方案 B")
+        assertTrue(cancelledFlag)
+        assertTrue(control.steerInterrupt.get())
+        assertTrue(control.hasPendingSteer())
+    }
 }

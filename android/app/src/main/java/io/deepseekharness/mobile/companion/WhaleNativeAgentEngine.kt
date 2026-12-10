@@ -70,9 +70,12 @@ internal class WhaleNativeAgentEngine(
         private val steerQueue = ConcurrentLinkedQueue<String>()
         private val activeConn = AtomicReference<HttpURLConnection?>(null)
         private val toolFutures = ConcurrentLinkedQueue<java.util.concurrent.Future<*>>()
+        private val steerableToolFutures = ConcurrentLinkedQueue<java.util.concurrent.Future<*>>()
 
         fun trackTool(future: java.util.concurrent.Future<*>) { toolFutures.add(future) }
         fun untrackTool(future: java.util.concurrent.Future<*>) { toolFutures.remove(future) }
+        fun trackSteerableTool(future: java.util.concurrent.Future<*>) { steerableToolFutures.add(future) }
+        fun untrackSteerableTool(future: java.util.concurrent.Future<*>) { steerableToolFutures.remove(future) }
 
         fun setToolPhase(active: Boolean) { inToolPhase.set(active) }
         fun attachConnection(conn: HttpURLConnection?) { activeConn.set(conn) }
@@ -85,15 +88,25 @@ internal class WhaleNativeAgentEngine(
                 val future = toolFutures.poll() ?: break
                 runCatching { future.cancel(true) }
             }
+            while (true) {
+                val future = steerableToolFutures.poll() ?: break
+                runCatching { future.cancel(true) }
+            }
         }
 
         fun steer(note: String) {
             val clean = note.trim()
             if (clean.isEmpty() || cancelled.get()) return
             steerQueue.add(clean)
+            steerInterrupt.set(true)
             if (!inToolPhase.get()) {
-                steerInterrupt.set(true)
                 runCatching { activeConn.getAndSet(null)?.disconnect() }
+            } else {
+                // 只读长耗时工具收到用户中途插话立即让位中断（源自 MiniMax steer-interruption.ts）
+                while (true) {
+                    val future = steerableToolFutures.poll() ?: break
+                    runCatching { future.cancel(true) }
+                }
             }
         }
 
@@ -190,6 +203,7 @@ internal class WhaleNativeAgentEngine(
     private var liveHashes: List<String> = emptyList()
     private var livePrefixFresh: Boolean = false
     private var pendingBreakReason: String = ""
+    private var signedReasoningReset: Boolean = false
     private var activeToolsHash: String = ""
     private val runSessionId = ThreadLocal.withInitial { "" }
     private var requestRound: Int = 0
@@ -675,6 +689,7 @@ internal class WhaleNativeAgentEngine(
 
         val steps = ArrayList<StepRecord>()
         val repeatGuard = WhaleHarnessCore.RepeatToolGuard()
+        val runawayGuard = WhaleRunawayGuard()
         val toolMsgIndicesByRound = ArrayList<List<Int>>()
         var finalReply = ""
         var hitRoundLimit = false
@@ -894,6 +909,7 @@ internal class WhaleNativeAgentEngine(
                 if (control?.steerInterrupt?.getAndSet(false) == true && control.hasPendingSteer()) {
                     val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(sessionId.removePrefix("whale-worker-")) }
                     repeatGuard.resetOnUserInput()
+                    runawayGuard.resetOnUserInput()
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
                     listener?.onPhase("restarting")
                     continue
@@ -957,6 +973,17 @@ internal class WhaleNativeAgentEngine(
             val roundReminders = java.util.Collections.synchronizedList(ArrayList<String>())
 
             fun runSingle(p: PlannedCall): Pair<WhaleNativeToolRegistry.ToolOutcome, Long> {
+                if (!p.mutating && control?.hasPendingSteer() == true) {
+                    return WhaleNativeToolRegistry.ToolOutcome(
+                        p.fnName,
+                        "用户已补充新指令，跳过未开始的只读工具",
+                        false,
+                        JSONObject()
+                            .put("status", "steer_interrupted")
+                            .put("hint", "用户在中途发送了新的补充指令，该只读工具已主动让位中断，请直接按用户最新指令调整。")
+                            .toString(),
+                    ) to 1L
+                }
                 val (effectiveName, effectiveArgs) = if (p.fnName == "whale_call") {
                     val parsedCall = runCatching { JSONObject(p.fnArgs) }.getOrNull()
                     val innerTool = parsedCall?.optString("tool", "")?.trim().orEmpty()
@@ -1040,32 +1067,55 @@ internal class WhaleNativeAgentEngine(
                 val outcome = if (isForegroundSlowTool) {
                     val future = slowToolExecPool.submit(Callable { tools.execute(p.fnName, p.fnArgs, sessionId) })
                     control?.trackTool(future)
+                    if (!p.mutating) control?.trackSteerableTool(future)
                     try {
                         future.get(WhaleConversationExperience.SLOW_TOOL_HANDOFF_MS, java.util.concurrent.TimeUnit.MILLISECONDS).also {
                             control?.untrackTool(future)
+                            if (!p.mutating) control?.untrackSteerableTool(future)
                         }
-                    } catch (_: java.util.concurrent.TimeoutException) {
+                    } catch (interrupted: Throwable) {
                         control?.untrackTool(future)
-                        val jobId = "bg-${UUID.randomUUID().toString().take(8)}"
-                        val jobTitle = "后台继续处理"
-                        WhaleSuperagentRelay.recordWorkerStarted(app, jobId, jobTitle, "继续完成已超时的 ${p.fnName}，参数：${p.fnArgs.take(500)}")
-                        WhaleBackgroundRecovery.onWorkerArmed(app)
-                        listener?.onTaskUpdate(jobId, "running", jobTitle)
-                        WhaleNativeWorkerPool.submit(title = jobTitle, id = jobId, priorityBy = "launch") {
-                            runCatching { future.get(180L, java.util.concurrent.TimeUnit.SECONDS).payload }
-                                .getOrElse { err -> "后台工具超时或失败：${err.message ?: err.javaClass.simpleName}" }
+                        if (!p.mutating) control?.untrackSteerableTool(future)
+                        when (interrupted) {
+                            is java.util.concurrent.CancellationException, is InterruptedException -> {
+                                if (control?.steerInterrupt?.get() == true && control.cancelled.get().not()) {
+                                    WhaleNativeToolRegistry.ToolOutcome(
+                                        p.fnName,
+                                        "收到用户中途补充，已中断当前工具",
+                                        false,
+                                        JSONObject()
+                                            .put("status", "steer_interrupted")
+                                            .put("hint", "用户发送了新的补充指令，该长耗时只读工具已立即让位中断，请按用户最新消息继续。")
+                                            .toString(),
+                                    )
+                                } else {
+                                    throw interrupted
+                                }
+                            }
+                            is java.util.concurrent.TimeoutException -> {
+                                val jobId = "bg-${UUID.randomUUID().toString().take(8)}"
+                                val jobTitle = "后台继续处理"
+                                WhaleSuperagentRelay.recordWorkerStarted(app, jobId, jobTitle, "继续完成已超时的 ${p.fnName}，参数：${p.fnArgs.take(500)}")
+                                WhaleBackgroundRecovery.onWorkerArmed(app)
+                                listener?.onTaskUpdate(jobId, "running", jobTitle)
+                                WhaleNativeWorkerPool.submit(title = jobTitle, id = jobId, priorityBy = "launch") {
+                                    runCatching { future.get(180L, java.util.concurrent.TimeUnit.SECONDS).payload }
+                                        .getOrElse { err -> "后台工具超时或失败：${err.message ?: err.javaClass.simpleName}" }
+                                }
+                                WhaleNativeToolRegistry.ToolOutcome(
+                                    p.fnName,
+                                    "超过 25 秒已自动转后台",
+                                    true,
+                                    JSONObject()
+                                        .put("status", "promoted_to_background")
+                                        .put("jobId", jobId)
+                                        .put("read", "worker/$jobId")
+                                        .put("hint", "该耗时操作已自动转入后台异步执行（不阻塞当前对话），稍后可用 whale_read_resource(resource=worker/$jobId) 或 whale_worker_status 查看结果。")
+                                        .toString(),
+                                )
+                            }
+                            else -> throw interrupted
                         }
-                        WhaleNativeToolRegistry.ToolOutcome(
-                            p.fnName,
-                            "超过 25 秒已自动转后台",
-                            true,
-                            JSONObject()
-                                .put("status", "promoted_to_background")
-                                .put("jobId", jobId)
-                                .put("read", "worker/$jobId")
-                                .put("hint", "该耗时操作已自动转入后台异步执行（不阻塞当前对话），稍后可用 whale_read_resource(resource=worker/$jobId) 或 whale_worker_status 查看结果。")
-                                .toString(),
-                        )
                     }
                 } else {
                     tools.execute(p.fnName, p.fnArgs, sessionId)
@@ -1148,7 +1198,12 @@ internal class WhaleNativeAgentEngine(
                 val jobId = runCatching { JSONObject(outcome.payload).optString("jobId") }.getOrDefault("")
                 val step = StepRecord(p.fnName, outcome.label, outcome.ok, dt, detail = memoryId.ifBlank { jobId })
                 steps += step
-                if (!outcome.ok && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
+                val isSteerInterrupted = outcome.payload.contains("steer_interrupted")
+                if (!isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED")) {
+                    val runawayObs = runawayGuard.observeOutcome(p.fnName, outcome.ok, outcome.payload)
+                    runawayObs.reminder?.let { roundReminders.add(it) }
+                }
+                if (!outcome.ok && !isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
                     val knownLesson = runCatching { WhaleAgentBrainEnhancer.ReflexionLessonStore.matchForTool(app, p.fnName) }.getOrNull()
                     val hintMsg = if (!knownLesson.isNullOrBlank()) {
                         "提示：工具 ${p.fnName} 本次未成功。历史避坑经验：$knownLesson 。请直接换路解决后再交付。"
@@ -1225,6 +1280,7 @@ internal class WhaleNativeAgentEngine(
                 val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(sessionId.removePrefix("whale-worker-")) }
                 if (notes.isNotEmpty()) {
                     repeatGuard.resetOnUserInput()
+                    runawayGuard.resetOnUserInput()
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
                     listener?.onPhase("steering")
                 }
@@ -1680,14 +1736,16 @@ internal class WhaleNativeAgentEngine(
         onFallback: (Endpoint) -> Unit = {},
         trackPrefix: Boolean = true,
     ): AssistantTurn {
-        // 每次发起模型请求前执行全链路 tool_calls <-> tool 序列校验，杜绝 HTTP 400 协议错位
+        // 每次发起模型请求前执行 tool_calls <-> tool 序列校验 + 跨模型推理块归一化，杜绝 HTTP 400
         WhaleHarnessCore.ToolCallRecovery.sanitizeMessageSequence(messages)
+        WhaleReasoningNormalizer.normalizeBeforeRequest(messages, signedReasoningReset)
         val candidates = listOf(endpoint) + fallbacks.take(2)
         var lastError: Throwable? = null
         for ((epIdx, target) in candidates.withIndex()) {
             val maxAttempts = if (epIdx == 0) 3 else 1
             var emptyCompletionRetries = 0
             var reasoningLoopRetries = 0
+            var reasoningSignatureRetried = false
             for (attempt in 0..maxAttempts) {
                 if (control?.cancelled?.get() == true) throw InterruptedException("cancelled")
                 try {
@@ -1705,6 +1763,15 @@ internal class WhaleNativeAgentEngine(
                         }
                         if (epIdx < candidates.lastIndex) break
                         throw error
+                    }
+                    if (!reasoningSignatureRetried &&
+                        WhaleReasoningNormalizer.isReasoningSignatureRejection(error.message.orEmpty())
+                    ) {
+                        reasoningSignatureRetried = true
+                        signedReasoningReset = true
+                        WhaleReasoningNormalizer.normalizeBeforeRequest(messages, signedReasoningReset = true)
+                        pendingBreakReason = "reasoning_reset"
+                        continue
                     }
                     if (error is ReplyLoopDetectedException) {
                         // 思考阶段陷入复读时透明重试 1 次；若正文已复读或重试仍复读则中止并报错

@@ -2,6 +2,7 @@ package io.deepseekharness.mobile.companion
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 
@@ -499,4 +500,244 @@ internal object SharedWindowCompactionPolicy {
         val threshold = (effective - COMPACTION_BUFFER_TOKENS).coerceAtLeast(effective / 2)
         return lastPromptTokens >= threshold.toLong()
     }
+}
+// -----------------------------------------------------------------------------
+// 5. 5 维工具失控守卫（MiniMax Code `runaway-guard/src/signals.ts`）
+// -----------------------------------------------------------------------------
+
+internal class WhaleRunawayGuard(
+    private val repeatThreshold: Int = 3,
+) {
+    enum class SignalKind {
+        EXACT_RESULT_REPEAT,
+        SAME_ERROR_FAMILY,
+        POLLING_REPEAT,
+    }
+
+    data class Observation(
+        val signal: SignalKind?,
+        val streak: Int,
+        val reminder: String?,
+    )
+
+    private var lastResultKey: String? = null
+    private var resultRepeatStreak: Int = 0
+    private var lastErrorFamilyKey: String? = null
+    private var errorFamilyStreak: Int = 0
+    private var lastPollingKey: String? = null
+    private var pollingStreak: Int = 0
+
+    fun resetOnUserInput() {
+        lastResultKey = null
+        resultRepeatStreak = 0
+        lastErrorFamilyKey = null
+        errorFamilyStreak = 0
+        lastPollingKey = null
+        pollingStreak = 0
+    }
+
+    /**
+     * 在工具执行返回后观测结果与错误家族：
+     * - 同一工具换参数但连续返回完全一致结果 -> EXACT_RESULT_REPEAT；
+     * - 归一化路径/数字/UUID 后的同类报错连续撞墙 -> SAME_ERROR_FAMILY；
+     * - 轮询/探查类工具连续无变化空转 -> POLLING_REPEAT；
+     * - 一旦出现成功且产生新内容的结果，立即清空停滞链，避免误杀长程任务。
+     */
+    fun observeOutcome(
+        toolName: String,
+        ok: Boolean,
+        payload: String,
+    ): Observation {
+        val digest = sha256Short(payload.trim().take(2048))
+        val isPollingTool = toolName in POLLING_TOOLS
+
+        if (!ok) {
+            val family = normalizeErrorFamily(payload)
+            val errKey = "$toolName::$family"
+            if (errKey == lastErrorFamilyKey) {
+                errorFamilyStreak += 1
+            } else {
+                lastErrorFamilyKey = errKey
+                errorFamilyStreak = 1
+            }
+            if (errorFamilyStreak >= repeatThreshold) {
+                return Observation(
+                    signal = SignalKind.SAME_ERROR_FAMILY,
+                    streak = errorFamilyStreak,
+                    reminder = "[系统诊断提醒：同类错误连续出现 $errorFamilyStreak 次（$toolName）] 微调参数无法绕过同一类报错，请先核查前置条件、换用其他工具通道，或直接向用户说明阻塞原因。",
+                )
+            }
+        } else {
+            lastErrorFamilyKey = null
+            errorFamilyStreak = 0
+        }
+
+        val resultKey = "$toolName::$digest"
+        if (resultKey == lastResultKey) {
+            resultRepeatStreak += 1
+            if (isPollingTool) {
+                if (resultKey == lastPollingKey) pollingStreak += 1 else {
+                    lastPollingKey = resultKey
+                    pollingStreak = 2
+                }
+            }
+        } else {
+            // 出现实质不同的新结果（verified progress），清空重复结果与轮询空转链
+            lastResultKey = resultKey
+            resultRepeatStreak = 1
+            lastPollingKey = if (isPollingTool) resultKey else null
+            pollingStreak = if (isPollingTool) 1 else 0
+        }
+
+        if (isPollingTool && pollingStreak >= repeatThreshold) {
+            return Observation(
+                signal = SignalKind.POLLING_REPEAT,
+                streak = pollingStreak,
+                reminder = "[系统诊断提醒：轮询工具 $toolName 连续 $pollingStreak 次返回未变化的状态] 请勿继续空转查询；若外部任务尚未结束，先推进其他不依赖它的步骤，或等待外部完成后再检查。",
+            )
+        }
+        if (resultRepeatStreak >= repeatThreshold) {
+            return Observation(
+                signal = SignalKind.EXACT_RESULT_REPEAT,
+                streak = resultRepeatStreak,
+                reminder = "[系统诊断提醒：工具 $toolName 连续 $resultRepeatStreak 次返回完全相同结果] 继续重复调用不会带来新信息，请换一种检索角度/工具，或基于已有证据直接推进下一步。",
+            )
+        }
+        return Observation(signal = null, streak = 0, reminder = null)
+    }
+
+    companion object {
+        private val POLLING_TOOLS = setOf(
+            "whale_worker_status",
+            "whale_read_resource",
+            "whale_virtual_screen_action",
+            "whale_web_fetch",
+            "whale_web_render",
+        )
+        private val UUID_REGEX = Regex("[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}")
+        private val PATH_REGEX = Regex("(/[\w.\-]+){2,}")
+        private val NUMBER_REGEX = Regex("\b\d+\b")
+        private val WS_REGEX = Regex("\s+")
+
+        internal fun normalizeErrorFamily(raw: String): String {
+            val cleaned = raw.trim().take(400)
+                .replace(UUID_REGEX, "<uuid>")
+                .replace(PATH_REGEX, "<path>")
+                .replace(NUMBER_REGEX, "<num>")
+                .replace(WS_REGEX, " ")
+                .lowercase()
+            return sha256Short(cleaned)
+        }
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 6. 跨模型 Reasoning 签名清洗与持久修复标记（ZCode `reasoning-history-normalization.ts`）
+// -----------------------------------------------------------------------------
+
+internal object WhaleReasoningNormalizer {
+    private val REASONING_KEYS = listOf(
+        "reasoning_content",
+        "reasoning",
+        "thinking",
+        "encrypted_content",
+        "thought_signature",
+        "reasoning_details",
+    )
+    private const val EMPTY_ASSISTANT_FALLBACK = "(no content)"
+
+    /**
+     * 在向模型发出请求前清洗历史消息中的跨模型不兼容推理/签名字段：
+     * - 剥离 assistant 消息中残留的 `reasoning_content` / `thinking` / `encrypted_content` / `thought_signature`；
+     * - 若剥离后某条历史 assistant 消息既无 tool_calls 又无可见文本，补齐兜底文本防止 400；
+     * - 当 `signedReasoningReset` 生效时，一并清理结构化 content 数组中带 `thinking` / `redacted_thinking` / `reasoning` 类型的块。
+     */
+    fun normalizeBeforeRequest(messages: JSONArray, signedReasoningReset: Boolean = false): Boolean {
+        var mutated = false
+        for (i in 0 until messages.length()) {
+            val msg = messages.optJSONObject(i) ?: continue
+            if (msg.optString("role") != "assistant") continue
+            for (k in REASONING_KEYS) {
+                if (msg.has(k)) {
+                    msg.remove(k)
+                    mutated = true
+                }
+            }
+            if (signedReasoningReset) {
+                val contentArr = msg.optJSONArray("content")
+                if (contentArr != null) {
+                    val filtered = JSONArray()
+                    var removedPart = false
+                    for (j in 0 until contentArr.length()) {
+                        val part = contentArr.optJSONObject(j)
+                        val type = part?.optString("type", "")?.lowercase().orEmpty()
+                        if (type == "thinking" || type == "redacted_thinking" || type == "reasoning") {
+                            removedPart = true
+                        } else {
+                            filtered.put(contentArr.opt(j))
+                        }
+                    }
+                    if (removedPart) {
+                        mutated = true
+                        if (filtered.length() == 0 && (msg.optJSONArray("tool_calls")?.length() ?: 0) == 0) {
+                            msg.put("content", EMPTY_ASSISTANT_FALLBACK)
+                        } else {
+                            msg.put("content", filtered)
+                        }
+                    }
+                }
+            }
+            val hasTools = (msg.optJSONArray("tool_calls")?.length() ?: 0) > 0
+            val contentStr = msg.opt("content")
+            if (!hasTools && (contentStr == null || (contentStr is String && contentStr.isBlank()))) {
+                msg.put("content", EMPTY_ASSISTANT_FALLBACK)
+                mutated = true
+            }
+        }
+        return mutated
+    }
+
+    /** 识别 Anthropic / OpenAI Responses / Gemini 网关因跨模型推理签名校验失败返回的 400 报错。 */
+    fun isReasoningSignatureRejection(errorText: String): Boolean {
+        val lower = errorText.lowercase()
+        if (lower.contains("invalid_encrypted_content")) return true
+        if (lower.contains("thinking-prefix-mismatch") || lower.contains("thinking_prefix_mismatch")) return true
+        if (lower.contains("thought_signature") || lower.contains("thought signature")) return true
+        val hasEncryptedRef = lower.contains("encrypted content") || lower.contains("encrypted_content") ||
+            lower.contains("thinking signature") || lower.contains("redacted_thinking")
+        val hasRejectReason = lower.contains("could not be verified") || lower.contains("has expired") ||
+            lower.contains("invalid signature") || lower.contains("mismatch")
+        return hasEncryptedRef && hasRejectReason
+    }
+}
+
+// -----------------------------------------------------------------------------
+// 7. 规范化装配指纹（MiniMax Code `assembly-fingerprint.ts`）
+// -----------------------------------------------------------------------------
+
+internal object WhaleAssemblyFingerprint {
+    data class Fingerprint(
+        val systemPromptHash: String,
+        val toolsHash: String,
+    )
+
+    /** 对 provider 可见的静态 systemPrompt 与规范化 key 排序后的 tools Schema 计算 16 位 SHA-256 指纹。 */
+    fun compute(systemPrompt: String, tools: JSONArray?): Fingerprint {
+        val sysHash = sha256Short(systemPrompt)
+        val canonicalTools = if (tools == null || tools.length() == 0) {
+            "[]"
+        } else {
+            WhaleHarnessCore.RepeatToolGuard.canonicalizeJson(tools.toString())
+        }
+        return Fingerprint(systemPromptHash = sysHash, toolsHash = sha256Short(canonicalTools))
+    }
+}
+
+private fun sha256Short(input: String): String {
+    val digest = MessageDigest.getInstance("SHA-256").digest(input.toByteArray(Charsets.UTF_8))
+    val sb = StringBuilder(16)
+    for (i in 0 until 8) {
+        sb.append(String.format("%02x", digest[i]))
+    }
+    return sb.toString()
 }
