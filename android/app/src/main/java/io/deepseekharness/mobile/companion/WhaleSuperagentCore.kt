@@ -522,12 +522,76 @@ internal object WhaleSuperagentCore {
                 .take(8)
         }
 
+        data class ToolEvidence(
+            val tool: String,
+            val label: String,
+            val ok: Boolean,
+            val detail: String = "",
+            val elapsedMs: Long = 0L,
+        )
+
+        /**
+         * 宿主侧确定性抽取的结构化验收证据索引（源自 MiniMax Code `evidence-brief.ts`）：
+         * 固定标记 `actor = worker` / `provenance = worker_session`，限制在 14KB 以内，
+         * 让独立验收官用真实工具执行轨迹交叉核验 worker 的口头完成声明。
+         */
+        fun assembleEvidenceBrief(
+            objective: String,
+            claim: String,
+            toolEvents: List<ToolEvidence>,
+            deterministicNotes: List<String> = emptyList(),
+            maxChars: Int = 14_000,
+        ): JSONObject {
+            val cap = maxChars.coerceAtLeast(2_000)
+            val recent = if (toolEvents.size > 40) toolEvents.takeLast(40) else toolEvents
+            val toolArr = JSONArray()
+            var usedChars = 0
+            var truncated = toolEvents.size > recent.size
+            for (ev in recent) {
+                val entry = JSONObject()
+                    .put("actor", "worker")
+                    .put("provenance", "worker_session")
+                    .put("tool", ev.tool.take(48))
+                    .put("label", ev.label.take(96))
+                    .put("status", if (ev.ok) "success" else "error")
+                if (ev.detail.isNotBlank()) entry.put("detail", ev.detail.take(120))
+                if (ev.elapsedMs > 0L) entry.put("elapsedMs", ev.elapsedMs)
+                val lineLen = entry.toString().length
+                if (usedChars + lineLen > (cap * 0.45).toInt()) {
+                    truncated = true
+                    break
+                }
+                usedChars += lineLen
+                toolArr.put(entry)
+            }
+            val succeeded = toolEvents.count { it.ok }
+            val failed = toolEvents.size - succeeded
+            val distinctTools = toolEvents.map { it.tool }.distinct().take(20)
+            return JSONObject()
+                .put("version", 2)
+                .put("provenance", "worker_session")
+                .put("objectiveDigest", objective.trim().take(1_200))
+                .put("claim", claim.trim().ifBlank { "No explicit completion claim was supplied." }.take(2_000))
+                .put(
+                    "toolStats",
+                    JSONObject()
+                        .put("total", toolEvents.size)
+                        .put("succeeded", succeeded)
+                        .put("failed", failed)
+                        .put("distinctTools", JSONArray(distinctTools)),
+                )
+                .put("toolIndex", toolArr)
+                .put("deterministicChecks", JSONArray(deterministicNotes.take(12).map { it.take(240) }))
+                .put("truncated", truncated)
+        }
+
         fun buildVerifierPrompt(
             title: String,
             task: String,
             criteria: List<String>,
             workerOutput: String,
             deterministicNotes: List<String>,
+            evidenceBrief: JSONObject? = null,
         ): UnderstandingPrompt.Value {
             val payload = JSONObject()
                 .put("title", title.take(120))
@@ -535,9 +599,12 @@ internal object WhaleSuperagentCore {
                 .put("criteria", JSONArray(criteria))
                 .put("deterministicChecks", JSONArray(deterministicNotes))
                 .put("workerOutput", workerOutput.take(2600))
+            if (evidenceBrief != null) {
+                payload.put("evidenceBrief", evidenceBrief)
+            }
             return UnderstandingPrompt.Value(
-                "你是独立验收官（圣骑 / Verifier）。请严格对照 criteria 与 deterministicChecks 核验 workerOutput 是否真正满足每一条验收标准。" +
-                    "注意：不要轻信口头“已完成/已测试”，若缺少实质内容或确定性检查失败，对应条目必须判 passed=false。" +
+                "你是独立验收官（圣骑 / Verifier）。请严格对照 criteria、deterministicChecks 与宿主真实记录的 evidenceBrief（provenance=worker_session）核验 workerOutput 是否真正满足每一条验收标准。" +
+                    "注意：不要轻信口头“已完成/已测试”，若 evidenceBrief 中缺少对应工具执行依据、或确定性检查失败，对应条目必须判 passed=false。" +
                     "只返回合法 JSON：{\"verdict\":\"pass\"|\"fail\",\"summary\":\"一句话总评\",\"checks\":[{\"item\":\"标准\",\"passed\":true|false,\"evidence\":\"具体依据\"}]}。",
                 payload.toString(),
             )

@@ -2,6 +2,7 @@ package io.deepseekharness.mobile.companion
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
 import java.security.MessageDigest
 import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
@@ -740,4 +741,63 @@ private fun sha256Short(input: String): String {
         sb.append(String.format("%02x", digest[i]))
     }
     return sb.toString()
+}
+// -----------------------------------------------------------------------------
+// 8. Dreaming 并发文件锁与失败回滚（ZCode `memory/dream.ts`）
+// -----------------------------------------------------------------------------
+
+internal object WhaleDreamLock {
+    const val MINIMUM_INTERVAL_MS = 24L * 60L * 60L * 1000L
+    const val SCAN_THROTTLE_MS = 10L * 60L * 1000L
+    const val LOCK_FRESH_MS = 60L * 60L * 1000L
+
+    data class Handle(
+        val lockFile: File,
+        val token: String,
+        val priorMtimeMs: Long,
+    )
+
+    fun shouldScan(lastConsolidatedAtMs: Long, lastScanAtMs: Long, nowMs: Long = System.currentTimeMillis()): Boolean {
+        if (lastConsolidatedAtMs > 0L && nowMs - lastConsolidatedAtMs < MINIMUM_INTERVAL_MS) return false
+        if (lastScanAtMs > 0L && nowMs - lastScanAtMs < SCAN_THROTTLE_MS) return false
+        return true
+    }
+
+    /** 写回校验获取排他锁；若已有未过期锁则返回 null。 */
+    @Synchronized
+    fun tryAcquire(lockFile: File, nowMs: Long = System.currentTimeMillis()): Handle? {
+        val priorMtime = if (lockFile.isFile) lockFile.lastModified() else 0L
+        if (priorMtime > 0L && nowMs - priorMtime < LOCK_FRESH_MS && lockFile.readText().isNotBlank()) {
+            return null
+        }
+        lockFile.parentFile?.mkdirs()
+        val token = UUID.randomUUID().toString()
+        lockFile.writeText(token, Charsets.UTF_8)
+        lockFile.setLastModified(nowMs)
+        val readBack = runCatching { lockFile.readText(Charsets.UTF_8).trim() }.getOrDefault("")
+        if (readBack != token) return null
+        return Handle(lockFile, token, priorMtime)
+    }
+
+    /** 整理失败时恢复原 mtime 并清空 token，避免误判为“今天已完成整理”。 */
+    @Synchronized
+    fun restoreAfterFailure(handle: Handle) {
+        runCatching {
+            if (handle.priorMtimeMs > 0L) {
+                handle.lockFile.writeText("", Charsets.UTF_8)
+                handle.lockFile.setLastModified(handle.priorMtimeMs)
+            } else {
+                handle.lockFile.delete()
+            }
+        }
+    }
+
+    /** 整理成功后清空活跃 token 但保留最新 mtime 作为上次整理时间戳。 */
+    @Synchronized
+    fun releaseSuccess(handle: Handle, completedAtMs: Long = System.currentTimeMillis()) {
+        runCatching {
+            handle.lockFile.writeText("", Charsets.UTF_8)
+            handle.lockFile.setLastModified(completedAtMs)
+        }
+    }
 }

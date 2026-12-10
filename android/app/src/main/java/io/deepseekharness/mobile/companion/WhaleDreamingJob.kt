@@ -50,8 +50,13 @@ class WhaleDreamingJobService : JobService() {
             return false
         }
         executor.execute {
-            runCatching {
-                WhaleDreamingEngine.run(app, trigger = "nightly_idle")
+            val lockFile = java.io.File(app.noBackupFilesDir, "whale-dream/.consolidate-lock")
+            val handle = WhaleDreamLock.tryAcquire(lockFile)
+            if (handle != null) {
+                val ok = runCatching {
+                    WhaleDreamingEngine.run(app, trigger = "nightly_idle")
+                }.isSuccess
+                if (ok) WhaleDreamLock.releaseSuccess(handle) else WhaleDreamLock.restoreAfterFailure(handle)
             }
             jobFinished(params, false)
         }

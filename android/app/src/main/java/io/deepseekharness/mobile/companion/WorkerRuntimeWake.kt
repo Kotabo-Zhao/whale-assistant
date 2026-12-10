@@ -670,6 +670,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     val engine = WhaleNativeAgentEngine(app)
                     var finalReply = ""
                     var totalToolCalls = 0
+                    val collectedSteps = ArrayList<WhaleNativeAgentEngine.StepRecord>()
                     var lastElapsedMs = 0L
                     var reworkFeedback = ""
                     var verifyAttempt = cp.verifyAttempts
@@ -761,6 +762,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 }
                                 finalReply = res.reply
                                 totalToolCalls += res.steps.size
+                                collectedSteps.addAll(res.steps)
                                 lastElapsedMs = res.elapsedMs.coerceAtLeast(System.currentTimeMillis() - runStartMs)
                                 runCancelled = res.cancelled
                                 if (res.budgetPaused) {
@@ -811,12 +813,27 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         emitHealth("独立验收中")
                         val (detOk, detNotes) = runDeterministicCheck(verifyCommand)
                         val verdictOutcome = runCatching {
+                            val evidenceBrief = WhaleSuperagentCore.VerificationGate.assembleEvidenceBrief(
+                                objective = task,
+                                claim = finalReply,
+                                toolEvents = collectedSteps.map { st ->
+                                    WhaleSuperagentCore.VerificationGate.ToolEvidence(
+                                        tool = st.tool,
+                                        label = st.label,
+                                        ok = st.ok,
+                                        detail = st.detail,
+                                        elapsedMs = st.elapsedMs,
+                                    )
+                                },
+                                deterministicNotes = detNotes,
+                            )
                             val prompt = WhaleSuperagentCore.VerificationGate.buildVerifierPrompt(
                                 title = workerTitle,
                                 task = task,
                                 criteria = acceptanceCriteria.ifEmpty { listOf("满足确定性校验指令：$verifyCommand") },
                                 workerOutput = finalReply,
                                 deterministicNotes = detNotes,
+                                evidenceBrief = evidenceBrief,
                             )
                             val raw = PetReplyOperation(45_000).run {
                                 configuredUnderstandingModel(app).complete(prompt, 900)

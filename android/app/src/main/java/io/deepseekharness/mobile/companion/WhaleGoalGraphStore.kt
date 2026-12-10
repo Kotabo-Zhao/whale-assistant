@@ -16,6 +16,8 @@ internal object WhaleGoalGraphStore {
     private const val PREFS = "whale_goal_graph_v1"
     private const val KEY_GOALS = "goals_json"
     private const val MAX_GOALS = 30
+    /** 除安全/人工强制阻塞外，连续 3 轮仍无法推进才允许转 blocked（源自 MiniMax goal/continuation.ts）。 */
+    const val BLOCKED_AUDIT_THRESHOLD = 3
 
     data class Goal(
         val id: String,
@@ -31,6 +33,7 @@ internal object WhaleGoalGraphStore {
         val autonomyLevel: String = "ask_first", // ask_first | auto_prep
         val lastProgressNote: String = "",
         val lastReviewedAt: Long = 0L,
+        val consecutiveBlockedAttempts: Int = 0,
     ) {
         val progressPct: Int
             get() {
@@ -54,6 +57,7 @@ internal object WhaleGoalGraphStore {
             .put("autonomyLevel", autonomyLevel)
             .put("lastProgressNote", lastProgressNote)
             .put("lastReviewedAt", lastReviewedAt)
+            .put("consecutiveBlockedAttempts", consecutiveBlockedAttempts)
             .put("updatedAt", updatedAt)
 
         companion object {
@@ -85,6 +89,7 @@ internal object WhaleGoalGraphStore {
                     autonomyLevel = obj.optString("autonomyLevel", "ask_first").ifBlank { "ask_first" },
                     lastProgressNote = obj.optString("lastProgressNote", "").trim(),
                     lastReviewedAt = obj.optLong("lastReviewedAt", 0L),
+                    consecutiveBlockedAttempts = obj.optInt("consecutiveBlockedAttempts", 0).coerceAtLeast(0),
                 )
             }
         }
@@ -154,6 +159,7 @@ internal object WhaleGoalGraphStore {
         completeSubTask: String? = null,
         progressNote: String? = null,
         targetDate: String? = null,
+        forceBlock: Boolean = false,
     ): Goal? {
         val key = idOrTitle.trim()
         if (key.isEmpty()) return null
@@ -176,10 +182,25 @@ internal object WhaleGoalGraphStore {
         }
         val autoComplete = validStatus == null && nextSubs.isNotEmpty() &&
             nextSubs.all { st -> nextCompleted.any { it.equals(st, ignoreCase = true) } }
-        val resolvedStatus = when {
-            validStatus != null -> validStatus
-            autoComplete -> "completed"
-            else -> prev.status
+        val nextBlockedAttempts: Int
+        val resolvedStatus: String
+        when {
+            validStatus == "blocked" -> {
+                nextBlockedAttempts = if (forceBlock) BLOCKED_AUDIT_THRESHOLD else prev.consecutiveBlockedAttempts + 1
+                resolvedStatus = if (forceBlock || nextBlockedAttempts >= BLOCKED_AUDIT_THRESHOLD) "blocked" else prev.status.ifBlank { "active" }
+            }
+            validStatus != null -> {
+                nextBlockedAttempts = 0
+                resolvedStatus = validStatus
+            }
+            autoComplete -> {
+                nextBlockedAttempts = 0
+                resolvedStatus = "completed"
+            }
+            else -> {
+                nextBlockedAttempts = if (doneStep.isNotEmpty() || !progressNote.isNullOrBlank()) 0 else prev.consecutiveBlockedAttempts
+                resolvedStatus = prev.status
+            }
         }
         val now = System.currentTimeMillis()
         val updated = prev.copy(
@@ -191,6 +212,7 @@ internal object WhaleGoalGraphStore {
             targetDate = targetDate?.trim()?.take(32) ?: prev.targetDate,
             lastProgressNote = progressNote?.trim()?.take(160) ?: prev.lastProgressNote,
             lastReviewedAt = if (!progressNote.isNullOrBlank() || doneStep.isNotEmpty()) now else prev.lastReviewedAt,
+            consecutiveBlockedAttempts = nextBlockedAttempts,
             updatedAt = now,
         )
         all[idx] = updated

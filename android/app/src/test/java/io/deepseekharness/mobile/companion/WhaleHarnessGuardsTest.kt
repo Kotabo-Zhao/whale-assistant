@@ -254,4 +254,53 @@ class WhaleHarnessGuardsTest {
         assertTrue(control.steerInterrupt.get())
         assertTrue(control.hasPendingSteer())
     }
+
+    @Test
+    fun verificationGate_assemblesHostProvenanceEvidenceBrief() {
+        val brief = WhaleSuperagentCore.VerificationGate.assembleEvidenceBrief(
+            objective = "生成竞品调研报告并校验输出",
+            claim = "已完成报告并落盘",
+            toolEvents = listOf(
+                WhaleSuperagentCore.VerificationGate.ToolEvidence("whale_web_search", "搜索竞品", true, elapsedMs = 420L),
+                WhaleSuperagentCore.VerificationGate.ToolEvidence("whale_code_run", "生成 PDF", true, detail = "report.pdf", elapsedMs = 890L),
+            ),
+            deterministicNotes = listOf("report.pdf exists (42KB)"),
+        )
+        assertEquals(2, brief.getInt("version"))
+        assertEquals("worker_session", brief.getString("provenance"))
+        assertEquals(2, brief.getJSONObject("toolStats").getInt("succeeded"))
+        assertEquals(0, brief.getJSONObject("toolStats").getInt("failed"))
+        assertEquals(2, brief.getJSONArray("toolIndex").length())
+
+        val prompt = WhaleSuperagentCore.VerificationGate.buildVerifierPrompt(
+            title = "竞品报告",
+            task = "生成竞品调研报告",
+            criteria = listOf("生成 report.pdf"),
+            workerOutput = "已完成",
+            deterministicNotes = listOf("report.pdf exists"),
+            evidenceBrief = brief,
+        )
+        assertTrue(prompt.user.contains("evidenceBrief"))
+        assertTrue(prompt.user.contains("worker_session"))
+    }
+
+    @Test
+    fun dreamLock_preventsConcurrentAcquireAndRestoresMtimeOnFailure() {
+        val tempDir = kotlin.io.path.createTempDirectory("whale-dream-test").toFile()
+        val lockFile = java.io.File(tempDir, ".consolidate-lock")
+        val now = 1_700_000_000_000L
+        val h1 = WhaleDreamLock.tryAcquire(lockFile, nowMs = now)
+        assertNotNull(h1)
+        // 未过期时第二次获取被拒绝
+        assertNull(WhaleDreamLock.tryAcquire(lockFile, nowMs = now + 10_000L))
+        // 失败回滚后删除新建的锁文件，允许重新获取
+        WhaleDreamLock.restoreAfterFailure(h1!!)
+        assertFalse(lockFile.exists())
+        val h2 = WhaleDreamLock.tryAcquire(lockFile, nowMs = now + 20_000L)
+        assertNotNull(h2)
+        WhaleDreamLock.releaseSuccess(h2!!, completedAtMs = now + 30_000L)
+        assertFalse(WhaleDreamLock.shouldScan(lastConsolidatedAtMs = now + 30_000L, lastScanAtMs = 0L, nowMs = now + 60_000L))
+        assertTrue(WhaleDreamLock.shouldScan(lastConsolidatedAtMs = now, lastScanAtMs = 0L, nowMs = now + WhaleDreamLock.MINIMUM_INTERVAL_MS + 1L))
+        tempDir.deleteRecursively()
+    }
 }
