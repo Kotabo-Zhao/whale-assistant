@@ -176,9 +176,10 @@ internal class WhaleReplyLoopGuard(
                 .map { it.value.lowercase() }
                 .take(runOnDistinct + 2)
                 .toList()
-            if (words.isEmpty()) {
-                // 纯符号刷屏（例如 ">>>>..."）：仅当存在短周期精确重复时判定为循环
-                if (hasShortExactRepeat(chunk)) {
+            if (words.size <= runOnDistinct) {
+                // 纯符号刷屏或极少 token 的无空格长块（如无空格中文、Base64、压缩 JSON）：
+                // 仅当存在实际周期/子串重复时判定为循环，避免正常长文本误报熔断
+                if (hasRepeatedPattern(chunk)) {
                     runOnStreak += 1
                     runOnChars += chunk.length
                     if (runOnStreak >= runOnUnits) {
@@ -229,6 +230,39 @@ internal class WhaleReplyLoopGuard(
                     return true
                 }
                 i += Character.charCount(cp)
+            }
+            return false
+        }
+
+        private fun hasRepeatedPattern(chunk: String): Boolean {
+            if (hasShortExactRepeat(chunk)) return true
+            val s = chunk.trim()
+            if (s.length < 48) return false
+            for (period in 13..64) {
+                if (s.length < period * 4) break
+                val pattern = s.substring(0, period)
+                var matched = true
+                for (i in period until minOf(s.length, period * 6)) {
+                    if (s[i] != pattern[i % period]) {
+                        matched = false
+                        break
+                    }
+                }
+                if (matched) return true
+            }
+            val probeLen = 24
+            if (s.length >= probeLen * 4) {
+                val mid = s.length / 2
+                val probe = s.substring(mid, mid + probeLen)
+                var hits = 0
+                var pos = 0
+                while (hits < 4) {
+                    val found = s.indexOf(probe, pos)
+                    if (found < 0) break
+                    hits++
+                    pos = found + probeLen
+                }
+                if (hits >= 4) return true
             }
             return false
         }
@@ -310,6 +344,9 @@ internal object WhaleTurnFence {
         activeTurns.remove(sessionId, turnId)
         recordReleased(key(sessionId, turnId))
     }
+
+    /** 检查该 session 当前是否有活跃中的 Turn（用于后台唤醒避免抢占前台正在进行的回复）。 */
+    fun isActive(sessionId: String): Boolean = activeTurns.containsKey(sessionId)
 
     /** 若该 turnId 已被显式释放，或同一 session 已被更新的 Turn 接管，则返回 true。 */
     fun isReleased(sessionId: String, turnId: String): Boolean {

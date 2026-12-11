@@ -304,6 +304,14 @@ class OverlayBallService : Service() {
         updateVisibleStaticPet()
         wakePetMotion()
     }
+    private fun clearIdleCompanionBadge() {
+        if (petActing.runningTasks == 0 && petActing.waitingTasks == 0) {
+            ballView?.findViewById<android.widget.TextView>(R.id.companion_worker_badge)?.apply {
+                text = ""
+                visibility = View.GONE
+            }
+        }
+    }
     private val bubbleChat by lazy { io.deepseekharness.mobile.companion.CompanionBubbleWindow(this, windowManager, ::updatePetConversationState,
         { sessionId -> openHarness(sessionId) }, { running, waiting, questions ->
         petActing.waitingTasks = questions
@@ -1024,7 +1032,7 @@ class OverlayBallService : Service() {
                 visibility = View.VISIBLE
             }
         }
-        return false
+        return true
     }
 
     internal fun showAskPrompt(
@@ -1393,7 +1401,7 @@ class OverlayBallService : Service() {
         view.setOnClickListener {
             if (!stopIfOverlayPermissionRevoked()) {
                 if(DeviceControlState.current.phase!="idle") togglePetMenu()
-                else { playPetJellyBounce(view); petActing.react(PetAction.TOUCH, SystemClock.uptimeMillis());wakePetMotion(); dismissPetMenu(); bubbleChat.toggle() }
+                else { playPetJellyBounce(view); petActing.react(PetAction.TOUCH, SystemClock.uptimeMillis());wakePetMotion(); dismissPetMenu(); val opening = !bubbleChat.visible; bubbleChat.toggle(); if (opening) clearIdleCompanionBadge() }
             }
         }
         view.setOnLongClickListener {
@@ -1753,9 +1761,16 @@ class OverlayBallService : Service() {
                         android.view.DragEvent.ACTION_DROP -> {
                             background = normalBg
                             hideRightEdgeDropDock()
+                            val dropPrompt = if (openChatAfter) extractDropAnalysisPrompt(ev) else null
                             val ok = io.deepseekharness.mobile.companion.WhaleDirectCaptureActivity.drop(this@OverlayBallService, ev)
-                            if (openChatAfter) {
-                                Handler(Looper.getMainLooper()).postDelayed({ runCatching { if (!bubbleChat.visible) bubbleChat.toggle() } }, 220L)
+                            if (openChatAfter && (ok || !dropPrompt.isNullOrBlank())) {
+                                val promptText = dropPrompt?.takeIf { it.isNotBlank() } ?: "请帮我解读分析刚拖入收藏的内容"
+                                Handler(Looper.getMainLooper()).postDelayed({
+                                    runCatching {
+                                        clearIdleCompanionBadge()
+                                        bubbleChat.openWithDraft(promptText)
+                                    }
+                                }, 220L)
                             }
                             ok
                         }
@@ -1783,6 +1798,40 @@ class OverlayBallService : Service() {
             windowManager.addView(container, dockParams)
             rightDropDock = container
         }
+    }
+
+    private fun extractDropAnalysisPrompt(ev: android.view.DragEvent): String {
+        return runCatching {
+            val clip = ev.clipData ?: return@runCatching "请帮我解读分析刚拖入收藏的内容"
+            val texts = mutableListOf<String>()
+            var uriCount = 0
+            var hasImage = ev.clipDescription?.hasMimeType("image/*") == true
+            for (i in 0 until minOf(clip.itemCount, 10)) {
+                val item = clip.getItemAt(i)
+                val directText = item.text?.toString()?.trim().orEmpty()
+                if (directText.isNotEmpty()) {
+                    texts.add(directText)
+                } else if (item.uri != null) {
+                    uriCount++
+                    val mime = runCatching { contentResolver.getType(item.uri) }.getOrNull().orEmpty()
+                    if (mime.startsWith("image/")) hasImage = true
+                } else {
+                    val coerced = runCatching { item.coerceToText(this@OverlayBallService)?.toString()?.trim() }.getOrNull().orEmpty()
+                    if (coerced.isNotEmpty() && !coerced.startsWith("content://")) texts.add(coerced)
+                }
+            }
+            val joined = texts.joinToString("\n").trim()
+            when {
+                joined.isNotEmpty() -> "请帮我解读分析以下刚拖入的内容：\n" + joined.take(1500)
+                uriCount > 0 -> {
+                    val label = ev.clipDescription?.label?.toString()?.trim().orEmpty()
+                    val kind = if (hasImage) "图片" else "文件"
+                    if (label.isNotEmpty()) "请帮我解读分析刚拖入的$kind「$label」（已同步收入鲸鱼记忆）"
+                    else "请帮我解读分析刚拖入的${if (uriCount > 1) "${uriCount}个" else ""}$kind（已同步收入鲸鱼记忆）"
+                }
+                else -> "请帮我解读分析刚拖入收藏的内容"
+            }
+        }.getOrDefault("请帮我解读分析刚拖入收藏的内容")
     }
 
     private fun hideRightEdgeDropDock() {
@@ -3284,7 +3333,7 @@ class OverlayBallService : Service() {
             PetActionMenu.Action.PAUSE -> DeviceControlState.pause()
             PetActionMenu.Action.RESUME -> DeviceControlState.resume()
             PetActionMenu.Action.STOP -> DeviceControlState.stop()
-            PetActionMenu.Action.CHAT -> bubbleChat.show()
+            PetActionMenu.Action.CHAT -> { clearIdleCompanionBadge(); bubbleChat.show() }
             PetActionMenu.Action.ASSIGN -> bubbleChat.composeTask()
             PetActionMenu.Action.INBOX -> bubbleChat.openTaskInbox()
             PetActionMenu.Action.WRITE -> bubbleChat.openCapture()

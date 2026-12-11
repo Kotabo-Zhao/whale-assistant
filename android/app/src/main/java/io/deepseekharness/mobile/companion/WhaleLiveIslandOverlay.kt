@@ -132,7 +132,9 @@ internal class WhaleLiveIslandOverlay(
         val next = computeSnapshot()
         if (next.mode == Mode.NONE) {
             WhaleNativeLiveNotification.cancel(context)
-            if (!expanded) hideNow()
+            expanded = false
+            currentSnap = next
+            hideNow()
             return
         }
         currentSnap = next

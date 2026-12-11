@@ -251,8 +251,9 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
     const level = event.level === 'blocker' || event.level === 'plan' || event.level === 'result'
       ? event.level
       : 'result'
-    const next = parts.filter(part => !(part.kind === 'progress' && part.level === level && part.text === text))
-    next.push({ kind: 'progress', text: visibleStepLabel(text).slice(0, 80), level })
+    const label = visibleStepLabel(text).slice(0, 80)
+    const next = parts.filter(part => !(part.kind === 'progress' && part.level === level && part.text === label))
+    next.push({ kind: 'progress', text: label, level })
     const progress = next.filter(part => part.kind === 'progress')
     if (progress.length <= MAX_PROGRESS) return next
     const drop = progress.length - MAX_PROGRESS

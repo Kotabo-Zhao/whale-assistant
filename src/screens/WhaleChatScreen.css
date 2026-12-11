@@ -1594,7 +1594,7 @@
 .whale-chat-header.is-minimal {
   position: sticky !important;
   top: 0 !important;
-  z-index: 6 !important;
+  z-index: 25 !important;
   padding: 6px 8px 4px !important;
   background: transparent !important;
 }
@@ -3378,6 +3378,7 @@
 }
 
 .whale-chat-screen > .whale-chat-header.is-minimal {
+  z-index: 25 !important;
   left: auto !important;
   right: auto !important;
   width: auto !important;

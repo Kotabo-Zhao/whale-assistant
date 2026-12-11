@@ -260,6 +260,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                     allOk = false
                     break
                 }
+                if (stepAction != "wait" && hasUpcomingRefStep(stepsArr, i + 1, count)) {
+                    refreshSnapshot()
+                }
             }
         }
         SystemClock.sleep(100L)
@@ -273,6 +276,22 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             out.put("screen", runCatching { JSONObject(afterTree.text) }.getOrElse { afterTree.text })
         }
         return DeviceCommandResult(allOk, if (allOk) 0 else 1, out.toString(), false, if (allOk) null else "FAST_BATCH_PARTIAL")
+    }
+
+    private fun hasUpcomingRefStep(stepsArr: JSONArray, startIdx: Int, count: Int): Boolean {
+        for (j in startIdx until count) {
+            val nextStep = stepsArr.optJSONObject(j) ?: continue
+            if (nextStep.optInt("ref", -1) > 0) return true
+        }
+        return false
+    }
+
+    private fun refreshSnapshot() {
+        val pair = requireSafeRoot() ?: return
+        val (root, pkg) = pair
+        val metrics = service.resources.displayMetrics
+        val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
+        lastSnapshot.set(CachedSnapshot(pkg, System.currentTimeMillis(), compact))
     }
 
     private fun executeSingleAction(args: JSONObject): DeviceCommandResult {
@@ -322,21 +341,23 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             val snap = lastSnapshot.get()
             val hit = snap?.takeIf { it.packageName == pkg }?.elements?.firstOrNull { it.ref == ref }
             if (hit != null) {
-                val liveNode = if (hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId) else null
+                val liveNode = if (hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId, hit.cx, hit.cy, hit.label) else null
                 if (liveNode != null && !liveNode.isPassword && !AccessibilityAutomationPolicy.containsSensitiveText(liveNode.viewIdResourceName)) {
                     val clickable = findClickableAncestor(liveNode)
                     val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-                    if (clickable != null && clickable.performAction(act)) {
+                    if (clickable != null) {
                         val beforeFp = currentTreeFingerprint().second
-                        SystemClock.sleep(200L)
-                        val afterFp = currentTreeFingerprint().second
-                        if (beforeFp.isNotEmpty() && beforeFp == afterFp) {
-                            val gestured = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
-                            if (gestured) {
-                                return DeviceCommandResult(true, 0, "已通过 #${ref} 点击并手势校验补点「${hit.label.ifBlank { hit.viewId }}」", false, null)
+                        if (clickable.performAction(act)) {
+                            SystemClock.sleep(200L)
+                            val afterFp = currentTreeFingerprint().second
+                            if (beforeFp.isNotEmpty() && beforeFp == afterFp) {
+                                val gestured = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
+                                if (gestured) {
+                                    return DeviceCommandResult(true, 0, "已通过 #${ref} 点击并手势校验补点「${hit.label.ifBlank { hit.viewId }}」", false, null)
+                                }
                             }
+                            return DeviceCommandResult(true, 0, "已通过 #${ref} 点击「${hit.label.ifBlank { hit.viewId }}」", false, null)
                         }
-                        return DeviceCommandResult(true, 0, "已通过 #${ref} 点击「${hit.label.ifBlank { hit.viewId }}」", false, null)
                     }
                 }
                 val ok = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
@@ -437,7 +458,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             viewId.isNotEmpty() -> findNodeByViewId(root, viewId)
             ref > 0 -> {
                 val hit = lastSnapshot.get()?.takeIf { it.packageName == pkg }?.elements?.firstOrNull { it.ref == ref }
-                if (hit != null && hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId)
+                if (hit != null && hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId, hit.cx, hit.cy, hit.label)
                 else {
                     if (hit != null) {
                         dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), 50L)
@@ -573,23 +594,65 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         return out
     }
 
-    private fun findNodeByViewId(root: AccessibilityNodeInfo, targetId: String): AccessibilityNodeInfo? {
-        val direct = runCatching { root.findAccessibilityNodeInfosByViewId(targetId) }.getOrNull().orEmpty()
-        direct.firstOrNull { it.isVisibleToUser }?.let { return it }
-        // Support short suffix id (e.g. "btn_search" matching "com.demo:id/btn_search")
-        val suffix = "/$targetId"
-        var found: AccessibilityNodeInfo? = null
-        fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || found != null || depth > MAX_WALK_DEPTH) return
-            val id = node.viewIdResourceName.orEmpty()
-            if (node.isVisibleToUser && (id == targetId || id.endsWith(suffix))) {
-                found = node
-                return
+    private fun findNodeByViewId(
+        root: AccessibilityNodeInfo,
+        targetId: String,
+        targetCx: Int? = null,
+        targetCy: Int? = null,
+        labelHint: String = "",
+    ): AccessibilityNodeInfo? {
+        val direct = runCatching { root.findAccessibilityNodeInfosByViewId(targetId) }
+            .getOrNull()
+            .orEmpty()
+            .filter { it.isVisibleToUser }
+        val candidates = if (direct.isNotEmpty()) {
+            direct
+        } else {
+            // Support short suffix id (e.g. "btn_search" matching "com.demo:id/btn_search")
+            val suffix = "/$targetId"
+            val matches = ArrayList<AccessibilityNodeInfo>()
+            fun walk(node: AccessibilityNodeInfo?, depth: Int) {
+                if (node == null || depth > MAX_WALK_DEPTH || matches.size >= 32) return
+                val id = node.viewIdResourceName.orEmpty()
+                if (node.isVisibleToUser && (id == targetId || id.endsWith(suffix))) {
+                    matches.add(node)
+                }
+                for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
             }
-            for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
+            walk(root, 0)
+            matches
         }
-        walk(root, 0)
-        return found
+        if (candidates.isEmpty()) return null
+        if (candidates.size == 1) return candidates.first()
+
+        val hint = labelHint.trim()
+        fun nodeLabel(n: AccessibilityNodeInfo): String {
+            val t = n.text?.toString()?.trim().orEmpty()
+            val d = n.contentDescription?.toString()?.trim().orEmpty()
+            return if (t.isNotEmpty()) t else d
+        }
+        if (targetCx != null && targetCy != null) {
+            return candidates.minByOrNull { node ->
+                val rect = Rect().also(node::getBoundsInScreen)
+                val dx = (rect.centerX() - targetCx).toLong()
+                val dy = (rect.centerY() - targetCy).toLong()
+                val distSq = dx * dx + dy * dy
+                val labelPenalty = if (hint.isNotEmpty()) {
+                    val lbl = nodeLabel(node)
+                    when {
+                        lbl.equals(hint, ignoreCase = true) -> 0L
+                        lbl.isNotEmpty() && (lbl.contains(hint, ignoreCase = true) || hint.contains(lbl, ignoreCase = true)) -> 2500L
+                        else -> 40_000L
+                    }
+                } else 0L
+                distSq + labelPenalty
+            }
+        }
+        if (hint.isNotEmpty()) {
+            candidates.firstOrNull { nodeLabel(it).equals(hint, ignoreCase = true) }?.let { return it }
+            candidates.firstOrNull { nodeLabel(it).contains(hint, ignoreCase = true) }?.let { return it }
+        }
+        return candidates.first()
     }
 
     private fun findNodeByText(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {

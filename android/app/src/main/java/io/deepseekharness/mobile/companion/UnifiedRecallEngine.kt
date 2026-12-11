@@ -29,6 +29,16 @@ internal object UnifiedRecallEngine {
         ThreadPoolExecutor.CallerRunsPolicy(),
     )
 
+    private val semanticPool: ThreadPoolExecutor = ThreadPoolExecutor(
+        2,
+        4,
+        30L,
+        TimeUnit.SECONDS,
+        LinkedBlockingQueue(16),
+        { runnable -> Thread(runnable, "whale-semantic-recall").apply { isDaemon = true } },
+        ThreadPoolExecutor.DiscardPolicy(),
+    )
+
     private val splitRegex = Regex("[\\s,，。；;、/|·:：?!？！()（）\\[\\]【】《》\"'“”]+")
     private val enWordRegex = Regex("[a-z0-9][a-z0-9_+.-]{1,24}")
     private val cjkRunRegex = Regex("[\\u4e00-\\u9fff]{2,}")
@@ -118,6 +128,22 @@ internal object UnifiedRecallEngine {
                 rawRows.optJSONObject(i)?.let { add(it) }
             }
         }
+        // 若启用了云端向量索引，异步发起语义检索并设独立超时，绝不因网络慢而丢弃本地瞬时召回
+        val semFuture = if (query.isNotEmpty() && SemanticControl(app).enabled) {
+            runCatching {
+                semanticPool.submit(Callable {
+                    val semJson = JSONObject(SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
+                    val semItems = semJson.optJSONArray("items") ?: JSONArray()
+                    val map = LinkedHashMap<String, Double>()
+                    for (i in 0 until semItems.length()) {
+                        val id = semItems.optJSONObject(i)?.optString("id").orEmpty()
+                        if (id.isNotBlank()) map[id] = 1.0 / (60.0 + i)
+                    }
+                    map
+                })
+            }.getOrNull()
+        } else null
+
         val ranked = WhaleMemoryTaxonomy.hybridRank(
             rows = allRows,
             query = query,
@@ -126,17 +152,12 @@ internal object UnifiedRecallEngine {
             limit = limit * 2,
         )
 
-        // 若启用了云端向量索引，叠加 RRF 融合
-        val semanticIds = LinkedHashMap<String, Double>()
-        if (query.isNotEmpty() && SemanticControl(app).enabled) {
-            runCatching {
-                val semJson = JSONObject(SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
-                val semItems = semJson.optJSONArray("items") ?: JSONArray()
-                for (i in 0 until semItems.length()) {
-                    val id = semItems.optJSONObject(i)?.optString("id").orEmpty()
-                    if (id.isNotBlank()) semanticIds[id] = 1.0 / (60.0 + i)
-                }
-            }
+        val semanticIds = if (semFuture != null) {
+            runCatching { semFuture.get(850L, TimeUnit.MILLISECONDS) }
+                .onFailure { semFuture.cancel(true) }
+                .getOrElse { emptyMap() }
+        } else {
+            emptyMap()
         }
 
         val byId = LinkedHashMap<String, Pair<JSONObject, Double>>()
@@ -194,22 +215,22 @@ internal object UnifiedRecallEngine {
         val topicNorm = topic?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val candidateMap = LinkedHashMap<String, JSONObject>()
 
-        // 1. 若启用云端向量索引，优先拿语义候选
-        val semanticRank = LinkedHashMap<String, Double>()
-        if (query.isNotEmpty() && SemanticControl(app).enabled) {
+        // 1. 若启用云端向量索引，异步发起语义检索并设独立超时，绝不阻塞/丢弃本地词法召回
+        val semFuture = if (query.isNotEmpty() && SemanticControl(app).enabled) {
             runCatching {
-                val semJson = JSONObject(SemanticKnowledgeSearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
-                val semItems = semJson.optJSONArray("items") ?: JSONArray()
-                for (i in 0 until semItems.length()) {
-                    val item = semItems.optJSONObject(i) ?: continue
-                    val id = item.optString("id")
-                    if (id.isNotBlank()) {
-                        semanticRank[id] = 1.0 / (60.0 + i)
-                        store.findById(id)?.let { candidateMap[id] = it }
+                semanticPool.submit(Callable {
+                    val semJson = JSONObject(SemanticKnowledgeSearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
+                    val semItems = semJson.optJSONArray("items") ?: JSONArray()
+                    val rankMap = LinkedHashMap<String, Double>()
+                    for (i in 0 until semItems.length()) {
+                        val item = semItems.optJSONObject(i) ?: continue
+                        val id = item.optString("id")
+                        if (id.isNotBlank()) rankMap[id] = 1.0 / (60.0 + i)
                     }
-                }
-            }
-        }
+                    rankMap
+                })
+            }.getOrNull()
+        } else null
 
         // 2. 多词拆解词法召回（彻底替代死板的整串 searchPage）
         if (query.isNotEmpty()) {
@@ -230,6 +251,20 @@ internal object UnifiedRecallEngine {
             }
         }
 
+        // 合并云端语义候选（独立超时，超时立即降级为纯本地召回）
+        val semanticRank = if (semFuture != null) {
+            runCatching { semFuture.get(950L, TimeUnit.MILLISECONDS) }
+                .onFailure { semFuture.cancel(true) }
+                .getOrElse { emptyMap() }
+        } else {
+            emptyMap()
+        }
+        for (id in semanticRank.keys) {
+            if (id !in candidateMap) {
+                runCatching { store.findById(id) }.getOrNull()?.let { candidateMap[id] = it }
+            }
+        }
+
         // 3. 若空查询、按主题浏览或候选不足，补充近期资料
         if (candidateMap.size < limit || query.isEmpty() || topicNorm.isNotEmpty()) {
             runCatching {
@@ -244,7 +279,7 @@ internal object UnifiedRecallEngine {
 
         val nowMs = System.currentTimeMillis()
         val qLower = query.lowercase(Locale.ROOT)
-        val scored = mutableListOf<Pair<JSONObject, Double>>()
+        val eligible = mutableListOf<Triple<String, JSONObject, Double>>()
         for (row in candidateMap.values) {
             if (row.optString("source") == "original" && row.optString("coverage") == "not_parsed") continue
             val meta = parseKnowledgeMeta(row)
@@ -255,14 +290,14 @@ internal object UnifiedRecallEngine {
                 if (!topicMatch) continue
             }
 
-            val text = row.optString("text", "")
-            val textLower = text.lowercase(Locale.ROOT)
-            val titleLower = meta.title.lowercase(Locale.ROOT)
-            val topicLower = meta.topic.lowercase(Locale.ROOT)
-            var score = semanticRank[row.optString("id")] ?: 0.0
-
+            val id = row.optString("id")
+            val semRrf = semanticRank[id] ?: 0.0
+            var lex = 0.0
             if (qLower.isNotEmpty()) {
-                var lex = 0.0
+                val text = row.optString("text", "")
+                val textLower = text.lowercase(Locale.ROOT)
+                val titleLower = meta.title.lowercase(Locale.ROOT)
+                val topicLower = meta.topic.lowercase(Locale.ROOT)
                 if (titleLower.contains(qLower) || topicLower.contains(qLower)) lex += 0.95
                 if (textLower.contains(qLower)) lex += 0.85
                 if (tokens.isNotEmpty()) {
@@ -276,15 +311,32 @@ internal object UnifiedRecallEngine {
                     val bodyCov = bodyHits.toDouble() / tokens.size.toDouble()
                     lex += titleCov * 0.65 + bodyCov * 0.55
                 }
-                if (lex <= 0.08 && score <= 0.0) continue
-                score += lex
-            } else {
-                score += 0.4
+                if (lex <= 0.08 && semRrf <= 0.0) continue
             }
+            eligible.add(Triple(id, row, lex))
+        }
 
+        // 对称 RRF 融合：先对词法命中按 lex 排序转成同量纲 RRF 分，避免未归一化词法/新鲜度分淹没语义命中
+        val lexRrfById = LinkedHashMap<String, Double>()
+        if (qLower.isNotEmpty()) {
+            eligible
+                .filter { it.third > 0.08 }
+                .sortedByDescending { it.third }
+                .forEachIndexed { idx, (id, _, _) -> lexRrfById[id] = 1.0 / (60.0 + idx) }
+        }
+
+        val scored = mutableListOf<Pair<JSONObject, Double>>()
+        for ((id, row, _) in eligible) {
             val createdMs = row.optLong("createdAt", nowMs)
             val ageDays = ((nowMs - createdMs).coerceAtLeast(0L) / 86_400_000.0)
-            score += (1.0 / (1.0 + ageDays / 45.0)) * 0.14
+            val score = if (qLower.isNotEmpty()) {
+                val lexRrf = lexRrfById[id] ?: 0.0
+                val semRrf = semanticRank[id] ?: 0.0
+                val recencyTieBreak = (1.0 / (1.0 + ageDays / 45.0)) * 0.002
+                lexRrf + semRrf + recencyTieBreak
+            } else {
+                0.4 + (1.0 / (1.0 + ageDays / 45.0)) * 0.14
+            }
             scored.add(row to score)
         }
 

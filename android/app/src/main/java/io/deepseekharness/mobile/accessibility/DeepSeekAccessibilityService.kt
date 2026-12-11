@@ -2015,9 +2015,9 @@ class DeepSeekAccessibilityService : AccessibilityService() {
 
             val fullUrlRegex = Regex("""https?://[^\s一-龥"'<>]+""", RegexOption.IGNORE_CASE)
             val bareDomainRegex = Regex(
-                """(?i)((?:www\.|mp\.weixin\.qq\.com|xhslink\.com|www\.xiaohongshu\.com|xiaohongshu\.com|b23\.tv|www\.bilibili\.com|bilibili\.com|v\.douyin\.com|www\.douyin\.com|zhuanlan\.zhihu\.com|www\.zhihu\.com|m\.weibo\.cn|weibo\.com|github\.com|m\.tb\.cn|item\.jd\.com)/[^\s一-龥"'<>]+)""",
+                """(?i)\b((?:www\.|mp\.weixin\.qq\.com|xhslink\.com|www\.xiaohongshu\.com|xiaohongshu\.com|b23\.tv|www\.bilibili\.com|bilibili\.com|v\.douyin\.com|www\.douyin\.com|zhuanlan\.zhihu\.com|www\.zhihu\.com|m\.weibo\.cn|weibo\.com|github\.com|m\.tb\.cn|item\.jd\.com)/[^\s一-龥"'<>]+)""",
             )
-            val bvRegex = Regex("""(BV1[0-9A-Za-z]{9})""")
+            val bvRegex = Regex("""\b(BV1[0-9A-Za-z]{9})\b""")
             val rect = android.graphics.Rect()
             var visited = 0
 

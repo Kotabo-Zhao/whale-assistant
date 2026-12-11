@@ -59,12 +59,18 @@ export function observeKeyboardInset(
   apply: (inset: number) => void,
   readInnerHeight: () => number,
 ): () => void {
+  const emit = (inset: number): void => {
+    if (typeof document !== 'undefined' && document.documentElement) {
+      document.documentElement.dataset.keyboardOpen = inset > 0 ? 'true' : 'false'
+    }
+    apply(inset)
+  }
   if (view === undefined) {
-    apply(0)
+    emit(0)
     return () => undefined
   }
   const update = (): void => {
-    apply(keyboardInsetPx({ innerHeight: readInnerHeight(), visualHeight: view.height, visualOffsetTop: view.offsetTop }))
+    emit(keyboardInsetPx({ innerHeight: readInnerHeight(), visualHeight: view.height, visualOffsetTop: view.offsetTop }))
   }
   update()
   view.addEventListener('resize', update)

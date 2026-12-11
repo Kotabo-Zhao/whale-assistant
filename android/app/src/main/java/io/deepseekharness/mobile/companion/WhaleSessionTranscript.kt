@@ -26,12 +26,20 @@ internal class WhaleSessionTranscript(private val root: File) {
         var hardErrorStreak: Int = 0,
         var lastCompactedTurn: Int = -1,
         var lastSharedSyncMs: Long = 0L,
+        var lastActiveAtMs: Long = 0L,
     )
 
     fun load(sessionId: String): State? {
         val file = fileFor(sessionId)
         if (!file.isFile) return null
         val obj = runCatching { JSONObject(file.readText(Charsets.UTF_8)) }.getOrNull() ?: return null
+        val lastSharedSync = obj.optLong("lastSharedSyncMs", 0L)
+        val rawLastActive = obj.optLong("lastActiveAtMs", 0L)
+        val lastActiveAt = when {
+            rawLastActive > 0L -> rawLastActive
+            lastSharedSync > 0L -> lastSharedSync
+            else -> System.currentTimeMillis()
+        }
         return State(
             frozenStablePrefix = obj.optString("frozenStablePrefix"),
             personaHash = obj.optString("personaHash"),
@@ -47,12 +55,14 @@ internal class WhaleSessionTranscript(private val root: File) {
             frozenDirty = obj.optBoolean("frozenDirty"),
             hardErrorStreak = obj.optInt("hardErrorStreak"),
             lastCompactedTurn = obj.optInt("lastCompactedTurn", -1),
-            lastSharedSyncMs = obj.optLong("lastSharedSyncMs", 0L),
+            lastSharedSyncMs = lastSharedSync,
+            lastActiveAtMs = lastActiveAt,
         )
     }
 
     fun save(sessionId: String, state: State) {
         if (!root.isDirectory && !root.mkdirs()) return
+        state.lastActiveAtMs = System.currentTimeMillis()
         val obj = JSONObject()
             .put("version", 1)
             .put("frozenStablePrefix", state.frozenStablePrefix)
@@ -70,6 +80,7 @@ internal class WhaleSessionTranscript(private val root: File) {
             .put("hardErrorStreak", state.hardErrorStreak)
             .put("lastCompactedTurn", state.lastCompactedTurn)
             .put("lastSharedSyncMs", state.lastSharedSyncMs)
+            .put("lastActiveAtMs", state.lastActiveAtMs)
         val dest = fileFor(sessionId)
         val tmp = File(root, dest.name + ".tmp")
         tmp.writeText(obj.toString(), Charsets.UTF_8)

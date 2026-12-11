@@ -122,6 +122,7 @@ export function SessionManager({ onBack, onOpenHarness, embedded = false, disabl
   const [sourceDraft, setSourceDraft] = useState<string | null>(null)
   const [showArchived, setShowArchived] = useState(false)
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  const [workspaceError, setWorkspaceError] = useState<string | null>(null)
   const [collapsedPeriods, setCollapsedPeriods] = useState<Set<SessionPeriod>>(new Set())
   const loadingRef = useRef(false)
 
@@ -269,17 +270,23 @@ export function SessionManager({ onBack, onOpenHarness, embedded = false, disabl
 
   const writeWorkspace = (update: { id: string; title?: string | null; group?: string | null; pinned?: boolean; archived?: boolean }): void => {
     if (disabled) return
+    setWorkspaceError(null)
     runtimeBridge.updateSessionWorkspace(update).then(value => {
       setWorkspace(value.entries)
       setSelected(current => { const next = new Set(current); if (update.archived !== undefined) next.delete(update.id); return next })
-    }).catch(() => undefined)
+    }).catch(() => {
+      setWorkspaceError(t('无法保存会话整理状态，请稍后重试。'))
+    })
   }
 
   const renameSession = (session: SessionEntry): void => {
     const value = window.prompt('自定义会话名称（留空可恢复 Harness 原名称）', session.title)
     if (value === null) return
     const title = value.trim()
-    if (title.length > 200) return
+    if (title.length > 200) {
+      setWorkspaceError(t('会话名称不能超过 200 个字符。'))
+      return
+    }
     writeWorkspace({ id: session.id, title: title === '' ? null : title })
   }
 
@@ -287,12 +294,43 @@ export function SessionManager({ onBack, onOpenHarness, embedded = false, disabl
     const value = window.prompt('会话分组（留空可移出分组）', session.group ?? '')
     if (value === null) return
     const group = value.trim()
-    if (group.length > 80) return
+    if (group.length > 80) {
+      setWorkspaceError(t('会话分组名称不能超过 80 个字符。'))
+      return
+    }
     writeWorkspace({ id: session.id, group: group === '' ? null : group })
   }
 
-  const archiveSelected = (archived: boolean): void => {
-    sessions.filter(session => selected.has(session.id) && session.local !== true).forEach(session => writeWorkspace({ id: session.id, archived }))
+  const archiveSelected = async (archived: boolean): Promise<void> => {
+    if (disabled) return
+    const targets = sessions.filter(session => selected.has(session.id) && session.local !== true)
+    if (targets.length === 0) return
+    setWorkspaceError(null)
+    let latestEntries: RuntimeSessionWorkspaceEntry[] | null = null
+    const completedIds: string[] = []
+    let failed = false
+    for (const session of targets) {
+      try {
+        const value = await runtimeBridge.updateSessionWorkspace({ id: session.id, archived })
+        latestEntries = value.entries
+        completedIds.push(session.id)
+      } catch {
+        failed = true
+      }
+    }
+    if (latestEntries !== null) {
+      setWorkspace(latestEntries)
+    }
+    if (completedIds.length > 0) {
+      setSelected(current => {
+        const next = new Set(current)
+        completedIds.forEach(id => next.delete(id))
+        return next
+      })
+    }
+    if (failed) {
+      setWorkspaceError(t('部分或全部会话归档状态保存失败，请稍后重试。'))
+    }
   }
 
   const createSession = (): void => {
@@ -375,10 +413,11 @@ export function SessionManager({ onBack, onOpenHarness, embedded = false, disabl
           {showArchived ? '返回当前会话' : '查看已归档'}
         </button>
         {selected.size > 0 && <>
-          <button className="button button-secondary compact-button" type="button" onClick={() => archiveSelected(true)}>归档选中项</button>
-          {showArchived && <button className="button button-secondary compact-button" type="button" onClick={() => archiveSelected(false)}>恢复选中项</button>}
+          <button className="button button-secondary compact-button" type="button" onClick={() => { void archiveSelected(true) }}>归档选中项</button>
+          {showArchived && <button className="button button-secondary compact-button" type="button" onClick={() => { void archiveSelected(false) }}>恢复选中项</button>}
         </>}
       </div>
+      {workspaceError && <p className="session-note" role="alert">{workspaceError}</p>}
 
       <section className="session-list" aria-label={t('会话列表')}>
         {catalog.status === 'loading' ? (

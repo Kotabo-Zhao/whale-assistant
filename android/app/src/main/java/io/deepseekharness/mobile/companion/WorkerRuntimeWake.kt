@@ -61,18 +61,22 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             consecutiveAutoWakeups.set(0)
         }
 
-        /** 自动回收已结束的后台 Worker（内存池 + 磁盘任务台 + 长任务表 + 实况通知），彻底清掉桌宠头顶残留待办。 */
+        /** 自动回收已结束的后台 Worker（done 保留池中结果供 TTL 与下游 DAG/whale_read_resource 消费，仅清理待办注意力与通知）。 */
         internal fun reapSettledWorker(app: Context, workerId: String, state: String) {
-            runCatching { WhaleNativeWorkerPool.remove(workerId) }
+            if (state == "done") {
+                runCatching { WhaleNativeWorkerPool.clearAttention(workerId) }
+            } else {
+                runCatching { WhaleNativeWorkerPool.remove(workerId) }
+                runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
+            }
             runCatching { WhaleSuperagentRelay.recordWorkerEnded(app, workerId) }
-            runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
             val terminal = when (state) {
                 "done" -> "completed"
                 "cancelled" -> "cancelled"
                 else -> "failed"
             }
             runCatching { WhaleLongTaskStore.markTerminal(app, workerId, terminal) }
-            if (WhaleNativeWorkerPool.activeIds().isEmpty()) {
+            if (WhaleNativeWorkerPool.activeCount() == 0) {
                 runCatching { WhaleNativeLiveNotification.cancel(app) }
                 runCatching { WhaleBackgroundRecovery.disarm(app) }
             }
@@ -121,9 +125,22 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             if (!shouldTriggerCoordinatorWakeup(activeCount, pendingTeamReports.size, consecutiveAutoWakeups.get())) {
                 return
             }
+            val targetSession = WhaleNativeAgentEngine.lastForegroundSessionId.ifBlank { "whale-main" }
+            if (WhaleTurnFence.isActive(targetSession)) {
+                synchronized(this) {
+                    scheduledWakeupFuture?.cancel(false)
+                    scheduledWakeupFuture = coordinatorScheduler.schedule(
+                        { runTeamCoordinatorWakeupIfReady(app) },
+                        TEAM_WAKEUP_DEBOUNCE_MS,
+                        java.util.concurrent.TimeUnit.MILLISECONDS,
+                    )
+                }
+                return
+            }
             if (!coordinatorWakeupRunning.compareAndSet(false, true)) return
             try {
                 if (WhaleNativeWorkerPool.activeIds().isNotEmpty()) return
+                if (WhaleTurnFence.isActive(targetSession)) return
                 val batch = ArrayList<CompletedWorkerReport>()
                 while (true) {
                     val item = pendingTeamReports.poll() ?: break
@@ -132,8 +149,6 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 if (batch.isEmpty()) return
                 val wave = consecutiveAutoWakeups.incrementAndGet()
                 if (wave > MAX_CONSECUTIVE_AUTO_WAKEUPS) return
-
-                val targetSession = WhaleNativeAgentEngine.lastForegroundSessionId.ifBlank { "whale-main" }
                 val prompt = buildCoordinatorWakeupPrompt(batch)
                 val result = runCatching {
                     WhaleNativeAgentEngine(app).send(
@@ -249,65 +264,20 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("ownerSession", ownerSession),
                     )
                 }
-                fun sha256Hex(raw: String): String {
-                    val digest = java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-                    return digest.joinToString("") { "%02x".format(it) }
-                }
                 fun publishCallback(state: String, replyText: String) {
-                    val finishedAt = System.currentTimeMillis()
-                    val cleanSummary = replyText.trim().ifBlank { if (state == "done") "任务已执行完成。" else "任务执行失败。" }
-                    runCatching {
-                        val row = JSONObject()
-                            .put("id", commandId)
-                            .put("title", workerTitle)
-                            .put("input", task.take(2000))
-                            .put("mode", mode)
-                            .put("state", state)
-                            .put("summary", cleanSummary.take(4000))
-                            .put("writeSeq", finishedAt)
-                            .put("createdAt", finishedAt)
-                            .put("updatedAt", finishedAt)
-                            .put("owner", ownerSession)
-                            .put("role", resolvedRole.code)
-                            .put("roleLabel", resolvedRole.label)
-                            .put("roleTitle", resolvedRole.jobTitle)
-                            .put("handoffKey", cleanHandoffKey)
-                        store.put(row)
-                    }
-                    val looksLikeFallback = cleanSummary.isBlank() ||
-                        cleanSummary.contains("时间或额度到上限") ||
-                        cleanSummary.contains("已达本阶段额度上限") ||
-                        cleanSummary == "任务已执行完成。" ||
-                        cleanSummary == "任务执行失败。"
-                    if (state == "done" && !looksLikeFallback) {
-                        runCatching {
-                            WhaleWorkerBoard.put(
-                                context = app,
-                                key = cleanHandoffKey,
-                                value = cleanSummary,
-                                author = "${resolvedRole.code}:${commandId.take(8)}",
-                            )
-                        }
-                    }
-                    // 1. 后台 Worker 原始结果仅保留在黑板与待汇总队列，不向前台/桌宠刷屏推原始回执
-                    // 2. 终态任务立即自动回收槽位与仪表盘待办，防止桌宠头顶一直挂着已完成的待办红点
-                    if (state == "done" || state == "failed" || state == "cancelled") {
-                        reapSettledWorker(app, commandId, state)
-                    }
-                    if (state != "cancelled") {
-                        scheduleTeamCoordinatorWakeup(
-                            context = app,
-                            report = CompletedWorkerReport(
-                                workerId = commandId,
-                                title = workerTitle,
-                                roleLabel = resolvedRole.label,
-                                handoffKey = cleanHandoffKey,
-                                state = state,
-                                summary = cleanSummary.take(1200),
-                                finishedAtMs = finishedAt,
-                            ),
-                        )
-                    }
+                    publishWorkerCompletion(
+                        app = app,
+                        store = store,
+                        commandId = commandId,
+                        workerTitle = workerTitle,
+                        task = task,
+                        mode = mode,
+                        ownerSession = ownerSession,
+                        resolvedRole = resolvedRole,
+                        handoffKey = cleanHandoffKey,
+                        state = state,
+                        replyText = replyText,
+                    )
                 }
                 runCatching { store.acknowledge(commandId) }
                 runCatching {
@@ -483,31 +453,31 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 if (resumable.isEmpty()) return@execute
                 val store = WorkerDashboardStore(app)
                 for (cp in resumable.take(3)) {
-                    fun sha256Hex(raw: String): String =
-                        java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
-                            .joinToString("") { "%02x".format(it) }
+                    val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(
+                        cp.role,
+                        mode = cp.mode,
+                        title = cp.title,
+                        task = cp.task,
+                    )
+                    val cleanHandoffKey = cp.handoffKey.trim()
+                        .ifBlank { "party/${resolvedRole.code}/${cp.id.take(8)}" }
+                        .take(80)
                     fun publishCallback(state: String, replyText: String) {
-                        val finishedAt = System.currentTimeMillis()
-                        val cleanSummary = replyText.trim().ifBlank { if (state == "done") "任务已执行完成。" else "任务执行失败。" }
-                        runCatching {
-                            store.put(
-                                JSONObject()
-                                    .put("id", cp.id).put("title", cp.title).put("input", cp.task.take(2000))
-                                    .put("mode", cp.mode).put("state", state).put("summary", cleanSummary.take(4000))
-                                    .put("writeSeq", 3L).put("createdAt", cp.updatedAt).put("updatedAt", finishedAt)
-                                    .put("owner", cp.ownerSession),
-                            )
-                        }
-                        runCatching {
-                            val prefix = if (state == "done") "【断点续跑已完成】" else "【断点续跑失败】"
-                            WorkerReportInbox(app).addCoordination(
-                                JSONObject()
-                                    .put("owner", cp.ownerSession)
-                                    .put("fingerprint", sha256Hex("${cp.id}:$state:$finishedAt"))
-                                    .put("summary", "$prefix${cp.title}\n\n${cleanSummary.take(800)}")
-                                    .put("next", "任务 ID：${cp.id}"),
-                            )
-                        }
+                        publishWorkerCompletion(
+                            app = app,
+                            store = store,
+                            commandId = cp.id,
+                            workerTitle = cp.title,
+                            task = cp.task,
+                            mode = cp.mode,
+                            ownerSession = cp.ownerSession,
+                            resolvedRole = resolvedRole,
+                            handoffKey = cleanHandoffKey,
+                            state = state,
+                            replyText = replyText,
+                            createdAtMs = cp.updatedAt,
+                            addResumedInboxEntry = true,
+                        )
                     }
                     launchNativeLongWorker(
                         app = app,
@@ -526,9 +496,98 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         deliveredInputs = cp.deliveredInputs,
                         readInputIds = cp.readInputIds,
                         dependsOn = cp.dependsOn,
+                        role = resolvedRole.code,
+                        handoffKey = cleanHandoffKey,
+                        acceptanceCriteria = cp.acceptanceCriteria,
+                        verifyCommand = cp.verifyCommand,
                         publishCallback = ::publishCallback,
                     )
                 }
+            }
+        }
+
+        private fun sha256Hex(raw: String): String =
+            java.security.MessageDigest.getInstance("SHA-256").digest(raw.toByteArray(Charsets.UTF_8))
+                .joinToString("") { "%02x".format(it) }
+
+        private fun publishWorkerCompletion(
+            app: Context,
+            store: WorkerDashboardStore,
+            commandId: String,
+            workerTitle: String,
+            task: String,
+            mode: String,
+            ownerSession: String,
+            resolvedRole: WhaleNativeWorkerPool.AgentRole,
+            handoffKey: String,
+            state: String,
+            replyText: String,
+            createdAtMs: Long = System.currentTimeMillis(),
+            addResumedInboxEntry: Boolean = false,
+        ) {
+            val finishedAt = System.currentTimeMillis()
+            val cleanSummary = replyText.trim().ifBlank { if (state == "done") "任务已执行完成。" else "任务执行失败。" }
+            runCatching {
+                val row = JSONObject()
+                    .put("id", commandId)
+                    .put("title", workerTitle)
+                    .put("input", task.take(2000))
+                    .put("mode", mode)
+                    .put("state", state)
+                    .put("summary", cleanSummary.take(4000))
+                    .put("writeSeq", finishedAt)
+                    .put("createdAt", createdAtMs)
+                    .put("updatedAt", finishedAt)
+                    .put("owner", ownerSession)
+                    .put("role", resolvedRole.code)
+                    .put("roleLabel", resolvedRole.label)
+                    .put("roleTitle", resolvedRole.jobTitle)
+                    .put("handoffKey", handoffKey)
+                store.put(row)
+            }
+            val looksLikeFallback = cleanSummary.isBlank() ||
+                cleanSummary.contains("时间或额度到上限") ||
+                cleanSummary.contains("已达本阶段额度上限") ||
+                cleanSummary == "任务已执行完成。" ||
+                cleanSummary == "任务执行失败。"
+            if (state == "done" && !looksLikeFallback) {
+                runCatching {
+                    WhaleWorkerBoard.put(
+                        context = app,
+                        key = handoffKey,
+                        value = cleanSummary,
+                        author = "${resolvedRole.code}:${commandId.take(8)}",
+                    )
+                }
+            }
+            if (addResumedInboxEntry && state != "cancelled") {
+                runCatching {
+                    val prefix = if (state == "done") "【断点续跑已完成】" else "【断点续跑失败】"
+                    WorkerReportInbox(app).addCoordination(
+                        JSONObject()
+                            .put("owner", ownerSession)
+                            .put("fingerprint", sha256Hex("$commandId:$state:$finishedAt"))
+                            .put("summary", "$prefix$workerTitle\n\n${cleanSummary.take(800)}")
+                            .put("next", "任务 ID：$commandId"),
+                    )
+                }
+            }
+            if (state == "done" || state == "failed" || state == "cancelled") {
+                reapSettledWorker(app, commandId, state)
+            }
+            if (state != "cancelled") {
+                scheduleTeamCoordinatorWakeup(
+                    context = app,
+                    report = CompletedWorkerReport(
+                        workerId = commandId,
+                        title = workerTitle,
+                        roleLabel = resolvedRole.label,
+                        handoffKey = handoffKey,
+                        state = state,
+                        summary = cleanSummary.take(1200),
+                        finishedAtMs = finishedAt,
+                    ),
+                )
             }
         }
 
@@ -588,6 +647,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 role = resolvedRole.code,
                 handoffKey = handoffKey,
                 acceptanceCriteria = acceptanceCriteria,
+                dependsOn = dependsOn,
             ) {
                 val pm = runCatching { app.getSystemService(android.os.PowerManager::class.java) }.getOrNull()
                 val wakeLock = runCatching {
@@ -651,7 +711,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             if (Thread.currentThread().isInterrupted || control.cancelled.get()) throw InterruptedException("cancelled")
                             val pending = cp.dependsOn.filter { depId ->
                                 val st = WhaleNativeWorkerPool.get(depId)?.optString("state", "") ?: ""
-                                st == "queued" || st == "running"
+                                st == "queued" || st == "running" || st == "verifying"
                             }
                             if (pending.isEmpty()) break
                             Thread.sleep(1000L)

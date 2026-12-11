@@ -4,6 +4,7 @@ import android.accessibilityservice.AccessibilityService
 import android.content.Context
 import android.database.ContentObserver
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
@@ -157,9 +158,7 @@ internal object WhaleAutoMemoryObserver {
         val observer = object : ContentObserver(Handler(Looper.getMainLooper())) {
             override fun onChange(selfChange: Boolean, uri: Uri?) {
                 if (!CompanionStore(app).backgroundAutoMemory) return
-                val now = System.currentTimeMillis()
-                val prev = lastScreenshotCaptureMs.get()
-                if (now - prev < 5_000L || !lastScreenshotCaptureMs.compareAndSet(prev, now)) return
+                if (System.currentTimeMillis() - lastScreenshotCaptureMs.get() < 5_000L) return
                 executor.execute { inspectLatestScreenshot(app) }
             }
         }
@@ -181,17 +180,23 @@ internal object WhaleAutoMemoryObserver {
     }
 
     private fun inspectLatestScreenshot(app: Context) {
+        if (System.currentTimeMillis() - lastScreenshotCaptureMs.get() < 5_000L) return
         val projection = arrayOf(
             MediaStore.Images.Media._ID,
             MediaStore.Images.Media.DISPLAY_NAME,
             MediaStore.Images.Media.RELATIVE_PATH,
             MediaStore.Images.Media.DATE_ADDED,
         )
+        val selection = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            "${MediaStore.Images.Media.IS_PENDING} = 0"
+        } else {
+            null
+        }
         runCatching {
             app.contentResolver.query(
                 MediaStore.Images.Media.EXTERNAL_CONTENT_URI,
                 projection,
-                null,
+                selection,
                 null,
                 "${MediaStore.Images.Media.DATE_ADDED} DESC",
             )?.use { cursor ->
@@ -206,10 +211,11 @@ internal object WhaleAutoMemoryObserver {
                 val uri = Uri.withAppendedPath(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, id.toString())
                 val uriStr = uri.toString()
                 if (uriStr == lastScreenshotUri) return
-                lastScreenshotUri = uriStr
                 val origin = WhaleShareSource("系统截屏自动收藏", null)
                 val imported = WhaleOriginalImport.save(app, uri, "image/png", origin, emptyList())
                 if (imported) {
+                    lastScreenshotUri = uriStr
+                    lastScreenshotCaptureMs.set(System.currentTimeMillis())
                     Handler(Looper.getMainLooper()).post {
                         runCatching { Toast.makeText(app, "截屏已自动收入鲸鱼记忆", Toast.LENGTH_SHORT).show() }
                     }

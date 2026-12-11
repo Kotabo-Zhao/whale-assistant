@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { readInterfaceStyle, saveInterfaceStyle } from '../theme'
+import { saveInterfaceStyle, useInterfaceStyle } from '../theme'
 import grokMark from '../assets/whale-grok-mark.png'
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
@@ -43,7 +43,7 @@ export type AppearanceScope = 'all' | 'appearance' | 'background'
  * 组件只负责展示与转发，主题的解析与落地全在 src/theme.ts 里（可单独测试）。
  */
 export function AppearanceSettings({ scope = 'all', loadBackground = readBackground }: { scope?: AppearanceScope; loadBackground?: () => Promise<Blob | null> }) {
-  const [style, setStyle] = useState(readInterfaceStyle)
+  const style = useInterfaceStyle()
   const showAppearance = scope === 'all' || scope === 'appearance'
   const showBackground = scope === 'all' || scope === 'background'
   const mode = useThemeMode()
@@ -139,7 +139,7 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
                 data-preview={item.value}
                 aria-label={t(item.title)}
                 aria-pressed={style === item.value}
-                onClick={() => { saveInterfaceStyle(item.value); setStyle(item.value) }}
+                onClick={() => { saveInterfaceStyle(item.value) }}
               >
                 <img className="whale-style-thumb" src={item.thumb} alt="" width={46} height={46} />
                 <span className="whale-style-copy">
@@ -199,12 +199,12 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
             </div>
             <div className="appearance-accent-options" role="radiogroup" aria-label={t('选中的强调色')}>
               {ACCENT_OPTIONS.map(({ value, label, color }) => (
-                <label key={value} className={!customAccent && accent === value ? 'appearance-accent-option active' : 'appearance-accent-option'}>
+                <label key={value} className={source !== 'adaptive' && !customAccent && accent === value ? 'appearance-accent-option active' : 'appearance-accent-option'}>
                   <input
                     type="radio"
                     name="app-accent"
                     value={value}
-                    checked={!customAccent && accent === value}
+                    checked={source !== 'adaptive' && !customAccent && accent === value}
                     onChange={() => changeAccent(value)}
                   />
                   <span className="accent-swatch" style={{ backgroundColor: color }} aria-hidden="true" />
@@ -234,11 +234,11 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
                   accept="image/png,image/jpeg,image/webp,image/gif,video/mp4,video/webm"
                   onChange={event => {
                     const file = event.target.files?.[0]
+                    event.target.value = ''
                     if (!file) return
                     void saveBackground(file)
                       .then(() => { setBackgroundError(''); setHasAppBackground(true) })
                       .catch(() => setBackgroundError(t('无法保存背景，请检查文件格式和存储空间')))
-                    // React 异步回调不保留输入节点；下一次选择由系统选择器处理。
                   }}
                 />
               </span>

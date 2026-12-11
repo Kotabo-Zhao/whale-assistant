@@ -381,7 +381,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     compressPct: number
   } | null>(null)
   const [usagePopoverOpen, setUsagePopoverOpen] = useState(false)
+  const usageHudRef = useRef<HTMLDivElement>(null)
   const [bondUpNotice, setBondUpNotice] = useState(false)
+  useEffect(() => {
+    if (!usagePopoverOpen) return
+    const onPointerDown = (event: PointerEvent) => {
+      if (usageHudRef.current && !usageHudRef.current.contains(event.target as Node | null)) {
+        setUsagePopoverOpen(false)
+      }
+    }
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setUsagePopoverOpen(false)
+    }
+    document.addEventListener('pointerdown', onPointerDown)
+    document.addEventListener('keydown', onKeyDown)
+    return () => {
+      document.removeEventListener('pointerdown', onPointerDown)
+      document.removeEventListener('keydown', onKeyDown)
+    }
+  }, [usagePopoverOpen])
   const refreshHeaderUsage = useCallback(async () => {
     if (!bridge.companionDashboard) return
     try {
@@ -532,8 +550,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       window.removeEventListener('whale:emotion-sync', onEmotion)
     }
   }, [])
-  const renderedHtmlCache = useRef<Map<string, string>>(new Map())
-  const widgetExtractCache = useRef<Map<string, ReturnType<typeof extractWhaleWidgets>>>(new Map())
+  const renderedHtmlCache = useRef<Map<string, { text: string; html: string }>>(new Map())
+  const widgetExtractCache = useRef<Map<string, { text: string; parsed: ReturnType<typeof extractWhaleWidgets> }>>(new Map())
   // 修复 CommonMark / markdown-it 在中文紧邻全角标点时 **「...」** 或 **...**： 无法触发加粗的问题（跳过代码块）
   const normalizeCjkBold = (raw: string): string => {
     if (!raw.includes('**')) return raw
@@ -556,30 +574,30 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     const key = `${id}:${text.length}`
     const cache = renderedHtmlCache.current
     const hit = cache.get(key)
-    if (hit !== undefined) {
+    if (hit !== undefined && hit.text === text) {
       cache.delete(key)
       cache.set(key, hit)
-      return hit
+      return hit.html
     }
     const html = md.render(normalizeCjkBold(text))
     if (cache.size >= 160) {
       const oldest = cache.keys().next().value
       if (oldest !== undefined) cache.delete(oldest)
     }
-    cache.set(key, html)
+    cache.set(key, { text, html })
     return html
   }
   const extractCachedWidgets = (id: string, text: string): ReturnType<typeof extractWhaleWidgets> => {
     const key = `${id}:${text.length}`
     const cache = widgetExtractCache.current
     const hit = cache.get(key)
-    if (hit !== undefined) return hit
+    if (hit !== undefined && hit.text === text) return hit.parsed
     const parsed = extractWhaleWidgets(text, false)
     if (cache.size >= 160) {
       const oldest = cache.keys().next().value
       if (oldest !== undefined) cache.delete(oldest)
     }
-    cache.set(key, parsed)
+    cache.set(key, { text, parsed })
     return parsed
   }
 
@@ -720,6 +738,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const showLiveReply = transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
 
+  const activeSessionIdRef = useRef(currentSession.id)
+  activeSessionIdRef.current = currentSession.id
   const latestPersistRef = useRef({ sessions, activeSessionId: currentSession.id })
   latestPersistRef.current = { sessions, activeSessionId: currentSession.id }
   const flushSessionsToStorage = useCallback(() => {
@@ -930,6 +950,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     petSyncCursorRef.current = now
     try { window.localStorage.setItem('whale.petSyncCursor.v1', String(now)) } catch { /* ignore */ }
     const fresh = createSession()
+    activeSessionIdRef.current = fresh.id
     setSessions(prev => [fresh, ...prev].slice(0, MAX_SESSIONS))
     setActiveId(fresh.id)
     setSessionsOpen(false)
@@ -990,7 +1011,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       try {
         const cursor = petSyncCursorRef.current
         const res = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sinceMs: cursor })
-        const rows = Array.isArray(res?.messages) ? (res.messages as Array<{ id?: string; role?: string; text?: string; source?: string; atMs?: number }>) : []
+        const rows = Array.isArray(res?.messages) ? (res.messages as Array<{ id?: string; role?: string; text?: string; source?: string; atMs?: number; sessionId?: string }>) : []
         const petRows = rows.filter(r => r.source === 'pet' && typeof r.id === 'string' && typeof r.text === 'string' && (r.role === 'user' || r.role === 'assistant') && Number(r.atMs ?? 0) > cursor)
         if (petRows.length === 0) return
         const maxAt = Math.max(...petRows.map(r => Number(r.atMs ?? 0)))
@@ -999,14 +1020,36 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           try { window.localStorage.setItem('whale.petSyncCursor.v1', String(maxAt)) } catch { /* ignore */ }
         }
         setSessions(prev => {
-          const targetId = prev.some(s => s.id === activeId) ? activeId : prev[0]?.id
+          if (prev.length === 0) return prev
+          const defaultTargetId = prev[0].id
+          const bySession = new Map<string, typeof petRows>()
+          for (const row of petRows) {
+            const rowSessionId = typeof row.sessionId === 'string' && prev.some(s => s.id === row.sessionId)
+              ? row.sessionId
+              : defaultTargetId
+            const bucket = bySession.get(rowSessionId) ?? []
+            bucket.push(row)
+            bySession.set(rowSessionId, bucket)
+          }
           return prev.map(sess => {
-            if (sess.id !== targetId) return sess
+            const incoming = bySession.get(sess.id)
+            if (!incoming || incoming.length === 0) return sess
             const seenIds = new Set(sess.messages.map(m => m.id))
-            const seenContent = new Set(sess.messages.map(m => `${m.role}:${m.text.trim()}`))
-            const additions: WhaleChatMessage[] = petRows
-              .filter(r => !seenIds.has(r.id!) && !seenContent.has(`${r.role}:${r.text!.trim()}`))
-              .map(r => ({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: Number(r.atMs ?? Date.now()) }))
+            const recentWindow = sess.messages.slice(-4)
+            const additions: WhaleChatMessage[] = []
+            for (const r of incoming) {
+              if (seenIds.has(r.id!)) continue
+              const atMs = Number(r.atMs ?? Date.now())
+              const dupRecent = recentWindow.some(m =>
+                m.role === r.role &&
+                m.text.trim() === r.text!.trim() &&
+                typeof m.createdAt === 'number' &&
+                Math.abs(m.createdAt - atMs) <= 15_000,
+              )
+              if (dupRecent) continue
+              seenIds.add(r.id!)
+              additions.push({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: atMs })
+            }
             if (additions.length === 0) return sess
             return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions].slice(-MAX_MESSAGES_PER_SESSION) }
           })
@@ -1086,7 +1129,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     pendingFollowUpRef.current = []
     setStreamingPhase('cancelling')
     try {
-      await bridge.whaleNativeChatCancel?.({ requestId: reqId })
+      await bridge.whaleNativeChatCancel?.({ requestId: reqId, scope: 'foreground' })
     } catch {
       // Ignore cancel bridge errors.
     }
@@ -1226,13 +1269,16 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       const steerMsg: WhaleChatMessage = {
         id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         role: 'user',
-        text,
+        text: displayText,
+        images: attachedImages.length > 0 ? attachedImages : undefined,
         steered: true,
         local: true,
       }
-      updateSessionMessages(targetSessionId, prev => [...prev, steerMsg], text)
+      updateSessionMessages(targetSessionId, prev => [...prev, steerMsg], baseText)
       setActiveSteerIds(prev => [...prev, steerMsg.id])
       setInput('')
+      setPendingImages([])
+      setPendingFiles([])
       setSlashOpen(false)
       setStreamingPhase('steering')
       const reqId = activeRequestRef.current
@@ -1289,6 +1335,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
+      if (activeRequestRef.current !== requestId || activeSessionIdRef.current !== targetSessionId) return
       if (!result.cancelled) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       }
@@ -1339,6 +1386,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         }).catch(() => {})
       }
     } catch (error) {
+      if (activeRequestRef.current !== requestId || activeSessionIdRef.current !== targetSessionId) return
       const reason = error instanceof Error ? error.message : String(error)
       const friendly = friendlyError(reason)
       updateSessionMessages(targetSessionId, prev => [
@@ -1352,23 +1400,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         },
       ])
     } finally {
-      resetStreamFrameRef.current?.()
-      activeRequestRef.current = null
-      livePartsRef.current = []
-      setLiveParts([])
-      setStreamingText('')
-      debugReasoningRef.current = ''
-      setDebugReasoning('')
-      setStreamingSteps([])
-      setStreamingPhase('')
-      setSending(false)
-      setActiveSteerIds([])
-      void refreshLiveMood()
-      void refreshHeaderUsage()
-      if (pendingFollowUpRef.current.length > 0) {
-        const queued = pendingFollowUpRef.current.join('\n')
-        pendingFollowUpRef.current = []
-        window.setTimeout(() => { void sendTextRef.current(queued) }, 40)
+      if (activeRequestRef.current === requestId) {
+        resetStreamFrameRef.current?.()
+        activeRequestRef.current = null
+        livePartsRef.current = []
+        setLiveParts([])
+        setStreamingText('')
+        debugReasoningRef.current = ''
+        setDebugReasoning('')
+        setStreamingSteps([])
+        setStreamingPhase('')
+        setSending(false)
+        setActiveSteerIds([])
+        void refreshLiveMood()
+        void refreshHeaderUsage()
+        if (pendingFollowUpRef.current.length > 0 && activeSessionIdRef.current === targetSessionId) {
+          const queued = pendingFollowUpRef.current.join('\n')
+          pendingFollowUpRef.current = []
+          window.setTimeout(() => { void sendTextRef.current(queued) }, 40)
+        }
       }
     }
   }
@@ -1389,11 +1439,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       setRecording(false)
       setTranscribing(true)
       setVoiceNote('__transcribing__')
+      let transcribed = ''
       try {
         const res = await bridge.stopVoiceRecording?.()
         if (res?.ok && res.text?.trim()) {
           setVoiceNote('')
-          await sendText(res.text.trim())
+          transcribed = res.text.trim()
         } else {
           setVoiceNote(res?.error || t('语音识别失败，请确认已在设置中配置硅基流动语音 Key'))
         }
@@ -1401,6 +1452,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         setVoiceNote(err instanceof Error ? err.message : t('语音识别失败'))
       } finally {
         setTranscribing(false)
+      }
+      if (transcribed) {
+        void sendText(transcribed)
       }
       return
     }
@@ -1410,6 +1464,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
     void bridge.stopVoiceSpeaking?.().catch(() => {})
     try {
+      if (bridge.requestRecordAudioPermission) {
+        const perm = await bridge.requestRecordAudioPermission()
+        if (!perm?.granted) {
+          setVoiceNote(t('请先授予麦克风权限后再使用语音输入'))
+          return
+        }
+      }
       const res = await bridge.startVoiceRecording()
       if (res.ok) {
         setRecording(true)
@@ -1484,7 +1545,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           )}
         </div>
         {headerUsage && (
-          <div className="whale-header-hud-wrap">
+          <div className="whale-header-hud-wrap" ref={usageHudRef}>
             <button
               type="button"
               className={`whale-header-hud${usagePopoverOpen ? ' is-open' : ''}`}
@@ -1863,13 +1924,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                           </button>
                         )}
                         {(() => {
-                          const lastUser = [...messages].reverse().find(m => m.role === 'user')
-                          return lastUser ? (
+                          const prevUser = (msgIdx > 0 ? messages.slice(0, msgIdx) : messages).slice().reverse().find(m => m.role === 'user')
+                          return prevUser ? (
                             <button
                               type="button"
                               className="whale-receipt-btn"
                               disabled={sending}
-                              onClick={() => { void sendText(lastUser.text) }}
+                              onClick={() => { void sendText(prevUser.text, prevUser.images ?? []) }}
                             >
                               <RotateCcw size={13} aria-hidden="true" />
                             </button>
@@ -1985,7 +2046,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       disabled={sending}
                       onClick={() => {
                         const prevUser = [...messages.slice(0, msgIdx)].reverse().find(m => m.role === 'user')
-                        if (prevUser) void sendText(prevUser.text)
+                        if (prevUser) void sendText(prevUser.text, prevUser.images ?? [])
                       }}
                     >
                       <RotateCcw size={12} />
@@ -2146,6 +2207,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           onClick={() => {
             autoFollowRef.current = true
             setShowScrollBottom(false)
+            programmaticUntilRef.current = performance.now() + 600
+            lastUserTouchRef.current = 0
             if (listRef.current) {
               listRef.current.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
             }

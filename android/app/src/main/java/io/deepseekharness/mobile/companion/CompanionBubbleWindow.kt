@@ -145,7 +145,24 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
     private fun dispatchTask(task: String, mode: String, id: String, title: String, needs: String): org.json.JSONObject =
         receiveTask?.invoke(task, mode, id, title, needs) ?: workerPanel.submit(task, mode, id, title, needs)
     fun composeTask() { if (!closed) { if (draft.isBlank()) draft = "我想请你帮我"; hide(); show() } }
+    fun openWithDraft(text: String) {
+        if (closed) return
+        val clean = text.trim()
+        if (clean.isNotEmpty()) draft = clean
+        hide()
+        show()
+    }
     fun openTaskInbox() { if (!closed) { showRecentBriefings = true; hide(); show() } }
+    private fun readNewTopicCutoffMs(): Long = runCatching {
+        context.getSharedPreferences("companion_bubble_prefs", Context.MODE_PRIVATE)
+            .getLong("new_topic_cutoff_ms", 0L)
+    }.getOrDefault(0L)
+    private fun saveNewTopicCutoffMs(cutoffMs: Long) {
+        runCatching {
+            context.getSharedPreferences("companion_bubble_prefs", Context.MODE_PRIVATE)
+                .edit().putLong("new_topic_cutoff_ms", cutoffMs).apply()
+        }
+    }
     fun refreshWorkerStatus() { workerPanel.refreshStatus() }
 
     /** Classify independently from the foreground transcript and its pending request. */
@@ -796,7 +813,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         val timeline = mutableListOf<Pair<Long, () -> Unit>>()
         val existingTexts = history.map { "${it.role}:${it.text.trim()}" }.toMutableSet()
         history.takeLast(10).forEach { message -> timeline.add(message.atMs to { conversationMessage(message) }) }
-        val shared = runCatching { WhaleSharedChatStore.list(context) }.getOrDefault(org.json.JSONArray())
+        val newTopicCutoffMs = readNewTopicCutoffMs()
+        val shared = runCatching { WhaleSharedChatStore.list(context, sinceMs = newTopicCutoffMs) }.getOrDefault(org.json.JSONArray())
         val sharedStart = (shared.length() - 16).coerceAtLeast(0)
         for (si in sharedStart until shared.length()) {
             val row = shared.optJSONObject(si) ?: continue
@@ -1055,6 +1073,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                         // Preserve queued inputs for explicit review, never replay them into a different topic.
                         val retained = journal.entries()
                         historyStore.archiveAndClear(); deliveryInbox.clear(); chat.startNewTopic(); workerInbox.startTopic(null)
+                        val cutoff = maxOf(System.currentTimeMillis(), runCatching { WhaleSharedChatStore.latestAtMs(context) }.getOrDefault(0L))
+                        saveNewTopicCutoffMs(cutoff)
                         retained
                     }
                     handler.post {
@@ -1508,7 +1528,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             lastError = null
             val parallelViews = item?.id?.let(parallelBubbles::remove)
             val sentBubble = parallelViews?.first ?: if (root === panel) bubble(message, true).also { renderCompleted(it,message,true) } else TextView(context)
-            val waitRow = if (root === panel) LinearLayout(context).apply {
+            var waitRow: LinearLayout? = if (root === panel) LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
                 setPadding(dp(4), dp(6), dp(4), dp(4))
@@ -1518,15 +1538,16 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 maxLines = 1
                 ellipsize = android.text.TextUtils.TruncateAt.END
             } else null
-            if (waitRow != null && vectorSpinner != null && waitLabel != null) {
-                waitRow.addView(vectorSpinner, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
-                waitRow.addView(waitLabel, LinearLayout.LayoutParams(0, -2, 1f))
-                content.addView(waitRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+            val initialWaitRow = waitRow
+            if (initialWaitRow != null && vectorSpinner != null && waitLabel != null) {
+                initialWaitRow.addView(vectorSpinner, LinearLayout.LayoutParams(dp(22), dp(22)).apply { marginEnd = dp(8) })
+                initialWaitRow.addView(waitLabel, LinearLayout.LayoutParams(0, -2, 1f))
+                content.addView(initialWaitRow, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
             }
             val streamingBubble = parallelViews?.second ?: if (root === panel) bubble("", false).apply { visibility = android.view.View.GONE } else TextView(context)
             openReplyViews.clear()
             bargeInNotes.clear()
-            if (waitRow != null) openReplyViews.add(waitRow)
+            if (initialWaitRow != null) openReplyViews.add(initialWaitRow)
             if (streamingBubble.parent === content) openReplyViews.add(streamingBubble)
             liveText = ""
             val petPhaseRef = java.util.concurrent.atomic.AtomicReference("thinking|${WorkStatusPhrase.THINKING}")
@@ -1669,6 +1690,9 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                         // 由 Worker 回执触发的新回复，那不是用户的请求，气泡的流折叠看不到它 —— 交给投递监察器推回来。
                         if (answer.tools.contains("mobile_workers") || hasActiveWorkers()) armDeliveryWatcher(answer.turn)
                         if (samePanel) {
+                            waitRow?.let(content::removeView)
+                            waitRow = null
+                            streamingBubble.visibility = android.view.View.VISIBLE
                             streamingBubble.text = CompanionRichText.render(answer.text, ui)
                             renderCompleted(streamingBubble, answer.text, false)
                             answer.images.forEach(::imageBubble)
@@ -1717,7 +1741,11 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                             draft = message
                             if (samePanel) { input.setText(message); input.setSelection(input.length()) }
                         }
-                        if (samePanel) content.removeView(streamingBubble)
+                        if (samePanel) {
+                            waitRow?.let(content::removeView)
+                            waitRow = null
+                            content.removeView(streamingBubble)
+                        }
                         status.text = "⚠️ ↻" 
                         lastError = status.text.toString()
                         status.visibility = android.view.View.VISIBLE

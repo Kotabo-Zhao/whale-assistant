@@ -3,12 +3,15 @@ package io.deepseekharness.mobile.companion
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.BufferedReader
+import java.io.IOException
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
 internal open class TransientHttpException(message: String) : IllegalStateException(message)
+
+internal class CommittedStreamException(cause: IOException) : IOException("流式输出已开始后连接中断", cause)
 
 /** 模型请求出口。生产环境走 HttpURLConnection，单测注入假实现以捕获请求体。 */
 internal interface ModelTransport {
@@ -93,7 +96,31 @@ internal class HttpModelTransport : ModelTransport {
             if (call.stream && contentType.contains("text/event-stream")) {
                 return parseSse(BufferedReader(InputStreamReader(stream, Charsets.UTF_8)), hooks)
             }
-            val text = stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+            val text = if (call.stream && stream != null) {
+                val reader = BufferedReader(InputStreamReader(stream, Charsets.UTF_8))
+                val peekBuf = CharArray(64)
+                reader.mark(peekBuf.size + 4)
+                var readCount = 0
+                while (readCount < peekBuf.size) {
+                    val n = reader.read(peekBuf, readCount, peekBuf.size - readCount)
+                    if (n <= 0) break
+                    readCount += n
+                    val trimmed = String(peekBuf, 0, readCount).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                    if (trimmed.length >= 6) break
+                }
+                reader.reset()
+                val prefix = if (readCount > 0) {
+                    String(peekBuf, 0, readCount).trimStart('\uFEFF', ' ', '\t', '\r', '\n')
+                } else {
+                    ""
+                }
+                if (prefix.startsWith("data:") || prefix.startsWith("event:")) {
+                    return parseSse(reader, hooks)
+                }
+                reader.use { it.readText() }
+            } else {
+                stream?.use { BufferedReader(InputStreamReader(it, Charsets.UTF_8)).readText() }.orEmpty()
+            }
             val response = JSONObject(text)
             val usage = response.optJSONObject("usage")
             val choice = response.optJSONArray("choices")?.optJSONObject(0)
@@ -131,7 +158,10 @@ internal class HttpModelTransport : ModelTransport {
                     val payload = line.removePrefix("data:").trim()
                     if (payload == "[DONE]") break
                     val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
-                    if (usage == null) usage = chunk.optJSONObject("usage")
+                    val chunkUsage = chunk.optJSONObject("usage")
+                    if (chunkUsage != null && (usage == null || chunkUsage.optLong("prompt_tokens", 0L) > 0L || chunkUsage.optLong("completion_tokens", 0L) > 0L)) {
+                        usage = chunkUsage
+                    }
                     val delta = chunk.optJSONArray("choices")?.optJSONObject(0)?.optJSONObject("delta") ?: continue
                     val deltaReasoning = optString(delta, "reasoning_content")
                     if (deltaReasoning.isNotEmpty()) {
@@ -171,10 +201,13 @@ internal class HttpModelTransport : ModelTransport {
                     }
                 }
             }
-        } catch (ioe: java.io.IOException) {
+        } catch (ioe: IOException) {
             // 在吐出可见正文前的流式前奏或半截 tool_calls 阶段断流，标记为可安全重试的前奏异常（ZCode stream-retry-boundary）
-            if (!hooks.isCancelled() && !streamOutputCommitted) {
-                throw RetryablePreludeStreamException("流式前奏阶段网络中断，准备自动重试：${ioe.message}", ioe)
+            if (!hooks.isCancelled()) {
+                if (!streamOutputCommitted) {
+                    throw RetryablePreludeStreamException("流式前奏阶段网络中断，准备自动重试：${ioe.message}", ioe)
+                }
+                throw CommittedStreamException(ioe)
             }
             throw ioe
         }

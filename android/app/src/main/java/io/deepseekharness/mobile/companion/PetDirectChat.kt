@@ -146,12 +146,22 @@ internal class PetDirectChat(private val context: android.content.Context) {
     }
 
     private fun request(key: String, model: String, messages: JSONArray, tools: JSONArray, alreadySearched: Boolean, onPartial: (String) -> Unit): Turn {
-        val body = JSONObject().put("model", model).put("messages", messages).put("stream", true)
-            .put("stream_options", JSONObject().put("include_usage", true))
-            .put("max_tokens", 2048)
         val thinking = runCatching {
             ThinkingEffortPolicy.directChatPatch(ThinkingEffortStore.from(context).readRaw())
         }.getOrDefault(ThinkingEffortPolicy.directChatPatch(null))
+        val maxTokens = if (!thinking.disableThinking) {
+            when (thinking.reasoningEffort) {
+                "high", "max" -> 8192
+                "low" -> 4096
+                "none", null -> 2048
+                else -> 4096
+            }
+        } else {
+            2048
+        }
+        val body = JSONObject().put("model", model).put("messages", messages).put("stream", true)
+            .put("stream_options", JSONObject().put("include_usage", true))
+            .put("max_tokens", maxTokens)
         applyThinkingRequest(body, thinking)
         if (tools.length() > 0) body.put("tools",tools)
         if (alreadySearched) body.put("tool_choice", "none")

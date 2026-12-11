@@ -3400,6 +3400,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 }
             }
         } catch (error: Throwable) {
+            if (error is InterruptedException) {
+                Thread.currentThread().interrupt()
+                throw error
+            }
             ToolOutcome(
                 name,
                 "工具调用失败",

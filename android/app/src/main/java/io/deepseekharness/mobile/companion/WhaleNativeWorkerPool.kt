@@ -168,6 +168,14 @@ internal object WhaleNativeWorkerPool {
         maxWorkers = { 3 },
     )
 
+    private fun hasUnfinishedDependencies(dependsOn: List<String>): Boolean {
+        if (dependsOn.isEmpty()) return false
+        return dependsOn.any { depId ->
+            val st = entries[depId]?.state ?: ""
+            st == "queued" || st == "running" || st == "verifying"
+        }
+    }
+
     fun submit(
         title: String,
         id: String = UUID.randomUUID().toString(),
@@ -175,6 +183,7 @@ internal object WhaleNativeWorkerPool {
         role: String = "general",
         handoffKey: String = "",
         acceptanceCriteria: List<String> = emptyList(),
+        dependsOn: List<String> = emptyList(),
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
@@ -242,18 +251,31 @@ internal object WhaleNativeWorkerPool {
             }
         }
 
-        val reserved = runCatching {
-            slots.reserve(id, by = priorityBy)
-            true
-        }.getOrDefault(false)
+        val depWaitDeadlineMs = now + 10 * 60 * 1000L
+        val depsPendingNow = hasUnfinishedDependencies(dependsOn)
+        if (depsPendingNow) {
+            entry.currentStep = "等待上游依赖完成（${dependsOn.size} 项）…"
+        }
+        val reserved = if (depsPendingNow) {
+            false
+        } else {
+            runCatching {
+                slots.reserve(id, by = priorityBy)
+                true
+            }.getOrDefault(false)
+        }
         if (reserved) {
             startExecution()
         } else {
-            // 不占用 4 线程执行池，由单线程调度器定时重试抢槽，确保人类 +1 抢占槽永不被排队任务饿死
+            // 不占用 4 线程执行池与 3 常规执行槽，由单线程调度器等待上游依赖并定时重试抢槽，防止 DAG 依赖死锁或饿死人类抢占槽
             fun scheduleRetry() {
                 entry.future = queueScheduler.schedule(
                     {
                         if (entry.state != "queued") return@schedule
+                        if (System.currentTimeMillis() < depWaitDeadlineMs && hasUnfinishedDependencies(dependsOn)) {
+                            scheduleRetry()
+                            return@schedule
+                        }
                         val acquired = runCatching {
                             slots.reserve(id, by = priorityBy)
                             true
@@ -374,6 +396,12 @@ internal object WhaleNativeWorkerPool {
         entry.updatedAtMs = System.currentTimeMillis()
     }
 
+    fun clearAttention(id: String) {
+        val entry = entries[id] ?: return
+        entry.attention = ""
+        entry.updatedAtMs = System.currentTimeMillis()
+    }
+
     fun updateProgress(id: String, round: Int? = null, step: String? = null, preview: String? = null) {
         val entry = entries[id] ?: return
         if (entry.state != "running") return
@@ -467,7 +495,7 @@ internal object WhaleNativeWorkerPool {
         val now = System.currentTimeMillis()
         val recent = entries.values
             .filter { e ->
-                e.state == "running" || e.state == "queued" || e.attention.isNotBlank() ||
+                e.state == "running" || e.state == "queued" || e.state == "verifying" || e.attention.isNotBlank() ||
                     (now - (e.finishedAtMs.takeIf { ts -> ts > 0L } ?: e.updatedAtMs) <= maxAgeMs)
             }
             .sortedByDescending { it.finishedAtMs.takeIf { ts -> ts > 0L } ?: it.startedAtMs }
@@ -498,7 +526,7 @@ internal object WhaleNativeWorkerPool {
     fun recentFinishedWorkers(limit: Int = 6, maxAgeMs: Long = 15 * 60 * 1000L): List<WhaleExecutionRouter.WorkerSnapshot> {
         val now = System.currentTimeMillis()
         return entries.values
-            .filter { it.state != "running" && it.state != "queued" && it.attention.isBlank() }
+            .filter { it.state != "running" && it.state != "queued" && it.state != "verifying" && it.attention.isBlank() }
             .filter { now - (it.finishedAtMs.takeIf { ts -> ts > 0L } ?: it.updatedAtMs) <= maxAgeMs }
             .sortedByDescending { it.finishedAtMs.takeIf { ts -> ts > 0L } ?: it.updatedAtMs }
             .take(limit)
@@ -518,7 +546,7 @@ internal object WhaleNativeWorkerPool {
             elapsedSec = elapsedSec,
             livePreview = e.summary.ifBlank { e.livePreview }.take(280),
             attention = e.attention,
-            isActive = e.state == "running" || e.state == "queued" || e.attention.isNotBlank(),
+            isActive = e.state == "running" || e.state == "queued" || e.state == "verifying" || e.attention.isNotBlank(),
         )
     }
 }

@@ -271,6 +271,7 @@ private const val NOTIFICATION_PERMISSION_ALIAS = "notifications"
 private const val MEDIA_IMAGES_ALIAS = "mediaImages"
 private const val MEDIA_VIDEO_ALIAS = "mediaVideo"
 private const val LEGACY_STORAGE_ALIAS = "legacyStorage"
+private const val RECORD_AUDIO_ALIAS = "recordAudio"
 
 /** 系统安装器认的 APK MIME 类型；缺了它 Android 会按未知文件处理，安装界面通常打不开。 */
 private const val APP_UPDATE_MIME = "application/vnd.android.package-archive"
@@ -306,6 +307,7 @@ private var uncleanExitRecorded = false
         Permission(alias = MEDIA_IMAGES_ALIAS, strings = [Manifest.permission.READ_MEDIA_IMAGES]),
         Permission(alias = MEDIA_VIDEO_ALIAS, strings = [Manifest.permission.READ_MEDIA_VIDEO]),
         Permission(alias = LEGACY_STORAGE_ALIAS, strings = [Manifest.permission.READ_EXTERNAL_STORAGE]),
+        Permission(alias = RECORD_AUDIO_ALIAS, strings = [Manifest.permission.RECORD_AUDIO]),
     ],
 )
 class MobileRuntimePlugin : Plugin() {
@@ -624,13 +626,18 @@ class MobileRuntimePlugin : Plugin() {
     override fun handleOnDestroy() {
         whaleAppControlUnsubscribe?.invoke()
         whaleAppControlUnsubscribe = null
-        nativeChatExecutor.shutdownNow()
         io.deepseekharness.mobile.features.WhaleFeatureStore.unsubscribe(onFeatureChange)
         io.deepseekharness.mobile.companion.WorkerReportInbox.unsubscribe(onBriefingChange)
         mainEvents.removeCallbacks(briefingChange)
         io.deepseekharness.mobile.companion.CompanionKnowledgeStore.unsubscribeCaptures(onCaptureChange)
         mainEvents.removeCallbacks(captureChange)
         if (!destroying.compareAndSet(false, true)) return
+        try {
+            nativeChatExecutor.shutdownNow()
+                .filterIsInstance<NativeChatTask>()
+                .forEach { task -> task.rejectRuntimeClosed() }
+        } catch (_: Throwable) {
+        }
         runtimeReady.countDown()
         harnessOpenRequests.invalidate()
         harnessStartGeneration.incrementAndGet()
@@ -4010,12 +4017,17 @@ class MobileRuntimePlugin : Plugin() {
                 call.resolve(JSObject().put("message", "下拉快捷设置，点编辑并添加“$label”。"))
                 return
             }
-            activity.runOnUiThread {
+            val act = activity
+            if (act == null) {
+                call.resolve(JSObject().put("message", "请在快捷设置的编辑页添加“$label”。"))
+                return
+            }
+            act.runOnUiThread {
                 val service = if (screen) io.deepseekharness.mobile.companion.WhaleScreenTileService::class.java else io.deepseekharness.mobile.companion.WhaleMemoryTileService::class.java
                 runCatching {
-                    activity.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
-                        android.content.ComponentName(activity, service), label,
-                        android.graphics.drawable.Icon.createWithResource(activity, R.drawable.ic_overlay_ball), activity.mainExecutor) { response ->
+                    act.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
+                        android.content.ComponentName(act, service), label,
+                        android.graphics.drawable.Icon.createWithResource(act, R.drawable.ic_overlay_ball), act.mainExecutor) { response ->
                         val message = when (response) {
                             android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ADDED,
                             android.app.StatusBarManager.TILE_ADD_REQUEST_RESULT_TILE_ALREADY_ADDED -> "可从快捷设置点“$label”。"
@@ -4301,8 +4313,32 @@ class MobileRuntimePlugin : Plugin() {
             call.resolve(JSObject().put("granted", true))
             return
         }
-        androidx.core.app.ActivityCompat.requestPermissions(act, arrayOf(android.Manifest.permission.RECORD_AUDIO), 4109)
-        call.resolve(JSObject().put("granted", false).put("requested", true))
+        act.runOnUiThread {
+            if (destroying.get()) {
+                rejectRuntimeClosed(call)
+                return@runOnUiThread
+            }
+            try {
+                requestPermissionForAlias(RECORD_AUDIO_ALIAS, call, "recordAudioPermissionCallback")
+            } catch (error: Throwable) {
+                android.util.Log.w(
+                    "dsh-runtime",
+                    "record audio permission request failed: ${error.javaClass.simpleName}",
+                )
+                runCatching {
+                    call.resolve(
+                        JSObject().put("granted", io.deepseekharness.mobile.companion.WhaleVoiceEngine.hasRecordPermission(context)),
+                    )
+                }
+            }
+        }
+    }
+
+    @PermissionCallback
+    private fun recordAudioPermissionCallback(call: PluginCall?) {
+        call?.resolve(
+            JSObject().put("granted", io.deepseekharness.mobile.companion.WhaleVoiceEngine.hasRecordPermission(context)),
+        )
     }
 
     @PluginMethod
@@ -4368,7 +4404,8 @@ class MobileRuntimePlugin : Plugin() {
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK),
                 )
             } catch (fallbackError: Throwable) {
-                throw RuntimeFailure("STORAGE_SETTINGS_UNAVAILABLE", "无法打开系统存储设置", fallbackError)
+                call.reject("无法打开系统存储设置", "STORAGE_SETTINGS_UNAVAILABLE", fallbackError as? Exception)
+                return
             }
         }
         call.resolve(JSObject().put("supported", true).put("granted", allFilesAccessGranted()))
@@ -4656,6 +4693,23 @@ class MobileRuntimePlugin : Plugin() {
         }
     }
 
+    private inner class NativeChatTask(
+        private val call: PluginCall,
+        private val block: () -> Unit,
+    ) : Runnable {
+        override fun run() {
+            if (destroying.get()) {
+                rejectRuntimeClosed()
+            } else {
+                block()
+            }
+        }
+
+        fun rejectRuntimeClosed() {
+            this@MobileRuntimePlugin.rejectRuntimeClosed(call)
+        }
+    }
+
     /**
      * WebView 侧事件出口：只在插件仍然存活时派发。
      * 插件销毁后运行时可能仍由前台服务持有，此时事件被安全丢弃——不缓存、不落盘。
@@ -4865,30 +4919,46 @@ class MobileRuntimePlugin : Plugin() {
         }
     }
 
-    /** 立即中止正在执行的原生对话/工具流。不带 taskId 时同时取消全部后台任务。 */
+    /** 立即中止正在执行的原生对话/工具流。按 scope/requestId/taskId 精确控制取消范围。 */
     @PluginMethod
     fun whaleNativeChatCancel(call: PluginCall) {
         val requestId = call.getString("requestId")?.trim().orEmpty()
         val taskId = call.getString("taskId")?.trim().orEmpty()
+        val scope = call.getString("scope")?.trim()?.lowercase().orEmpty()
         val appCtx = context.applicationContext
         if (taskId.isNotEmpty()) {
             val cancelled = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancel(taskId)
-            if (cancelled) {
+            val dashCancelled = runCatching {
+                io.deepseekharness.mobile.companion.WorkerDashboardStore(appCtx).forceCancelWorker(taskId)
+            }.getOrDefault(false)
+            val anyCancelled = cancelled || dashCancelled
+            if (anyCancelled) {
                 io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, taskId)
                 runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, taskId, "cancelled") }
             }
-            call.resolve(JSObject().put("ok", cancelled).put("taskId", taskId))
+            if (io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.activeCount() == 0) {
+                io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.disarm(appCtx)
+                io.deepseekharness.mobile.companion.WhaleNativeLiveNotification.cancel(appCtx)
+            }
+            call.resolve(JSObject().put("ok", anyCancelled).put("taskId", taskId))
             return
         }
         val control = if (requestId.isNotEmpty()) activeNativeChats[requestId] else null
         control?.cancel()
+        val cancelAllWorkers = scope == "all" || (scope != "foreground" && requestId.isEmpty())
+        if (!cancelAllWorkers) {
+            call.resolve(JSObject().put("ok", true).put("stopped", 0))
+            return
+        }
         val stopped = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancelAllRunning()
         stopped.forEach { id ->
+            runCatching { io.deepseekharness.mobile.companion.WorkerDashboardStore(appCtx).forceCancelWorker(id) }
             io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, id)
             runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, id, "cancelled") }
         }
         if (io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.activeCount() == 0) {
             io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.disarm(appCtx)
+            io.deepseekharness.mobile.companion.WhaleNativeLiveNotification.cancel(appCtx)
         }
         call.resolve(JSObject().put("ok", true).put("stopped", stopped.size))
     }
@@ -4935,7 +5005,12 @@ class MobileRuntimePlugin : Plugin() {
                 if (role.isNotEmpty() && text.isNotEmpty()) history += role to text
             }
         }
-        nativeChatExecutor.execute {
+        if (destroying.get()) {
+            rejectRuntimeClosed(call)
+            return
+        }
+        try {
+            nativeChatExecutor.execute(NativeChatTask(call) {
             try {
                 val engine = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine(context)
                 val listener = object : io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.StreamListener {
@@ -5093,6 +5168,9 @@ class MobileRuntimePlugin : Plugin() {
                 )
                 call.reject(friendly, error as? Exception)
             }
+            })
+        } catch (_: RejectedExecutionException) {
+            rejectRuntimeClosed(call)
         }
     }
 
