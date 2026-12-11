@@ -37,12 +37,22 @@
 
 /* 3. Phantom — Persona 5 Pop-Graffiti (snappy slanted cut-in & comic slam) */
 :root[data-style='phantom'] {
-  --motion-fast: 110ms;
+  --motion-fast: 90ms;
   --motion-normal: 220ms;
   --motion-slow: 320ms;
   --motion-enter: cubic-bezier(0.22, 1.24, 0.36, 1);
   --motion-spring: cubic-bezier(0.28, 1.42, 0.48, 1);
   --motion-press: cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* 4. Pixel — 16-Bit Hardware Button Depress (crisp stepped cadence) */
+:root[data-style='pixel'] {
+  --motion-fast: 60ms;
+  --motion-normal: 120ms;
+  --motion-slow: 180ms;
+  --motion-enter: steps(3, end);
+  --motion-spring: steps(2, end);
+  --motion-press: steps(2, end);
 }
 
 /* --------------------------------------------------------------------------
@@ -298,17 +308,27 @@ select {
     transform var(--motion-fast) var(--motion-press);
 }
 
-:root[data-style='simple'] button:not(.bottom-navigation-item):not(.sidebar-item):active {
-  transform: scale(0.972);
+:root[data-style='simple'] button:not(:disabled):active,
+:root[data-style='simple'] .whale-starter-card:active {
+  transform: scale(0.985);
+  opacity: 0.88;
 }
 
-:root[data-style='cute'] button:not(.bottom-navigation-item):not(.sidebar-item):active {
-  transform: scale(0.948);
+:root[data-style='cute'] button:not(:disabled):active,
+:root[data-style='cute'] .whale-starter-card:active {
+  transform: scale(0.96);
 }
 
-/* Phantom uses crisp diagonal comic-slam press into hard ink shadow */
-:root[data-style='phantom'] button:not(.bottom-navigation-item):not(.sidebar-item):active {
-  transform: translate3d(0, 2px, 0);
+/* Phantom uses sharp Persona 5 comic snap into hard ink shadow */
+:root[data-style='phantom'] button:not(:disabled):active,
+:root[data-style='phantom'] .whale-starter-card:active {
+  transform: scale(0.96) translate3d(2px, 2px, 0);
+}
+
+/* Pixel uses authentic 16-bit hardware button depress */
+:root[data-style='pixel'] button:not(:disabled):active,
+:root[data-style='pixel'] .whale-starter-card:active {
+  transform: translate3d(2px, 2px, 0);
 }
 
 .bottom-navigation-item svg,
@@ -722,13 +742,22 @@ body,
 }
 :root[data-style='simple'] .whale-a2ui-check-row,
 :root[data-style='simple'] .whale-next-chip,
+:root[data-style='simple'] .whale-starter-card,
+:root[data-style='simple'] .whale-icon-chip,
 :root[data-style='simple'] .whale-send-btn,
+:root[data-style='simple'] .bottom-navigation-item,
 :root[data-style='simple'] .whale-nav-item {
-  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 150ms ease, opacity 120ms ease;
+  transition: transform 120ms cubic-bezier(0.22, 1, 0.36, 1), background-color 120ms ease-out, opacity 120ms ease-out;
 }
-:root[data-style='simple'] .whale-a2ui-check-row:active { transform: scale(0.985); }
+:root[data-style='simple'] .whale-a2ui-check-row:active,
 :root[data-style='simple'] .whale-next-chip:active,
-:root[data-style='simple'] .whale-send-btn:active { transform: scale(0.92); opacity: 0.82; }
+:root[data-style='simple'] .whale-starter-card:active,
+:root[data-style='simple'] .whale-icon-chip:active,
+:root[data-style='simple'] .whale-send-btn:not(:disabled):active,
+:root[data-style='simple'] .bottom-navigation-item:active {
+  transform: scale(0.985);
+  opacity: 0.86;
+}
 :root[data-style='simple'] .page-pane:not(.is-hidden) { animation: whale-pane-fade 180ms cubic-bezier(0.22, 1, 0.36, 1); }
 
 /* --- 2. CUTE (Liquid Glass Buoyancy + Specular Sheen) --- */
@@ -767,11 +796,21 @@ body,
 :root[data-style='cute'] .whale-next-chip:hover {
   transform: translate3d(0, -1.5px, 0) scale(1.015);
 }
+:root[data-style='cute'] .whale-a2ui-check-row,
+:root[data-style='cute'] .whale-next-chip,
+:root[data-style='cute'] .whale-starter-card,
+:root[data-style='cute'] .whale-icon-chip,
+:root[data-style='cute'] .whale-send-btn,
+:root[data-style='cute'] .bottom-navigation-item {
+  transition: transform 160ms cubic-bezier(0.22, 1.4, 0.36, 1), opacity 140ms ease, background-color 160ms ease;
+}
 :root[data-style='cute'] .whale-a2ui-check-row:active,
 :root[data-style='cute'] .whale-next-chip:active,
+:root[data-style='cute'] .whale-starter-card:active,
 :root[data-style='cute'] .whale-icon-chip:active,
-:root[data-style='cute'] .whale-send-btn:active {
-  transform: scale(0.92);
+:root[data-style='cute'] .whale-send-btn:not(:disabled):active,
+:root[data-style='cute'] .bottom-navigation-item:active {
+  transform: scale(0.96) !important;
 }
 :root[data-style='cute'] .page-pane:not(.is-hidden) { animation: whale-liquid-bubble-in 260ms cubic-bezier(0.34, 1.36, 0.64, 1); }
 
@@ -785,22 +824,26 @@ body,
 }
 :root[data-style='phantom'] .whale-a2ui-check-row,
 :root[data-style='phantom'] .whale-next-chip,
+:root[data-style='phantom'] .whale-starter-card,
 :root[data-style='phantom'] .whale-icon-chip,
 :root[data-style='phantom'] .whale-send-btn,
 :root[data-style='phantom'] .whale-worker-capsule-btn,
+:root[data-style='phantom'] .bottom-navigation-item,
 :root[data-style='phantom'] .whale-nav-item {
-  transition: transform 110ms cubic-bezier(0.22, 1.4, 0.36, 1), box-shadow 110ms ease, background-color 120ms ease;
+  transition: transform 90ms cubic-bezier(0.22, 1, 0.36, 1), box-shadow 90ms ease-out, background-color 90ms ease-out;
 }
 :root[data-style='phantom'] .whale-a2ui-check-row.is-done {
   animation: whale-manga-wiggle 260ms cubic-bezier(0.22, 1.4, 0.36, 1);
 }
-/* Tactile comic stamp press: collapses into hard offset ink shadow */
+/* Tactile comic stamp press: crisp scale snap + hard offset shadow collapse */
 :root[data-style='phantom'] .whale-a2ui-check-row:active,
 :root[data-style='phantom'] .whale-next-chip:active,
+:root[data-style='phantom'] .whale-starter-card:active,
 :root[data-style='phantom'] .whale-icon-chip:active,
-:root[data-style='phantom'] .whale-send-btn:active,
-:root[data-style='phantom'] .whale-worker-capsule-btn:active {
-  transform: translate3d(2px, 2px, 0) !important;
+:root[data-style='phantom'] .whale-send-btn:not(:disabled):active,
+:root[data-style='phantom'] .whale-worker-capsule-btn:active,
+:root[data-style='phantom'] .bottom-navigation-item:active {
+  transform: scale(0.96) translate3d(2px, 2px, 0) !important;
   box-shadow: 0 0 0 transparent !important;
 }
 :root[data-style='phantom'] .page-pane:not(.is-hidden) { animation: whale-manga-pop-in 240ms cubic-bezier(0.22, 1.35, 0.36, 1); }
@@ -813,15 +856,18 @@ body,
 :root[data-style='pixel'] .whale-next-chip,
 :root[data-style='pixel'] .whale-starter-card,
 :root[data-style='pixel'] .whale-island-chip,
+:root[data-style='pixel'] .whale-icon-chip,
 :root[data-style='pixel'] .whale-send-btn,
 :root[data-style='pixel'] .bottom-navigation-item {
-  transition: transform 55ms steps(2), box-shadow 55ms steps(2), border-color 80ms steps(2);
+  transition: transform 60ms steps(2, end), box-shadow 60ms steps(2, end), border-color 80ms steps(2, end);
 }
 :root[data-style='pixel'] .whale-a2ui-check-row:active,
 :root[data-style='pixel'] .whale-next-chip:active,
 :root[data-style='pixel'] .whale-starter-card:active,
 :root[data-style='pixel'] .whale-island-chip:active,
-:root[data-style='pixel'] .whale-send-btn:active {
+:root[data-style='pixel'] .whale-icon-chip:active,
+:root[data-style='pixel'] .whale-send-btn:not(:disabled):active,
+:root[data-style='pixel'] .bottom-navigation-item:active {
   transform: translate3d(2px, 2px, 0) !important;
   box-shadow: none !important;
 }
@@ -838,11 +884,16 @@ body,
     animation: none !important;
     transition-duration: 0.01ms !important;
   }
+  :root[data-style] button:active,
   :root[data-style] .whale-a2ui-check-row:active,
   :root[data-style] .whale-next-chip:active,
   :root[data-style] .whale-starter-card:active,
   :root[data-style] .whale-island-chip:active,
-  :root[data-style] .whale-send-btn:active {
+  :root[data-style] .whale-icon-chip:active,
+  :root[data-style] .whale-send-btn:active,
+  :root[data-style] .whale-worker-capsule-btn:active,
+  :root[data-style] .bottom-navigation-item:active {
     transform: none !important;
+    opacity: 1 !important;
   }
 }

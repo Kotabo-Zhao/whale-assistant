@@ -52,20 +52,21 @@
   --header-bg: #ee3b48;
   --nav-bg: #ffffff;
   --ink: #14223b;
-  --muted: #496385;
+  --muted: #3d5678;
   --field-label: #1c3558;
   --icon-muted: #2d4c75;
   --line: #b9d1ea;
   --line-alt: rgba(20, 34, 59, 0.14);
   --line-strong: #14223b;
   --line-faint: rgba(20, 34, 59, 0.08);
-  --accent: #ee3b48;
-  --accent-strong: #cc2233;
-  --accent-secondary: #1e88e5;
-  --blue: #1e88e5;
-  --blue-hover: #1468c9;
-  --blue-soft: rgba(30, 136, 229, 0.13);
-  --blue-line: rgba(30, 136, 229, 0.34);
+  --accent: #d42636;
+  --accent-strong: #b41b2a;
+  --accent-secondary: #1267c4;
+  --blue: #1267c4;
+  --blue-hover: #0d52a0;
+  --blue-soft: rgba(18, 103, 196, 0.13);
+  --blue-line: rgba(18, 103, 196, 0.34);
+  --on-blue: #ffffff;
   --on-accent: #ffffff;
   --ok: #22c58b;
   --ok-soft: rgba(34, 197, 139, 0.16);
@@ -79,8 +80,8 @@
   --pk-ink: #14223b;
   --pk-water: #1e88e5;
   --pk-water-deep: #1468c9;
-  --pk-rotom: #ee3b48;
-  --pk-rotom-deep: #c92030;
+  --pk-rotom: #d42636;
+  --pk-rotom-deep: #b41b2a;
   --pk-star: #ffcb05;
   --pk-hp: #22c58b;
   --pk-bezel: #14223b;
@@ -107,21 +108,22 @@
   --header-bg: #d92d3b;
   --nav-bg: #13233d;
   --ink: #f2f7ff;
-  --muted: #93b5dc;
+  --muted: #a2c2e8;
   --field-label: #cee3fc;
-  --icon-muted: #8fb4de;
-  --line: #2d4f80;
-  --line-alt: rgba(56, 182, 255, 0.22);
-  --line-strong: #4678b8;
-  --line-faint: rgba(242, 247, 255, 0.08);
-  --accent: #ff4d5b;
-  --accent-strong: #ff6b77;
+  --icon-muted: #9ec0e6;
+  --line: #33598f;
+  --line-alt: rgba(56, 182, 255, 0.24);
+  --line-strong: #5386c7;
+  --line-faint: rgba(242, 247, 255, 0.09);
+  --accent: #ff5c69;
+  --accent-strong: #ff7a85;
   --accent-secondary: #38b6ff;
   --blue: #38b6ff;
   --blue-hover: #67cbff;
   --blue-soft: rgba(56, 182, 255, 0.18);
   --blue-line: rgba(56, 182, 255, 0.38);
-  --on-accent: #ffffff;
+  --on-blue: #071426;
+  --on-accent: #091324;
   --ok: #34d399;
   --ok-soft: rgba(52, 211, 153, 0.18);
   --warn: #ffd633;
@@ -243,10 +245,11 @@
   align-items: center !important;
   padding: 1px 7px !important;
   border-radius: 999px !important;
-  background: #ee3b48 !important;
+  background: #d42636 !important;
   color: #ffffff !important;
   font-size: 0.68rem !important;
   font-weight: 900 !important;
+  font-variant-numeric: tabular-nums;
   letter-spacing: 0.04em !important;
   border: 1.5px solid #14223b !important;
 }
@@ -316,8 +319,8 @@
 /* Great-Ball Water-Type Move User Bubble */
 :root[data-style='cute'] .whale-msg-user .whale-msg-bubble {
   background:
-    linear-gradient(125deg, rgba(238, 59, 72, 0.92) 0 12px, transparent 12.5px) top left / 44px 10px no-repeat,
-    linear-gradient(148deg, #2ca0ff 0%, #1468c9 100%) !important;
+    linear-gradient(125deg, rgba(212, 38, 54, 0.94) 0 12px, transparent 12.5px) top left / 44px 10px no-repeat,
+    linear-gradient(148deg, #1574d4 0%, #0e54ad 100%) !important;
   backdrop-filter: none !important;
   -webkit-backdrop-filter: none !important;
   color: #ffffff !important;
@@ -458,7 +461,7 @@
   box-shadow: 0 3px 0 #14223b;
 }
 :root[data-style='cute'] .whale-setting-ico.c-blue { background: linear-gradient(145deg, #2ca0ff, #1468c9); }
-:root[data-style='cute'] .whale-setting-ico.c-green { background: linear-gradient(145deg, #2ed573, #18a558); }
+:root[data-style='cute'] .whale-setting-ico.c-green { background: linear-gradient(145deg, #159950, #0e7a3e); }
 :root[data-style='cute'] .whale-setting-ico.c-orange { background: linear-gradient(145deg, #ffcb05, #e89f00); color: #14223b; }
 :root[data-style='cute'] .whale-setting-ico.c-purple { background: linear-gradient(145deg, #ee3b48, #c42130); }
 
@@ -506,7 +509,7 @@
 }
 
 :root[data-style='cute'] .bottom-navigation-item.is-active {
-  background: linear-gradient(180deg, #f24350 0%, #d82638 100%) !important;
+  background: linear-gradient(180deg, #d82638 0%, #b81c2b 100%) !important;
   color: #ffffff !important;
   border-radius: 999px !important;
   border: 1.5px solid #14223b !important;
@@ -514,7 +517,7 @@
 }
 
 :root[data-style='cute'][data-theme='dark'] .bottom-navigation-item.is-active {
-  background: linear-gradient(180deg, #ff4d5b 0%, #d82638 100%) !important;
+  background: linear-gradient(180deg, #d82638 0%, #b81c2b 100%) !important;
   color: #ffffff !important;
   border: 1.5px solid #07101f !important;
   box-shadow: 0 2.5px 0 #07101f !important;
@@ -533,22 +536,23 @@
   --header-bg: #f8f8f5;
   --nav-bg: #f8f8f5;
   --ink: #111214;
-  --muted: #6b6d70;
+  --muted: #5a5d62;
   --field-label: #3a3c40;
-  --icon-muted: #525459;
-  --line: #e2e2dc;
-  --line-alt: #e8e8e2;
-  --line-strong: #d4d4cc;
-  --line-faint: #eeeeea;
-  --accent: #d9481e;
-  --accent-strong: #b83a15;
+  --icon-muted: #4b4e54;
+  --line: #dfdfd8;
+  --line-alt: #e6e6e0;
+  --line-strong: #cbcbc3;
+  --line-faint: #ecece7;
+  --accent: #c73d14;
+  --accent-strong: #a5300e;
   --accent-secondary: #111214;
-  --blue: #d9481e;
-  --blue-hover: #b83a15;
-  --blue-soft: rgba(217, 72, 30, 0.09);
-  --blue-line: rgba(217, 72, 30, 0.28);
+  --blue: #c73d14;
+  --blue-hover: #a5300e;
+  --blue-soft: rgba(199, 61, 20, 0.10);
+  --blue-line: rgba(199, 61, 20, 0.30);
+  --on-blue: #ffffff;
   --on-accent: #ffffff;
-  --ok: #d9481e;
+  --ok: #c73d14;
   --radius-control: 4px;
   --radius-inner: 4px;
   --radius-card: 4px;
@@ -564,21 +568,22 @@
   --header-bg: #111214;
   --nav-bg: #111214;
   --ink: #f2f2ee;
-  --muted: #8c8f96;
-  --field-label: #cfd1d6;
-  --icon-muted: #8c8f96;
-  --line: rgba(255, 255, 255, 0.11);
-  --line-alt: rgba(255, 255, 255, 0.08);
-  --line-strong: rgba(255, 255, 255, 0.18);
-  --line-faint: rgba(255, 255, 255, 0.05);
+  --muted: #9ca0a8;
+  --field-label: #d4d6dc;
+  --icon-muted: #9ca0a8;
+  --line: rgba(255, 255, 255, 0.13);
+  --line-alt: rgba(255, 255, 255, 0.09);
+  --line-strong: rgba(255, 255, 255, 0.22);
+  --line-faint: rgba(255, 255, 255, 0.06);
   --accent: #f05a2b;
   --accent-strong: #ff7347;
   --accent-secondary: #f2f2ee;
   --blue: #f05a2b;
   --blue-hover: #ff7347;
-  --blue-soft: rgba(240, 90, 43, 0.14);
-  --blue-line: rgba(240, 90, 43, 0.34);
-  --on-accent: #ffffff;
+  --blue-soft: rgba(240, 90, 43, 0.15);
+  --blue-line: rgba(240, 90, 43, 0.36);
+  --on-blue: #111214;
+  --on-accent: #111214;
   --ok: #f05a2b;
 }
 
@@ -752,7 +757,7 @@
 :root[data-style='simple'] .button-primary {
   border-radius: 4px !important;
   background: var(--accent) !important;
-  color: #ffffff !important;
+  color: var(--on-accent, #ffffff) !important;
   border: 0 !important;
   box-shadow: none !important;
 }
@@ -797,7 +802,7 @@
   --header-bg: linear-gradient(108deg, #0d0d11 0%, #0d0d11 56%, #e60012 56.4%, #c40010 100%);
   --nav-bg: #0d0d11;
   --ink: #0f0f14;
-  --muted: #52525c;
+  --muted: #4a4a55;
   --field-label: #24242c;
   --icon-muted: #3f3f49;
   --line: #0d0d11;
@@ -836,15 +841,16 @@
   --header-bg: linear-gradient(108deg, #e60012 0%, #c80010 48%, #0d0d11 48.4%, #14141b 100%);
   --nav-bg: #08080c;
   --ink: #fafafa;
-  --muted: #b4b4c4;
-  --field-label: #e4e4ec;
-  --icon-muted: #c2c2d0;
-  --line: #fafafa;
-  --line-alt: rgba(250, 250, 250, 0.28);
-  --line-strong: #fafafa;
+  --muted: #bdbdce;
+  --field-label: #e6e6f0;
+  --icon-muted: #c8c8d6;
+  --line: rgba(244, 244, 250, 0.82);
+  --line-alt: rgba(250, 250, 250, 0.26);
+  --line-strong: #f4f4fa;
   --line-faint: rgba(250, 250, 250, 0.14);
   --accent: #e60012;
-  --accent-strong: #ff1e30;
+  --accent-text: #ff4757;
+  --accent-strong: #ff2b3d;
   --accent-secondary: #ffe600;
   --blue: #e60012;
   --blue-hover: #ff1e30;
@@ -1150,21 +1156,23 @@
   --header-bg: linear-gradient(180deg, #213c91 0%, #142663 100%);
   --nav-bg: linear-gradient(180deg, #1b317a 0%, #0d1a48 100%);
   --ink: #171c36;
-  --muted: #525978;
+  --muted: #464d6b;
   --field-label: #2c3358;
-  --icon-muted: #464e70;
+  --icon-muted: #3e4666;
   --line: #1e2752;
   --line-alt: rgba(30, 39, 82, 0.24);
   --line-strong: #1e2752;
   --line-faint: rgba(30, 39, 82, 0.14);
-  --accent: #c59b42;
-  --accent-strong: #a77e28;
+  --accent: #8c6514;
+  --accent-strong: #704f0c;
   --accent-secondary: #1e3a8a;
   --blue: #1e3a8a;
   --blue-hover: #294bb0;
-  --blue-soft: rgba(216, 180, 103, 0.24);
-  --blue-line: #c59b42;
-  --on-accent: #10142a;
+  --blue-soft: rgba(197, 155, 66, 0.22);
+  --blue-line: #a77e28;
+  --on-blue: #fffdf6;
+  --on-accent: #fffdf6;
+  --px-gold-text: #7a5610;
   --ok: #38a882;
   --warn: #d8b467;
   --danger: #b83b42;
@@ -1197,21 +1205,23 @@
   --header-bg: linear-gradient(180deg, #1b3280 0%, #0d1a4b 100%);
   --nav-bg: linear-gradient(180deg, #12215c 0%, #070e2e 100%);
   --ink: #f5f0e3;
-  --muted: #a6b2d8;
-  --field-label: #d4dcf2;
-  --icon-muted: #9aa8d4;
-  --line: #4963b8;
-  --line-alt: rgba(216, 180, 103, 0.32);
+  --muted: #b4bfe3;
+  --field-label: #dce3f6;
+  --icon-muted: #aab8e0;
+  --line: #546fc4;
+  --line-alt: rgba(216, 180, 103, 0.34);
   --line-strong: #e6dec8;
-  --line-faint: rgba(230, 222, 200, 0.14);
+  --line-faint: rgba(230, 222, 200, 0.16);
   --accent: #d8b467;
   --accent-strong: #f0d78c;
   --accent-secondary: #9fd3ff;
-  --blue: #2d4fb8;
-  --blue-hover: #3d64d4;
-  --blue-soft: rgba(159, 211, 255, 0.16);
+  --blue: #7cb6ff;
+  --blue-hover: #9fd3ff;
+  --blue-soft: rgba(159, 211, 255, 0.18);
   --blue-line: #d8b467;
+  --on-blue: #090c1f;
   --on-accent: #090c1f;
+  --px-gold-text: #f5e2a6;
   --ok: #58c49a;
   --warn: #e5c678;
   --danger: #d4555b;
@@ -1713,7 +1723,8 @@
   font-family: "Courier New", Consolas, monospace;
   font-size: 10px;
   font-weight: 800;
-  color: var(--px-gold-hi);
+  font-variant-numeric: tabular-nums;
+  color: var(--px-gold-text, var(--px-gold-hi));
   letter-spacing: 0.06em;
 }
 
@@ -2734,10 +2745,10 @@ body {
 }
 
 :root[data-style='cute'] .whale-approval-card .whale-receipt-btn.is-primary {
-  background: linear-gradient(180deg, #ff6370 0%, #ee4b59 100%) !important;
+  background: linear-gradient(180deg, #d82638 0%, #b81c2b 100%) !important;
   color: #ffffff !important;
   border: 1.5px solid #ffffff !important;
-  box-shadow: 0 3px 0 #a31f30 !important;
+  box-shadow: 0 3px 0 #8a1523 !important;
 }
 
 :root[data-style='cute'][data-theme='dark'] .whale-approval-card,
@@ -3401,13 +3412,21 @@ body {
 }
 
 .whale-party-status-text.is-alert {
-  color: #e69d2c;
+  color: #9a5b08;
   font-weight: 600;
 }
 
 .whale-party-status-text.is-done {
-  color: #34d399;
+  color: #047857;
   font-weight: 600;
+}
+
+:root[data-theme='dark'] .whale-party-status-text.is-alert {
+  color: #fbbf24;
+}
+
+:root[data-theme='dark'] .whale-party-status-text.is-done {
+  color: #34d399;
 }
 
 .whale-party-gauge-row {
@@ -3486,8 +3505,12 @@ body {
 
 :root[data-style='pixel'] .whale-party-bar-title {
   font-family: "Courier New", Consolas, monospace;
-  color: var(--px-gold-hi);
+  color: var(--px-gold-text, var(--px-gold-hi));
   text-shadow: 1px 1px 0 #040612;
+}
+
+:root[data-style='pixel']:not([data-theme='dark']) .whale-party-bar-title {
+  text-shadow: none;
 }
 
 :root[data-style='pixel'] .whale-party-live-gem,
@@ -3671,8 +3694,12 @@ body {
 }
 
 .whale-party-status-text.is-failed {
-  color: #f87171;
+  color: #b91c1c;
   font-weight: 600;
+}
+
+:root[data-theme='dark'] .whale-party-status-text.is-failed {
+  color: #f87171;
 }
 
 .whale-party-atb-track.is-failed > i {
@@ -3754,5 +3781,207 @@ body {
   .whale-role-avatar .wra-body,
   .whale-role-avatar .wra-prop {
     animation: none !important;
+  }
+}
+
+
+/* ============================================================================
+ * 15. STRINGERS MOBILE CRAFT FLOOR, CJK TYPOGRAPHY & TOUCH ERGONOMICS
+ * Applies across all 4 themes (simple, cute, phantom, pixel) × light & dark:
+ *  - Zero nested-card visual clutter (crisp hairline inner hierarchy)
+ *  - WCAG AA dark-mode accent text clarity (phantom-dark links/readouts)
+ *  - Comfortable >= 44px mobile touch targets without 363px overflow
+ *  - Consistent tabular-nums & CJK balance/pretty wrapping + line-height
+ * ============================================================================ */
+
+/* A. Dark-Mode Accent Text Readability (Phantom Dark crimson text >= 4.5:1) */
+:root[data-style='phantom'][data-theme='dark'] .whale-ready-on,
+:root[data-style='phantom'][data-theme='dark'] .whale-a2ui-calc-num,
+:root[data-style='phantom'][data-theme='dark'] .whale-markdown a {
+  color: var(--accent-text, #ff4757) !important;
+}
+
+/* B. Eliminate Nested-Card Visual Clutter (Crisp Hairline Inner Hierarchy) */
+:root[data-style] .settings-section :is(.settings-subsection, .settings-section, .workspace-card, .quiet-day-card, .whale-autonomy-card),
+:root[data-style] .whale-ios-group :is(.whale-ios-row, .management-row, .settings-subsection) {
+  box-shadow: none !important;
+  border-width: 1px !important;
+  border-color: var(--line-alt, var(--line)) !important;
+  border-image: none !important;
+  background-image: none !important;
+}
+
+:root[data-style] .whale-a2ui-card .whale-a2ui-check-row {
+  box-shadow: none !important;
+  border-width: 1px !important;
+  border-color: var(--line-alt, var(--line)) !important;
+}
+
+:root[data-style='cute'] .whale-a2ui-card .whale-a2ui-check-row.is-done {
+  border-width: 1.5px !important;
+  border-color: var(--pk-hp, #22c58b) !important;
+}
+
+:root[data-style='phantom'] .whale-a2ui-card .whale-a2ui-check-row.is-done {
+  border-width: 1.5px !important;
+  border-color: #0a0a0e !important;
+  box-shadow: 2px 2px 0 #0a0a0e !important;
+}
+
+:root[data-style='pixel'] .whale-a2ui-card .whale-a2ui-check-row.is-done {
+  border-width: 1.5px !important;
+  border-color: var(--px-gold) !important;
+}
+
+:root[data-style] .whale-msg-assistant .whale-msg-bubble :is(.whale-a2ui-card, .whale-receipt-card, .whale-approval-card, .whale-page-card, .whale-code-block, .whale-table-wrap) {
+  box-shadow: none !important;
+  border-image: none !important;
+  border-width: 1px !important;
+  border-color: var(--line-alt, var(--line)) !important;
+}
+
+:root[data-style] :is(.whale-autonomy-card, .settings-section, .whale-a2ui-card) .whale-telemetry-cell {
+  box-shadow: none !important;
+  border-width: 1px !important;
+  border-color: var(--line-faint, var(--line-alt)) !important;
+  background: var(--surface-sunken, var(--surface-muted)) !important;
+}
+
+:root[data-style] .whale-party-hud .whale-party-member {
+  box-shadow: none !important;
+  border-top-width: 1px !important;
+  border-right-width: 1px !important;
+  border-bottom-width: 1px !important;
+}
+
+/* C. CJK Typography Balance, Pretty Wrapping, Line-Height & Tabular Figures */
+.screen h1,
+.screen h2,
+.screen h3,
+.whale-chat-empty h2,
+.whale-cute-greeting,
+.whale-starter-card strong,
+.whale-a2ui-head,
+.whale-approval-card strong,
+.whale-page-card strong,
+.whale-page-modal-card header strong,
+.quiet-day-title,
+.management-copy strong {
+  text-wrap: balance;
+}
+
+.screen p,
+.whale-msg-bubble,
+.whale-markdown p,
+.whale-markdown li,
+.whale-starter-card span,
+.management-copy small,
+.whale-approval-card p,
+.whale-page-card span,
+.whale-page-modal-body {
+  text-wrap: pretty;
+}
+
+.whale-msg-bubble,
+.whale-markdown p,
+.whale-markdown li,
+.whale-page-modal-body {
+  line-height: 1.62;
+}
+
+.whale-header-hud,
+.whale-hud-pct,
+.whale-hud-cost,
+.whale-hud-pop-row strong,
+.whale-msg-meta,
+.whale-msg-time,
+.whale-msg-steps-pill,
+.whale-work-elapsed,
+.whale-worker-capsule,
+.whale-party-count-badge,
+.whale-party-telemetry,
+.whale-telemetry-cell strong,
+.whale-a2ui-progress-label,
+.whale-a2ui-timer-clock,
+.whale-a2ui-calc-num,
+.whale-pixel-atb-label,
+.whale-pixel-diorama-tag,
+.quiet-day-metrics {
+  font-variant-numeric: tabular-nums;
+}
+
+/* D. Touch Hygiene & Mobile Ergonomics (Zero 300ms Lag / Zero 363px Overflow) */
+.whale-icon-chip,
+.whale-composer-icon,
+.whale-slash-btn,
+.whale-img-btn,
+.whale-mic-btn,
+.whale-send-btn,
+.whale-header-hud,
+.whale-next-chip,
+.whale-msg-steps-pill,
+.whale-hub-pill,
+.whale-starter-card,
+.whale-worker-capsule-btn,
+.whale-a2ui-check-row,
+.whale-receipt-btn,
+.whale-party-toggle-btn,
+.whale-copy-btn,
+.bottom-navigation-item,
+.account-group-toggle,
+.account-advanced-toggle,
+.management-row {
+  -webkit-tap-highlight-color: transparent;
+  touch-action: manipulation;
+}
+
+@media (max-width: 899px) {
+  .bottom-navigation-item {
+    min-height: 44px !important;
+  }
+
+  .whale-next-chip,
+  .whale-msg-steps-pill,
+  .whale-hub-pill,
+  .whale-approval-card .whale-receipt-btn,
+  .account-advanced-toggle {
+    min-height: 44px !important;
+  }
+
+  /* Expand invisible touch hit area to >= 44x44px on compact header/composer/modal icon controls
+     without bloating visual density or causing horizontal overflow on 363px viewports */
+  .whale-icon-chip,
+  .whale-composer-icon,
+  .whale-slash-btn,
+  .whale-img-btn,
+  .whale-mic-btn,
+  .whale-send-btn,
+  .whale-header-hud,
+  .whale-page-modal-card header button,
+  .whale-copy-btn,
+  .whale-party-toggle-btn,
+  .settings-search-clear,
+  .settings-search-go {
+    position: relative;
+  }
+
+  .whale-icon-chip::before,
+  .whale-composer-icon::before,
+  .whale-slash-btn::before,
+  .whale-img-btn::before,
+  .whale-mic-btn::before,
+  .whale-send-btn::before,
+  .whale-header-hud::before,
+  .whale-page-modal-card header button::before,
+  .whale-copy-btn::before,
+  .whale-party-toggle-btn::before,
+  .settings-search-clear::before,
+  .settings-search-go::before {
+    content: '';
+    position: absolute;
+    inset: -5px;
+    min-width: 44px;
+    min-height: 44px;
+    margin: auto;
   }
 }
