@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="350" viewBox="0 0 900 350" role="img" aria-label="星标数与下载量累计折线图：星标 1、下载 268（数据抓取于 2026-12-10）">
+<svg xmlns="http://www.w3.org/2000/svg" width="900" height="350" viewBox="0 0 900 350" role="img" aria-label="星标数与下载量累计折线图：星标 1、下载 275（数据抓取于 2026-12-11）">
   <title>星标与下载量累计（Kotabo-Zhao/whale-assistant）</title>
-  <desc>蓝线为各 Release 资产下载量的累计值，按发布日计入；黄线为星标累计值，按加星时间计入。数据抓取于 2026-12-10。</desc>
+  <desc>蓝线为各 Release 资产下载量的累计值，按发布日计入；黄线为星标累计值，按加星时间计入。数据抓取于 2026-12-11。</desc>
   <style>
     text { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
     .label { fill: #57606a; }
@@ -10,8 +10,8 @@
   <text x="66" y="26" class="label" font-size="11">星标累计</text>
   <text x="66" y="46" class="metric" font-size="19">1</text>
   <text x="170" y="26" class="label" font-size="11">下载累计</text>
-  <text x="170" y="46" class="metric" font-size="19">268</text>
-  <text x="834.00" y="26" class="label" font-size="11" text-anchor="end">抓取于 2026-12-10</text>
+  <text x="170" y="46" class="metric" font-size="19">275</text>
+  <text x="834.00" y="26" class="label" font-size="11" text-anchor="end">抓取于 2026-12-11</text>
   <g transform="translate(302, 24)">
     <rect x="0" y="8" width="12" height="3" rx="1.5" fill="#e3a008"/>
     <text x="18" y="13" class="label" font-size="11">星标</text>
@@ -37,15 +37,15 @@
 
     <line x1="66.00" y1="298.00" x2="66.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
     <text x="66.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">11-25</text>
-    <line x1="322.00" y1="298.00" x2="322.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="322.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">11-30</text>
-    <line x1="578.00" y1="298.00" x2="578.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="578.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-05</text>
+    <line x1="306.00" y1="298.00" x2="306.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="306.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">11-30</text>
+    <line x1="594.00" y1="298.00" x2="594.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
+    <text x="594.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-06</text>
     <line x1="834.00" y1="298.00" x2="834.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="834.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-10</text>
-  <path d="M 66.00 278.64 H 117.20 V 272.92 H 168.40 V 272.92 H 219.60 V 259.72 H 270.80 V 256.64 H 322.00 V 256.64 H 373.20 V 252.68 H 424.40 V 245.64 H 475.60 V 243.00 H 526.80 V 243.00 H 578.00 V 239.04 H 629.20 V 235.96 H 680.40 V 223.20 H 731.60 V 207.36 H 782.80 V 184.04 H 834.00 V 180.08 L 834.00 298.00 L 66.00 298.00 Z" fill="#4285f4" fill-opacity="0.14"/>
-  <path d="M 66.00 278.64 H 117.20 V 272.92 H 168.40 V 272.92 H 219.60 V 259.72 H 270.80 V 256.64 H 322.00 V 256.64 H 373.20 V 252.68 H 424.40 V 245.64 H 475.60 V 243.00 H 526.80 V 243.00 H 578.00 V 239.04 H 629.20 V 235.96 H 680.40 V 223.20 H 731.60 V 207.36 H 782.80 V 184.04 H 834.00 V 180.08" fill="none" stroke="#4285f4" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M 66.00 298.00 H 117.20 V 298.00 H 168.40 V 298.00 H 219.60 V 298.00 H 270.80 V 298.00 H 322.00 V 298.00 H 373.20 V 298.00 H 424.40 V 298.00 H 475.60 V 298.00 H 526.80 V 298.00 H 578.00 V 298.00 H 629.20 V 298.00 H 680.40 V 78.00 H 731.60 V 78.00 H 782.80 V 78.00 H 834.00 V 78.00" fill="none" stroke="#e3a008" stroke-width="2" stroke-linejoin="round"/>
+    <text x="834.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-11</text>
+  <path d="M 66.00 278.64 H 114.00 V 272.92 H 162.00 V 272.92 H 210.00 V 259.72 H 258.00 V 256.64 H 306.00 V 256.64 H 354.00 V 252.68 H 402.00 V 245.64 H 450.00 V 243.00 H 498.00 V 243.00 H 546.00 V 239.04 H 594.00 V 235.96 H 642.00 V 223.20 H 690.00 V 207.36 H 738.00 V 184.04 H 786.00 V 178.76 H 834.00 V 177.00 L 834.00 298.00 L 66.00 298.00 Z" fill="#4285f4" fill-opacity="0.14"/>
+  <path d="M 66.00 278.64 H 114.00 V 272.92 H 162.00 V 272.92 H 210.00 V 259.72 H 258.00 V 256.64 H 306.00 V 256.64 H 354.00 V 252.68 H 402.00 V 245.64 H 450.00 V 243.00 H 498.00 V 243.00 H 546.00 V 239.04 H 594.00 V 235.96 H 642.00 V 223.20 H 690.00 V 207.36 H 738.00 V 184.04 H 786.00 V 178.76 H 834.00 V 177.00" fill="none" stroke="#4285f4" stroke-width="2" stroke-linejoin="round"/>
+  <path d="M 66.00 298.00 H 114.00 V 298.00 H 162.00 V 298.00 H 210.00 V 298.00 H 258.00 V 298.00 H 306.00 V 298.00 H 354.00 V 298.00 H 402.00 V 298.00 H 450.00 V 298.00 H 498.00 V 298.00 H 546.00 V 298.00 H 594.00 V 298.00 H 642.00 V 78.00 H 690.00 V 78.00 H 738.00 V 78.00 H 786.00 V 78.00 H 834.00 V 78.00" fill="none" stroke="#e3a008" stroke-width="2" stroke-linejoin="round"/>
   <circle cx="834.00" cy="78.00" r="3" fill="#e3a008"/>
-  <circle cx="834.00" cy="180.08" r="3" fill="#4285f4"/>
+  <circle cx="834.00" cy="177.00" r="3" fill="#4285f4"/>
 </svg>
