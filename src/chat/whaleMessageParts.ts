@@ -32,6 +32,8 @@ export interface WhaleChatMessage {
   cacheHitRatio?: number
   /** 模型原始输出。回放历史用它，不用界面上拼出来的 ack / 进度 / 摘要。 */
   modelText?: string
+  /** 发送给模型的完整原文（含已上传文档路径头），用于重试/重新生成时不丢失附件路径。 */
+  submitText?: string
   /** 本地确认或插话，没有进过模型上下文。 */
   local?: boolean
   /** 这一轮相对上一轮不是纯追加（首轮或压缩后）。 */

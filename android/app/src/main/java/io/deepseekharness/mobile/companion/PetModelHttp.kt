@@ -19,15 +19,15 @@ internal object PetModelHttp {
                 response.newBuilder().header("Retry-After","1").build() else response
         }
         .followRedirects(false).followSslRedirects(false).retryOnConnectionFailure(false).build()
-    fun <T> post(key: String, body: String, timeoutMillis: Long, retryRejected: Boolean = true, read: (BufferedReader) -> T): T {
+    fun <T> post(key: String, body: String, timeoutMillis: Long, retryRejected: Boolean = true, maxBytes: Int = 512 * 1024, read: (BufferedReader) -> T): T {
         val request = okhttp3.Request.Builder().url("https://api.deepseek.com/chat/completions")
             .header("Authorization","Bearer $key").post(body.toRequestBody("application/json; charset=utf-8".toMediaType())).build()
-        return if (retryRejected) inference(request,timeoutMillis,read) else execute(request,timeoutMillis,read)
+        return if (retryRejected) inference(request,timeoutMillis,maxBytes,read) else execute(request,timeoutMillis,maxBytes,read)
     }
     /** Only an inference rejected at the HTTP boundary is eligible. No stream or tool has started. */
-    internal fun <T> inference(request: okhttp3.Request, timeoutMillis: Long, read: (BufferedReader) -> T): T {
+    internal fun <T> inference(request: okhttp3.Request, timeoutMillis: Long, maxBytes: Int = 512 * 1024, read: (BufferedReader) -> T): T {
         val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMillis)
-        try { return execute(request,timeoutMillis,read) } catch (error: HttpFailure) {
+        try { return execute(request,timeoutMillis,maxBytes,read) } catch (error: HttpFailure) {
             if (!error.temporary) throw error
             val delay = error.retryAfter?.let { value ->
                 val seconds = value.trim().toLongOrNull() ?: throw error
@@ -40,10 +40,10 @@ internal object PetModelHttp {
             PetReplyOperation.checkpoint()
             val remaining = TimeUnit.NANOSECONDS.toMillis(deadline-System.nanoTime())
             if (remaining <= 0) throw error
-            return execute(request,remaining,read)
+            return execute(request,remaining,maxBytes,read)
         }
     }
-    internal fun <T> execute(request: okhttp3.Request, timeoutMillis: Long, read: (BufferedReader) -> T): T {
+    internal fun <T> execute(request: okhttp3.Request, timeoutMillis: Long, maxBytes: Int = 512 * 1024, read: (BufferedReader) -> T): T {
         PetReplyOperation.checkpoint()
         val call=client.newCall(request)
         call.timeout().timeout(timeoutMillis,TimeUnit.MILLISECONDS)
@@ -60,10 +60,10 @@ internal object PetModelHttp {
                 // Bound total decoded HTTP bytes, including a single enormous SSE line or JSON body.
                 val bounded = object : java.io.FilterInputStream(requireNotNull(response.body).byteStream()) {
                     private var count = 0
-                    private fun account(size: Int) { if (size > 0) count += size; check(count <= 512 * 1024) { "模型响应超过大小上限，未保存为完整回复。" } }
+                    private fun account(size: Int) { if (size > 0) count += size; check(count <= maxBytes) { "模型响应超过大小上限，未保存为完整回复。" } }
                     override fun read(): Int = `in`.read().also { account(if (it < 0) 0 else 1) }
                     override fun read(buffer: ByteArray, offset: Int, length: Int): Int =
-                        `in`.read(buffer, offset, minOf(length, 512 * 1024 - count + 1)).also(::account)
+                        `in`.read(buffer, offset, minOf(length, maxBytes - count + 1)).also(::account)
                 }
                 bounded.bufferedReader(Charsets.UTF_8).use(read)
             }.also { PetReplyOperation.checkpoint() }

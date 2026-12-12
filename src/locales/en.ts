@@ -2484,4 +2484,13 @@ export const english: Readonly<Record<string, string>> = {
   "会话分组名称不能超过 80 个字符。": "Session group name cannot exceed 80 characters.",
   "部分或全部会话归档状态保存失败，请稍后重试。": "Failed to save archive status for some or all sessions. Please try again.",
   "请先授予麦克风权限后再使用语音输入": "Please grant microphone permission before using voice input",
+  "复制代码": "Copy code",
+  "已撤销": "Undone",
+  "{0} 步操作": "{0} steps",
+  "补充或修正当前方向…": "Add details or steer current task…",
+  "文件超过 15 MB 上限，无法上传": "File exceeds the 15 MB limit and could not be uploaded",
+  "文件上传失败，请稍后重试": "File upload failed, please try again later",
+  "当前环境暂不支持上传文档": "Document upload is not supported in this environment",
+  "部分文件读取失败，已跳过": "Some files could not be read and were skipped",
+  "单次最多附带 3 张图片，已保留前 3 张": "Up to 3 images per message; kept the first 3",
 }

@@ -158,6 +158,15 @@ internal class HttpModelTransport : ModelTransport {
                     val payload = line.removePrefix("data:").trim()
                     if (payload == "[DONE]") break
                     val chunk = runCatching { JSONObject(payload) }.getOrNull() ?: continue
+                    if (chunk.has("error") && !chunk.isNull("error")) {
+                        val errObj = chunk.optJSONObject("error")
+                        val errMsg = errObj?.optString("message", "").orEmpty().ifBlank { chunk.optString("error", "上游流式服务返回错误") }
+                        val msg = "模型流式响应报告错误：${errMsg.take(240)}"
+                        if (!streamOutputCommitted && WhaleSuperagentCore.isTransientFailure(errorText = errMsg)) {
+                            throw TransientHttpException(msg)
+                        }
+                        throw IllegalStateException(msg)
+                    }
                     val chunkUsage = chunk.optJSONObject("usage")
                     if (chunkUsage != null && (usage == null || chunkUsage.optLong("prompt_tokens", 0L) > 0L || chunkUsage.optLong("completion_tokens", 0L) > 0L)) {
                         usage = chunkUsage

@@ -70,6 +70,9 @@ internal object WhaleVisionScreenAnalyzer {
             .put("model", endpoint.model)
             .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", contentArr)))
             .put("max_tokens", if (locateTarget) 300 else 1200)
+        if (endpoint.provider == "deepseek" || ThinkingEffortPolicy.supports(endpoint.url)) {
+            body.put("thinking", JSONObject().put("type", "disabled"))
+        }
 
         val conn = (URL(endpoint.url).openConnection() as HttpURLConnection).apply {
             requestMethod = "POST"

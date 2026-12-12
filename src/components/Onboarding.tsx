@@ -125,6 +125,12 @@ export function Onboarding({
                 maxLength={512}
                 placeholder={t('粘贴 API Key')}
                 onChange={event => syncApiKey(event.currentTarget)}
+                onInput={event => syncApiKey(event.currentTarget)}
+                onPaste={() => {
+                  window.setTimeout(() => {
+                    if (keyInput.current !== null) syncApiKey(keyInput.current)
+                  }, 0)
+                }}
                 onCompositionEnd={event => syncApiKey(event.currentTarget)}
                 onBlur={event => syncApiKey(event.currentTarget)}
               />

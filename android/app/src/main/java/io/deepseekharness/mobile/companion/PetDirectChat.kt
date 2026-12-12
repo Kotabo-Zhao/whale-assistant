@@ -165,7 +165,8 @@ internal class PetDirectChat(private val context: android.content.Context) {
         applyThinkingRequest(body, thinking)
         if (tools.length() > 0) body.put("tools",tools)
         if (alreadySearched) body.put("tool_choice", "none")
-        return PetModelHttp.post(key, body.toString(), 120_000) { reader ->
+        val maxStreamBytes = if (maxTokens > 2048) 4 * 1024 * 1024 else 512 * 1024
+        return PetModelHttp.post(key, body.toString(), 120_000, maxBytes = maxStreamBytes) { reader ->
             readStream(reader, onPartial) { pTok, cTok, cacheHit, cacheMiss ->
                 runCatching {
                     WhaleTokenMeter.record(
@@ -185,6 +186,7 @@ internal class PetDirectChat(private val context: android.content.Context) {
         ): Turn {
             val answer = StringBuilder(); val calls = sortedMapOf<Int, ToolCall>()
             var finish = ""
+            var notifiedThinking = false
             while (true) {
                 PetReplyOperation.checkpoint()
                 val line = reader.readLine() ?: break
@@ -206,6 +208,11 @@ internal class PetDirectChat(private val context: android.content.Context) {
                 }
                 val choice = payload.optJSONArray("choices")?.optJSONObject(0) ?: continue
                 val delta = choice.optJSONObject("delta")
+                val reasoning = delta?.opt("reasoning_content") as? String ?: ""
+                if (reasoning.isNotEmpty() && answer.isEmpty() && !notifiedThinking) {
+                    notifiedThinking = true
+                    onPartial("正在思考…")
+                }
                 val token = delta?.opt("content") as? String ?: ""
                 check(answer.length + token.length <= 64_000) { "模型回复超过可显示上限，未保存为完整回复。" }
                 if (token.isNotEmpty()) { answer.append(token); onPartial(answer.toString()) }

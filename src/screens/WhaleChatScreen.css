@@ -889,6 +889,20 @@
   align-self: center;
 }
 
+.whale-voice-dismiss-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-left: 6px;
+  padding: 2px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: inherit;
+  opacity: 0.72;
+  cursor: pointer;
+}
+.whale-voice-dismiss-btn:hover { opacity: 1; }
 .whale-voice-status.is-recording {
   background: rgba(196, 60, 74, 0.11);
   color: #c43c4a;

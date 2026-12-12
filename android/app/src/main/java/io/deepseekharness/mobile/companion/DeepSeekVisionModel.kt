@@ -54,6 +54,7 @@ internal class DeepSeekVisionModel(
                 .put(JSONObject().put("type", "image_url").put("image_url", JSONObject().put("url", image)))
             return JSONObject().put("model", "deepseek-flash")
                 .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", content)))
+                .put("thinking", JSONObject().put("type", "disabled"))
                 .put("max_tokens", 1600)
         }
     }
