@@ -2479,4 +2479,9 @@ export const english: Readonly<Record<string, string>> = {
   "交回继续": "Hand back",
   "语音播报：开": "Voice readout: On",
   "语音播报：关": "Voice readout: Off",
+  "无法保存会话整理状态，请稍后重试。": "Could not save session organization changes. Please try again.",
+  "会话名称不能超过 200 个字符。": "Session name cannot exceed 200 characters.",
+  "会话分组名称不能超过 80 个字符。": "Session group name cannot exceed 80 characters.",
+  "部分或全部会话归档状态保存失败，请稍后重试。": "Failed to save archive status for some or all sessions. Please try again.",
+  "请先授予麦克风权限后再使用语音输入": "Please grant microphone permission before using voice input",
 }
