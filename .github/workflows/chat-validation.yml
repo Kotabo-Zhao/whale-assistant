@@ -1,7 +1,7 @@
-name: Chat fixes - Lite APK
+name: Chat and themes - Lite APK
 on:
   push:
-    branches: [fix/chat-draft-queue]
+    branches: [fix/chat-draft-queue, design/theme-polish]
 permissions:
   contents: read
 jobs:
