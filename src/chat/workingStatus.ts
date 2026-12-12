@@ -110,6 +110,7 @@ export function phraseFromPhase(raw: string): WorkPhrase | null {
     return category ? phraseForCategory(category, text) : '正在想'
   }
   if (category) return phraseForCategory(category, text)
+  if (/^(web|memory|file|code|phone|worker|tasks|confirm)$/.test(lower)) return phraseForCategory(lower, '')
   if (lower === 'thinking' || lower === 'reasoning') return '正在想'
   if (value.includes('生成') || value.includes('汇总') || value.includes('分析')) return '正在整理结果'
   if (value.includes('推理') || value.includes('规划') || value.includes('理解')) return '正在想'
@@ -123,6 +124,7 @@ export function workStatusLabel(input: {
   tool?: string
   approvalPending?: boolean
 }): WorkPhrase {
+  if (input.phase === 'cancelling') return '正在停下来'
   if (input.approvalPending) return '正在等你确认'
   const fromPhase = input.phase ? phraseFromPhase(input.phase) : null
   if (fromPhase) return fromPhase
@@ -226,6 +228,7 @@ export function workStatusDetail(input: {
   stepCount?: number
   approvalPending?: boolean
 }): string {
+  if (input.phase === 'cancelling' || input.phase === 'steering') return ''
   if (input.approvalPending) return '等待你的操作'
   const rawPhase = (input.phase || '').trim()
   if (rawPhase) {
@@ -270,3 +273,10 @@ export function workStatusCategory(input: { phase?: string; phrase: WorkPhrase }
   }
   return phraseCategory(input.phrase)
 }
+
+// Fixed artwork only. Engine details never become SVG paths or CSS selectors.
+export const signals = {
+  正在想: 'think', 正在查资料: 'search', 正在读网页: 'read', 正在整理结果: 'sort',
+  正在等你确认: 'confirm', 正在调整: 'adjust', 正在停下来: 'stop', 正在写东西: 'write',
+  正在看屏幕: 'scan', 正在安排后台: 'route',
+} as const satisfies Record<WorkPhrase, string>

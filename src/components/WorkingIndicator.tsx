@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { isWorkPhrase, localizeWorkLine, phraseCategory, type WorkPhrase } from '../chat/workingStatus'
+import { signals, isWorkPhrase, localizeWorkLine, phraseCategory, type WorkPhrase } from '../chat/workingStatus'
 import { t } from '../i18n'
 import { useInterfaceStyle } from '../theme'
-import { AgentStatusIcon } from './AgentStatusIcon'
-import { ProceduralWaitingBot, type ProceduralBotStyle } from './ProceduralWaitingBot'
+import { WorkSignal } from './WorkSignal'
+import { ProceduralWaitingBot } from './ProceduralWaitingBot'
 
 function usePrefersReducedMotion(): boolean {
   const [reduced, setReduced] = useState(() => {
@@ -45,37 +45,19 @@ export function WorkingIndicator({
     return <p className="whale-work-elapsed" aria-hidden="true">{t('用时 {0}s', elapsedSec)}</p>
   }
   const phrase: WorkPhrase = isWorkPhrase(label) ? label : '正在想'
-  const iconCategory = category || phraseCategory(phrase)
-  const cleanDetail = (detail || '').trim()
-  const useProceduralBot = style === 'simple' || style === 'cute' || style === 'phantom' || style === 'pixel'
+  const iconCategory = phrase === '正在停下来' || phrase === '正在调整' ? 'thinking' : category || phraseCategory(phrase)
+  const cleanDetail = detail === phrase ? '' : (detail || '').trim()
   return (
     <div className={`whale-live-presence-wrap${reduced ? ' is-reduced-motion' : ''}`}>
-      <div className={`whale-grok-status-row is-style-${style}${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
-        <span className={`whale-grok-status-icon${useProceduralBot ? ' is-procedural' : ''}`} aria-hidden="true">
-          {useProceduralBot ? (
-            <ProceduralWaitingBot style={style as ProceduralBotStyle} category={iconCategory} phrase={phrase} reduced={reduced} />
-          ) : (
-            <AgentStatusIcon style={style} category={iconCategory} />
-          )}
+      <div data-work={signals[phrase]} className={`whale-grok-status-row is-style-${style}${reduced ? ' is-reduced-motion' : ' is-shimmering'}`}>
+        <span className="whale-grok-status-icon is-procedural" aria-hidden="true">
+          <ProceduralWaitingBot style={style} category={iconCategory} phrase={phrase} reduced={reduced} />
         </span>
-        <span className="whale-grok-status-label" aria-live="polite">{localizeWorkLine(phrase)}</span>
-        {cleanDetail && (
-          <span className="whale-grok-status-detail" aria-hidden="true">
-            · {cleanDetail}
-          </span>
-        )}
-        {style === 'pixel' ? (
-          <span className="whale-pixel-atb-bar" aria-hidden="true">
-            <span className="whale-pixel-atb-label">ATB</span>
-            <span className="whale-pixel-atb-track"><i /></span>
-          </span>
-        ) : (
-          <span className="whale-status-pulse-dots" aria-hidden="true">
-            <i />
-            <i />
-            <i />
-          </span>
-        )}
+        <span className="work-caption">
+          <span className="whale-grok-status-label" aria-live="polite" aria-atomic="true">{localizeWorkLine(phrase)}</span>
+          {cleanDetail && <span className="whale-grok-status-detail" aria-hidden="true">{cleanDetail}</span>}
+        </span>
+        <WorkSignal phrase={phrase} />
       </div>
     </div>
   )

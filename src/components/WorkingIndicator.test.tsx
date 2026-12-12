@@ -1,3 +1,4 @@
+import { WORK_PHRASES, workStatusLabel } from '../chat/workingStatus'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
 import { render, screen } from '@testing-library/react'
@@ -68,5 +69,28 @@ describe('WorkingIndicator', () => {
     expect(css).toContain('.whale-grok-status-row.is-reduced-motion')
     expect(css).toContain('.whale-progress.is-live::before')
     expect(css).toContain('.whale-work-elapsed')
+  })
+
+  it('keeps the live region and character mounted across ten signals', () => {
+    const { container, rerender } = render(<WorkingIndicator active label="正在想" />)
+    const line = screen.getByText('正在想')
+    const character = container.querySelector('.whale-procedural-bot')
+    const modes = new Set()
+    for (const label of WORK_PHRASES) {
+      rerender(<WorkingIndicator active label={label} />)
+      expect(screen.getByText(label)).toBe(line)
+      expect(container.querySelector('.whale-procedural-bot')).toBe(character)
+      expect(container.querySelector('.work-signal')).toHaveAttribute('aria-hidden', 'true')
+      modes.add(container.querySelector('[data-work]')?.getAttribute('data-work'))
+    }
+    expect(modes.size).toBe(10)
+  })
+
+  it('handles category-only events and lets cancellation supersede approval', () => {
+    expect(workStatusLabel({ phase: 'phone' })).toBe('正在看屏幕')
+    expect(workStatusLabel({ phase: 'worker' })).toBe('正在安排后台')
+    expect(workStatusLabel({ phase: 'file' })).toBe('正在写东西')
+    expect(workStatusLabel({ phase: 'cancelling', approvalPending: true })).toBe('正在停下来')
+    expect(workStatusLabel({ phase: '', tool: 'whale_web_search' })).toBe('正在查资料')
   })
 })

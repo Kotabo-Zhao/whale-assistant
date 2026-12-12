@@ -941,6 +941,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           flushStreamFrame()
         }
         setStreamingSteps(prev => [...prev, event.step!])
+        // A tool event ends the initial thinking pose. Later explicit phases still win.
+        setStreamingPhase(current => current === 'thinking' ? '' : current)
       } else if (event.type === 'ack' || event.type === 'interim' || event.type === 'progress' || event.type === 'approval' || event.type === 'task_update') {
         if (event.type === 'ack' && awaitingAckAtRef.current > 0) {
           const latencyMs = Date.now() - awaitingAckAtRef.current
@@ -2244,7 +2246,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 label={workStatus.label}
                 detail={workStatus.detail}
                 category={workStatus.category}
-                active={!streamingText.trim()}
+                active={!streamingText.trim() || workStatus.label === '正在等你确认' || workStatus.label === '正在停下来'}
                 elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
               />
               {liveParts.length > 0 && (
