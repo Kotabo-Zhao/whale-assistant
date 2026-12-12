@@ -189,6 +189,23 @@ async function compressImageToDataUrl(file: File, maxEdge = 1024): Promise<strin
 const LEGACY_STORAGE_KEY = 'whale.nativeChatHistory.v1'
 const SESSIONS_STORAGE_KEY = 'whale.nativeChatSessions.v2'
 const ACTIVE_SESSION_KEY = 'whale.nativeChatActiveSession.v2'
+type Draft = { text: string; images: string[]; files: NonNullable<WhaleChatMessage['files']> }
+const emptyDraft: Draft = { text: '', images: [], files: [] }
+type FollowUp = { sessionId: string; message: WhaleChatMessage; ready: boolean }
+
+function editableDraft(message: WhaleChatMessage): Draft {
+  // 老版本只存了文档路径头和显示文本。
+  const files = message.files ?? Array.from(
+    (message.submitText ?? '').matchAll(/^\[已上传文档：uploads\/(.+?)，路径：(.+?)，大小：(\d+)KB\]$/gm),
+    ([, fileName, absolutePath, kb]) => ({ fileName, absolutePath, bytes: Number(kb) * 1024 }),
+  )
+  return {
+    text: message.prompt ?? (files.length ? message.text.slice(message.text.indexOf('\n') + 1) : message.text),
+    files,
+    images: message.images ?? [],
+  }
+}
+
 const MAX_SESSIONS = 24
 const MAX_MESSAGES_PER_SESSION = 40
 
@@ -490,9 +507,19 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [slashOpen, setSlashOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  const [input, setInput] = useState('')
-  const [pendingImages, setPendingImages] = useState<string[]>([])
-  const [pendingFiles, setPendingFiles] = useState<Array<{ fileName: string; absolutePath: string; bytes: number }>>([])
+  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const draft = drafts[activeId] ?? emptyDraft
+  const { text: input, images: pendingImages, files: pendingFiles } = draft
+  // 异步上传完成时仍写回发起选择的会话。
+  const updateDraft = (change: (old: Draft) => Draft) => {
+    setDrafts(old => ({ ...old, [activeId]: change(old[activeId] ?? emptyDraft) }))
+  }
+  const setInput = (text: string) => updateDraft(old => ({ ...old, text }))
+  useEffect(() => {
+    const ids = new Set(sessions.map(session => session.id))
+    setDrafts(old => Object.keys(old).every(id => ids.has(id))
+      ? old : Object.fromEntries(Object.entries(old).filter(([id]) => ids.has(id))))
+  }, [sessions])
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [debugReasoning, setDebugReasoning] = useState('')
@@ -524,7 +551,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const activeRequestRef = useRef<string | null>(null)
   const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
-  const pendingFollowUpRef = useRef<string[]>([])
+  const [followUps, setFollowUps] = useState<FollowUp[]>([])
   const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
   useEffect(() => {
@@ -808,8 +835,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const showLiveReply = transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
 
-  const activeSessionIdRef = useRef(currentSession.id)
-  activeSessionIdRef.current = currentSession.id
   const latestPersistRef = useRef({ sessions, activeSessionId: currentSession.id })
   latestPersistRef.current = { sessions, activeSessionId: currentSession.id }
   const flushSessionsToStorage = useCallback(() => {
@@ -1013,6 +1038,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }, [activeId, bridge])
 
   const startNewSession = () => {
+    setFollowUps([])
     if (sending) {
       void cancelCurrentTurn()
     }
@@ -1031,17 +1057,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     petSyncCursorRef.current = now
     try { window.localStorage.setItem('whale.petSyncCursor.v1', String(now)) } catch { /* ignore */ }
     const fresh = createSession()
-    activeSessionIdRef.current = fresh.id
     setSessions(prev => [fresh, ...prev].slice(0, MAX_SESSIONS))
     setActiveId(fresh.id)
     setSessionsOpen(false)
-    setInput('')
-    setPendingImages([])
-    setPendingFiles([])
+    setSlashOpen(false)
   }
 
   const deleteSession = (id: string) => {
-    if (sending) return
+    if (sending || followUps.length) return
     delete turnIndexRef.current[id]
     void bridge.whaleNativeChat({ message: '', sessionId: id, resetSession: true }).catch(() => undefined)
     setSessions(prev => {
@@ -1207,7 +1230,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const cancelCurrentTurn = async (): Promise<void> => {
     const reqId = activeRequestRef.current
     if (!reqId) return
-    pendingFollowUpRef.current = []
+    setFollowUps([])
     setStreamingPhase('cancelling')
     try {
       await bridge.whaleNativeChatCancel?.({ requestId: reqId, scope: 'foreground' })
@@ -1258,7 +1281,16 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     const uploadedDocs: Array<{ fileName: string; absolutePath: string; bytes: number }> = []
     const notices: string[] = []
     let videoHint = ''
-    for (const file of Array.from(files).slice(0, 4)) {
+    for (const file of Array.from(files)) {
+      if (file.type.startsWith('image/') || file.type.startsWith('video/')) {
+        if (pendingImages.length + picked.length >= 3) {
+          notices.push(t('单次最多附带 3 张图片，已保留前 3 张'))
+          continue
+        }
+      } else if (pendingFiles.length + uploadedDocs.length >= 4) {
+        notices.push(t('单次最多附带 4 个文档，已跳过多余文件'))
+        continue
+      }
       try {
         if (file.type.startsWith('video/')) {
           const { frames, durationSec } = await extractVideoKeyframes(file)
@@ -1303,20 +1335,22 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       if (pendingImages.length + picked.length > 3) {
         notices.push(t('单次最多附带 3 张图片，已保留前 3 张'))
       }
-      setPendingImages(prev => [...prev, ...picked].slice(0, 3))
-      if (videoHint && !input.trim()) setInput(videoHint)
     }
-    if (uploadedDocs.length > 0) {
-      setPendingFiles(prev => [...prev, ...uploadedDocs].slice(0, 4))
+    if (picked.length || uploadedDocs.length) {
+      updateDraft(old => ({
+        text: videoHint && !old.text.trim() ? videoHint : old.text,
+        images: [...old.images, ...picked].slice(0, 3),
+        files: [...old.files, ...uploadedDocs].slice(0, 4),
+      }))
     }
     if (notices.length > 0) {
-      setUploadNotice(notices[0])
+      setUploadNotice([...new Set(notices)].join(' · '))
     }
   }
 
-  const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string }): Promise<void> => {
-    const attachedImages = overrideImages ?? pendingImages
-    const attachedDocs = overrideImages ? [] : pendingFiles
+  const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string; composer?: boolean; queuedId?: string }): Promise<void> => {
+    const attachedImages = overrideImages ?? (options?.composer ? pendingImages : [])
+    const attachedDocs = options?.composer ? pendingFiles : []
     const baseText = raw.trim() || (
       attachedDocs.length > 0
         ? t('请读取并分析我上传的文档，提炼核心要点。')
@@ -1331,7 +1365,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       : baseText
     const text = `${docHeader}${baseText}`
     const targetSessionId = currentSession.id
-    const quick = !sending && attachedImages.length === 0 && attachedDocs.length === 0 ? localConfirmation(baseText) : null
+    if (options?.composer) {
+      updateDraft(() => emptyDraft)
+      setSlashOpen(false)
+    }
+    const quick = !options?.skipAppendUser && !activeRequestRef.current && attachedImages.length === 0 && attachedDocs.length === 0 ? localConfirmation(baseText) : null
     if (quick) {
       const now = Date.now()
       const userMsg: WhaleChatMessage = {
@@ -1352,42 +1390,38 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         reactions: [{ by: 'assistant', emoji: quick.emoji }],
       }
       updateSessionMessages(targetSessionId, prev => [...prev, userMsg, replyMsg], baseText)
-      setInput('')
-      setSlashOpen(false)
       return
     }
 
     // 运行中允许随时插话、补充或修正：不锁输入框，立即实时注入正在运行的 Agent 引擎。
     // 插话按发送顺序留在消息列表里，进行中的回复画在它下面，不能再抽到列表末尾单独挂到助手气泡之后。
-    if (sending && activeRequestRef.current) {
+    if (activeRequestRef.current) {
       const steerMsg: WhaleChatMessage = {
         id: `u-${Date.now()}-${Math.random().toString(36).slice(2, 5)}`,
         role: 'user',
         text: displayText,
         images: attachedImages.length > 0 ? attachedImages : undefined,
+        submitText: docHeader ? text : undefined,
+        files: attachedDocs.length ? attachedDocs : undefined,
+        prompt: attachedDocs.length ? baseText : undefined,
         steered: true,
         local: true,
       }
       updateSessionMessages(targetSessionId, prev => [...prev, steerMsg], baseText)
       setActiveSteerIds(prev => [...prev, steerMsg.id])
-      setInput('')
-      setPendingImages([])
-      setPendingFiles([])
-      setSlashOpen(false)
-      setStreamingPhase('steering')
+      // 先占队列位置，防止原任务先结束或多个插话逆序返回。
       const reqId = activeRequestRef.current
-      let steeredLive = false
-      if (bridge.whaleNativeChatSteer) {
-        try {
-          const res = await bridge.whaleNativeChatSteer({ requestId: reqId, message: text })
-          steeredLive = Boolean(res?.steered)
-        } catch {
-          steeredLive = false
-        }
-      }
-      if (!steeredLive) {
-        pendingFollowUpRef.current.push(text)
-      }
+      const ready = attachedImages.length > 0 || !bridge.whaleNativeChatSteer
+      setFollowUps(old => [...old, { sessionId: targetSessionId, message: steerMsg, ready }])
+      if (ready) return
+      setStreamingPhase('steering')
+      let delivered = false
+      try {
+        delivered = Boolean((await bridge.whaleNativeChatSteer?.({ requestId: reqId, message: text }))?.steered)
+      } catch { /* 原生插话失败，保留原始消息排队重发 */ }
+      setFollowUps(old => delivered
+        ? old.filter(item => item.message.id !== steerMsg.id)
+        : old.map(item => item.message.id === steerMsg.id ? { ...item, ready: true } : item))
       return
     }
 
@@ -1398,21 +1432,23 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       role: 'user',
       text: displayText,
       submitText: docHeader ? text : undefined,
+      files: attachedDocs.length ? attachedDocs : undefined,
+      prompt: attachedDocs.length ? baseText : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
     }
     autoFollowRef.current = true
     setShowScrollBottom(false)
     if (options?.skipAppendUser) {
+      if (options.queuedId) {
+        updateSessionMessages(targetSessionId, prev => prev.map(m => m.id === options.queuedId
+          ? { ...m, local: false, steered: false, turnId: userMsg.turnId } : m))
+      }
       if (options.replaceAssistantId) {
         updateSessionMessages(targetSessionId, prev => prev.filter(m => m.id !== options.replaceAssistantId))
       }
     } else {
       updateSessionMessages(targetSessionId, prev => [...prev, userMsg], baseText)
     }
-    setInput('')
-    setPendingImages([])
-    setPendingFiles([])
-    setSlashOpen(false)
     setSending(true)
     setStreamingText('')
     debugReasoningRef.current = ''
@@ -1516,11 +1552,6 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         setActiveSteerIds([])
         void refreshLiveMood()
         void refreshHeaderUsage()
-        if (pendingFollowUpRef.current.length > 0 && activeSessionIdRef.current === targetSessionId) {
-          const queued = pendingFollowUpRef.current.join('\n')
-          pendingFollowUpRef.current = []
-          window.setTimeout(() => { void sendTextRef.current(queued) }, 40)
-        }
       }
     }
   }
@@ -1548,6 +1579,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
 
 
   sendTextRef.current = sendText
+  const dispatchRef = useRef(sendText)
+  dispatchRef.current = sendText
+  useEffect(() => {
+    const head = followUps[0]
+    if (sending || activeRequestRef.current || !head?.ready || head.sessionId !== currentSession.id) return
+    setFollowUps(old => old.filter(item => item !== head))
+    const msg = head.message
+    void dispatchRef.current(msg.submitText ?? msg.text, msg.images ?? [], {
+      skipAppendUser: true, queuedId: msg.id,
+    })
+  }, [sending, followUps, currentSession.id])
 
   const toggleVoiceRecord = async (): Promise<void> => {
     if (transcribing) return
@@ -1795,8 +1837,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       <button
                         type="button"
                         className="whale-session-select"
-                        disabled={sending}
+                        disabled={sending || followUps.length > 0}
                         onClick={() => {
+                          setSlashOpen(false)
                           setActiveId(session.id)
                           setSessionsOpen(false)
                         }}
@@ -2002,6 +2045,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       </div>
                     )}
                     {msg.text}
+                    {followUps.some(item => item.message.id === msg.id && item.ready) && <small role="status">{t("等待发送")}</small>}
                     {msg.role === 'user' && !sending && (
                       <button
                         type="button"
@@ -2009,7 +2053,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                         aria-label={t('编辑重发')}
                         title={t('编辑重发')}
                         onClick={() => {
-                          setInput(msg.text)
+                          updateDraft(() => editableDraft(msg))
                           inputRef.current?.focus()
                         }}
                       >
@@ -2355,7 +2399,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               <button
                 type="button"
                 aria-label={t('移除文档')}
-                onClick={() => setPendingFiles(prev => prev.filter((_, i) => i !== idx))}
+                onClick={() => updateDraft(old => ({ ...old, files: old.files.filter((_, i) => i !== idx) }))}
               >
                 <X size={11} />
               </button>
@@ -2373,7 +2417,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 type="button"
                 className="whale-image-remove-btn"
                 aria-label={t('移除图片')}
-                onClick={() => setPendingImages(prev => prev.filter((_, i) => i !== idx))}
+                onClick={() => updateDraft(old => ({ ...old, images: old.images.filter((_, i) => i !== idx) }))}
               >
                 <X size={11} />
               </button>
@@ -2386,7 +2430,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         className="whale-chat-composer"
         onSubmit={event => {
           event.preventDefault()
-          void sendText(input)
+          void sendText(input, undefined, { composer: true })
         }}
       >
         <input
@@ -2436,7 +2480,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               if (input.trim() !== '' || pendingImages.length > 0 || pendingFiles.length > 0) {
-                void sendText(input)
+                void sendText(input, undefined, { composer: true })
               }
             }
           }}
@@ -2451,7 +2495,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         >
           {recording ? <Square size={14} /> : (style !== 'simple' ? <CuteIcon name="mic" size={21} /> : <Mic size={16} />)}
         </button>
-        {sending && input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0 ? (
+        {sending && (
           <button
             type="button"
             className="whale-send-btn is-stop"
@@ -2461,7 +2505,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           >
             <Square size={14} />
           </button>
-        ) : (
+        )}
+        {(!sending || input.trim() !== '' || pendingImages.length > 0 || pendingFiles.length > 0) && (
           <button
             type="submit"
             className={`whale-send-btn${sending ? ' is-steer' : ''}`}

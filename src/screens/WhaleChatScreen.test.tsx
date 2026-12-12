@@ -374,4 +374,102 @@ describe('WhaleChatScreen', () => {
     expect(dock?.querySelector('.whale-chat-composer')).toBeTruthy()
     expect(dock?.contains(screen.getByRole('textbox'))).toBe(true)
   })
+
+  const typeMessage = (value: string) => fireEvent.change(screen.getByRole('textbox'), { target: { value } })
+  const press = (name: string) => fireEvent.click(screen.getByRole('button', { name }))
+  const send = (value: string) => { typeMessage(value); press('发送') }
+  const response = { reply: '测试回答', steps: [], model: 'test', elapsedMs: 10, mode: 'native_direct_sse' } as const
+  function holdTurn() {
+    let finish = () => {}
+    mockChat.mockImplementationOnce(() => new Promise(resolve => {
+      finish = () => resolve({ ...response, steps: [] })
+    }))
+    return async () => { await act(async () => { finish(); await Promise.resolve() }) }
+  }
+
+  it('isolates drafts and keeps the next prompt on regeneration', async () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    send('第一轮测试')
+    await screen.findByText('已收到，正在为你处理。')
+    typeMessage('第一份草稿')
+    press('重新生成')
+    await screen.findByText('已收到，正在为你处理。')
+    expect(screen.getByRole('textbox')).toHaveValue('第一份草稿')
+    press('会话列表')
+    fireEvent.click(screen.getByText('新建会话'))
+    expect(screen.getByRole('textbox')).toHaveValue('')
+    typeMessage('第二份草稿')
+    press('会话列表')
+    fireEvent.click(screen.getByText('第一轮测试'))
+    expect(screen.getByRole('textbox')).toHaveValue('第一份草稿')
+  })
+
+  it('drains a late failed steer exactly once without consuming the next draft', async () => {
+    const finish = holdTurn()
+    let rejectSteer = () => {}
+    const steer = vi.fn(() => new Promise<{ ok: boolean; steered: boolean }>(resolve => {
+      rejectSteer = () => resolve({ ok: true, steered: false })
+    }))
+    render(<WhaleChatScreen bridge={{ ...mockBridge, whaleNativeChatSteer: steer }} onNavigate={vi.fn()} />)
+    send('开始任务')
+    send('补充细节')
+    typeMessage('保留草稿')
+    expect(screen.getByRole('button', { name: '停止生成' })).toBeEnabled()
+    await finish()
+    expect(mockChat).toHaveBeenCalledTimes(1)
+    await act(async () => { rejectSteer(); await Promise.resolve() })
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
+    expect(mockChat.mock.calls[1][0].message).toBe('补充细节')
+    expect(screen.getAllByText('补充细节')).toHaveLength(1)
+    expect(screen.getByRole('textbox')).toHaveValue('保留草稿')
+  })
+
+  it('queues an image snapshot and restores it on edit', async () => {
+    const finish = holdTurn()
+    const image = 'data:image/png;base64,QUJD'
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    send('开始任务')
+    act(() => { window.dispatchEvent(new CustomEvent('whale-miniapp-ask', { detail: { prompt: '图片测试', image } })) })
+    expect(screen.getByText('等待发送')).toBeTruthy()
+    await finish()
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
+    expect(mockChat.mock.calls[1][0].images).toEqual([image])
+    fireEvent.click(screen.getAllByRole('button', { name: '编辑重发' })[1])
+    press('发送')
+    expect(mockChat.mock.calls[2][0].images).toEqual([image])
+    await screen.findAllByText('已收到，正在为你处理。')
+  })
+
+  it('drops pending follow-ups on stop', async () => {
+    const finish = holdTurn()
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    send('开始任务')
+    send('取消后不要发')
+    press('停止生成')
+    await finish()
+    expect(mockChat).toHaveBeenCalledTimes(1)
+  })
+
+  it('limits documents before upload and restores paths when editing', async () => {
+    const dashboard = vi.fn(({ operation, fileName }: { operation: string; fileName?: string }) => Promise.resolve(operation === 'uploadChatFile'
+      ? { ok: true, fileName, absolutePath: '/uploads/' + fileName, bytes: 42 } : {}))
+    const { container } = render(<WhaleChatScreen
+      bridge={{ ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge}
+      onNavigate={vi.fn()}
+    />)
+    const files = Array.from({ length: 5 }, (_, n) => new File(['abc'], n + '.txt', { type: 'text/plain' }))
+    fireEvent.change(container.querySelector('input[type=file]')!, { target: { files } })
+    await screen.findByText('单次最多附带 4 个文档，已跳过多余文件')
+    expect(dashboard.mock.calls.filter(([r]) => r.operation === 'uploadChatFile')).toHaveLength(4)
+    send('比较文件')
+    await screen.findByText('已收到，正在为你处理。')
+    press('编辑重发')
+    expect(screen.getByRole('textbox')).toHaveValue('比较文件')
+    send('重新比较')
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
+    const request = mockChat.mock.calls[1][0].message
+    expect(request).toContain('/uploads/3.txt')
+    expect(request).not.toContain('/uploads/4.txt')
+    expect(request).toContain('重新比较')
+  })
 })

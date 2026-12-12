@@ -2492,5 +2492,7 @@ export const english: Readonly<Record<string, string>> = {
   "文件上传失败，请稍后重试": "File upload failed, please try again later",
   "当前环境暂不支持上传文档": "Document upload is not supported in this environment",
   "部分文件读取失败，已跳过": "Some files could not be read and were skipped",
+  "单次最多附带 4 个文档，已跳过多余文件": "Up to 4 documents per message. Additional files skipped.",
+  "等待发送": "Queued",
   "单次最多附带 3 张图片，已保留前 3 张": "Up to 3 images per message; kept the first 3",
 }

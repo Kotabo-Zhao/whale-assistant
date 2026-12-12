@@ -1,0 +1,81 @@
+name: Chat fixes - Lite APK
+on:
+  push:
+    branches: [fix/chat-draft-queue]
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22.19.0'
+
+      - name: Set up pnpm
+        uses: pnpm/action-setup@v4
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '21'
+
+      - name: Set up Python 3.11 (for Chaquopy pip)
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Cache pnpm store
+        uses: actions/cache@v4
+        with:
+          path: ~/.local/share/pnpm/store
+          key: pnpm-${{ runner.os }}-${{ hashFiles('pnpm-lock.yaml') }}
+          restore-keys: |
+            pnpm-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web assets, lint, and vitest
+        run: |
+          pnpm run build
+          pnpm run lint
+          # 前端单测门禁（vitest）。scripts 契约（pnpm run test:scripts）留在本地，不进每日流水线。
+          pnpm test
+
+      - name: Sync Capacitor Android assets
+        run: pnpm run android:sync
+
+      - name: Set up Gradle & bootstrap wrapper
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Ensure gradle-wrapper.jar exists
+        run: |
+          if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
+            mkdir -p .wrapper-bootstrap
+            (cd .wrapper-bootstrap && touch settings.gradle && gradle wrapper --no-daemon)
+            cp .wrapper-bootstrap/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
+            rm -rf .wrapper-bootstrap
+          fi
+          chmod +x android/gradlew
+
+      - name: Run Android unit tests & build Lite APK
+        working-directory: android
+        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+
+      - name: Store test APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: whale-chat-debug
+          path: android/app/build/outputs/apk/debug/app-debug.apk
+          if-no-files-found: error
