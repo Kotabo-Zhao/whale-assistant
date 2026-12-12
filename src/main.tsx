@@ -11,6 +11,7 @@ import { applyCard, readCard } from './appearance'
 import './whale-studio-v2.css'
 import './whale-stitch-themes.css'
 import './whale-motion.css'
+import "./theme-finish.css"
 
 const root = document.getElementById('root')
 

@@ -1,0 +1,282 @@
+/* Keep the four visual languages aligned on a common mobile grid. */
+:root[data-style] .whale-chat-empty {
+  gap: clamp(10px, 1.65vh, 18px) !important;
+  padding-inline: 0 !important;
+}
+:root[data-style] .whale-chat-empty .whale-hero-stage {
+  position: relative;
+  isolation: isolate;
+  flex: none;
+  width: min(100%, 360px);
+  background: none;
+  padding: 0;
+}
+:root[data-style]:not([data-style=pixel]) .whale-chat-empty .whale-hero-stage {
+  height: clamp(108px, 17vh, 152px);
+}
+.theme-emblem {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+  inset: 0;
+  pointer-events: none;
+  z-index: -1;
+  color: var(--ink);
+}
+:root[data-style=cute] .whale-chat-empty .whale-hero-stage {
+  animation: none;
+}
+:root[data-style=cute] .whale-chat-empty .whale-hero-stage::before {
+  inset: 0 25%;
+}
+:root[data-style=phantom] .whale-hero-stage .whale-chat-hero-mark {
+  border: none !important;
+  background: transparent !important;
+  filter: drop-shadow(3px 4px 0 #050505);
+  transform: rotate(-8deg);
+}
+:root[data-style] .whale-chat-empty h2 {
+  font-size: clamp(21px, 6vw, 27px) !important;
+  font-weight: 760 !important;
+  line-height: 1.35 !important;
+  margin: 0 !important;
+  letter-spacing: .015em;
+}
+:root[data-style=simple] .whale-chat-empty h2 { font-weight: 560 !important; letter-spacing: -.035em }
+:root[data-style=phantom] .whale-chat-empty h2 {
+  transform: skew(-9deg) rotate(-2deg);
+  box-shadow: inset 0 -.28em #ffcb16;
+  margin-bottom: 6px !important;
+}
+:root[data-style=pixel] .whale-chat-empty h2 {
+  font-family: "Noto Serif CJK SC", serif !important;
+  letter-spacing: .055em;
+}
+:root[data-style] .whale-chat-empty .whale-quick-hub {
+  display: grid !important;
+  grid-template-columns: repeat(3, minmax(0,1fr));
+  width: 100% !important;
+  max-width: 480px !important;
+  gap: 8px !important;
+  margin: 0 !important;
+}
+:root[data-style] .whale-chat-empty .whale-hub-pill {
+  width: 100%;
+  min-width: 0 !important;
+  min-height: 44px !important;
+  justify-content: center;
+  gap: 5px !important;
+  padding: 6px 2px !important;
+  line-height: 1.35;
+  font-size: 13px !important;
+  white-space: normal !important;
+}
+:root[data-style] .whale-chat-empty .whale-starter-grid {
+  max-width: 480px !important;
+  gap: 12px !important;
+  margin-top: 3px !important;
+  counter-reset: shortcut;
+}
+:root[data-style] .whale-chat-empty .whale-starter-card {
+  flex-direction: row !important;
+  padding: 10px !important;
+  gap: 10px !important;
+  min-height: clamp(58px, 8.4vh, 78px) !important;
+  counter-increment: shortcut;
+}
+:root[data-style] .whale-starter-card strong {
+  font-size: 15px !important;
+  font-weight: 650 !important;
+  line-height: 1.35;
+}
+:root[data-style=cute] .whale-chat-empty .whale-hub-pill {
+  background: color-mix(in srgb, var(--surface) 88%, #4cb9ff) !important;
+  box-shadow: inset 0 0 0 1px #50a5e84d, 0 3px 0 #367bc21c;
+}
+:root[data-style=cute] .whale-starter-card .whale-starter-icon {
+  width: 34px !important;
+  height: 34px !important;
+}
+:root[data-style=simple] .whale-chat-empty .whale-starter-card {
+  justify-content: flex-start !important;
+  border-bottom: 0 !important;
+  border-top: 1px solid var(--line) !important;
+}
+:root[data-style=simple] .whale-chat-empty .whale-starter-card::before {
+  content: counter(shortcut,decimal-leading-zero);
+  color: var(--blue);
+  font: 600 11px ui-monospace,monospace;
+}
+:root[data-style=simple] .whale-chat-empty .whale-hub-pill { border-radius: 7px !important }
+:root[data-style=phantom] .whale-chat-empty .whale-starter-card {
+  background-image: linear-gradient(116deg, transparent 82%, #e9002014 82% 87%,transparent 87% 90%,#e9002026 90%) !important;
+  box-shadow: 4px 4px 0 #101014 !important;
+}
+:root[data-style=phantom] .whale-chat-empty .whale-starter-card:nth-child(even) {
+  box-shadow: 4px 4px 0 #e50029 !important;
+}
+:root[data-style=pixel] .whale-chat-empty .whale-starter-card {
+  background-image: linear-gradient(120deg,#ffffff10,#b98c281e) !important;
+}
+@media (max-width: 365px) {
+  :root[data-style] .whale-chat-empty .whale-hub-pill { flex-direction: column; gap: 3px !important }
+  :root[data-style] .whale-chat-empty .whale-starter-card { padding: 6px 3px !important; gap: 5px !important }
+}
+@media (max-height: 735px) {
+  :root[data-style] .whale-chat-empty { gap: 8px !important; padding-block: 4px !important }
+  :root[data-style=pixel] .whale-chat-empty .whale-hero-stage { max-width: 265px }
+  :root[data-style] .whale-chat-empty .whale-starter-card { min-height: 54px !important }
+}
+
+/* Reading surfaces, settings and controls */
+:root[data-style=pixel] .whale-pixel-diorama-canvas { height: auto; aspect-ratio: 192 / 86 }
+:root[data-style] .whale-chat-composer textarea {
+  line-height: 1.5 !important;
+  padding-block: 5px !important;
+  min-height: 34px;
+}
+:root[data-style] .whale-msg .whale-msg-bubble {
+  line-height: 1.72 !important;
+  overflow-wrap: anywhere;
+}
+.whale-markdown :is(h2,h3,h4) { margin-block: 1.1em .4em; line-height: 1.38 }
+.whale-markdown :is(h2,h3,h4):first-child { margin-top: 0 }
+.whale-markdown li + li { margin-top: .32em }
+.whale-markdown blockquote {
+  margin-inline: 0;
+  border-inline-start: 3px solid var(--blue);
+  padding: .4em .85em;
+  background-color: color-mix(in srgb,var(--blue) 6%,transparent);
+}
+:root[data-style] .whale-msg-bubble > [role=status] {
+  display: block;
+  margin-top: 4px;
+  font-size: .78em;
+  opacity: .86;
+}
+:root[data-style] .whale-session-select { min-height: 48px; gap: 8px }
+:root[data-style] .whale-session-select small { font-variant-numeric: tabular-nums }
+:root[data-style] :is(.settings-search,.whale-chat-composer):focus-within {
+  outline: 2px solid color-mix(in srgb,var(--blue) 62%,transparent) !important;
+  outline-offset: 2px;
+}
+:root[data-style] button:focus-visible { outline: 2px solid var(--blue) !important; outline-offset: 2px }
+:root[data-style] .management-copy strong { font-weight: 650 !important; line-height: 1.4 }
+:root[data-style] .management-copy small { line-height: 1.5; margin-top: 3px }
+:root[data-style] .account-group-toggle { min-height: 46px; gap: 8px }
+:root[data-style] .account-workspace .account-controls { margin-block: -4px }
+:root[data-style] .account-workspace { padding-bottom: calc(96px + env(safe-area-inset-bottom,0px)) !important }
+:root[data-style=cute] .management-list {
+  box-shadow: inset 0 0 0 1px #579fd83b, 0 4px 0 #175d9b18, 0 10px 22px #2156870a !important;
+}
+:root[data-style=cute] .management-row .management-icon {
+  border-radius: 14px !important;
+  box-shadow: inset 0 2px 2px #ffffff47, 0 2px 0 #2475a528;
+}
+:root[data-style=cute] .management-row:nth-child(4n+2) .management-icon { color: #e15368 !important; background: #ff879524 !important }
+:root[data-style=cute] .management-row:nth-child(4n+3) .management-icon { color: #bc7b0a !important; background: #ffbf2626 !important }
+:root[data-style=cute] .management-row:nth-child(4n) .management-icon { color: #0caa86 !important; background: #1dcc9426 !important }
+:root[data-style=cute] .account-group-toggle[aria-expanded=true] { box-shadow: 0 3px 0 #2575c735 !important }
+:root[data-style=simple] .management-list .management-icon {
+  color: var(--ink) !important;
+  background: transparent !important;
+  border: 1px solid var(--line);
+}
+:root[data-style=simple] .account-group-toggle[aria-expanded=true] { box-shadow: inset 0 -2px var(--blue) !important }
+:root[data-style=simple] .management-list .management-row { border-radius: 0 !important }
+:root[data-style=phantom] .account-workspace .settings-search,
+:root[data-style=phantom] .management-list {
+  border-radius: 0 !important;
+  border: 2px solid var(--ink) !important;
+  box-shadow: 4px 4px 0 #e50025 !important;
+}
+:root[data-style=phantom] .management-row .management-icon,
+:root[data-style=phantom] .account-group-toggle[aria-expanded=true] {
+  background: #ce0022 !important;
+  color: #fff !important;
+  border-radius: 0 !important;
+  transform: skew(-6deg);
+  box-shadow: 3px 3px 0 #101015 !important;
+}
+:root[data-style=phantom] .management-icon svg,
+:root[data-style=phantom] .account-group-toggle[aria-expanded=true] strong { color: #fff !important }
+:root[data-style=pixel] .account-workspace .settings-search,
+:root[data-style=pixel] .management-list {
+  border-radius: 0 !important;
+  outline: 1px solid #bc964d;
+  outline-offset: -4px;
+  box-shadow: 2px 3px 0 var(--px-shadow) !important;
+}
+:root[data-style=pixel] .account-group-toggle[aria-expanded=true] {
+  background: linear-gradient(#2f50ab,#132459) !important;
+  box-shadow: inset 0 0 0 2px #dabc73 !important;
+}
+:root[data-style=pixel] .account-group-toggle[aria-expanded=true] strong { color: white !important }
+:root[data-style=pixel] .management-row > svg:last-child { color: #bf9645; opacity: 1 }
+
+/* Entrance animations finish without holding transforms on scrolling containers. */
+@keyframes tide-rise {
+  0%,100% { transform: translateY(3px); opacity: .68 }
+  50% { transform: translateY(-6px); opacity: 1 }
+}
+@keyframes signal-sample {
+  0% { transform: scaleY(.08); opacity: .2 }
+  65% { transform: scaleY(1.25) }
+  100% { transform: scaleY(1) }
+}
+@keyframes ink-print {
+  from { opacity: .1; transform: scale(.56) rotate(-10deg) }
+  67% { transform: scale(1.04) rotate(1deg) }
+  to { transform: scale(1) }
+}
+@keyframes tool-arrive {
+  from { opacity: 0; translate: 0 9px }
+  to { opacity: 1; translate: 0 0 }
+}
+@keyframes tab-settle {
+  from { scale: .78 }
+  to { scale: 1 }
+}
+@keyframes sheet-reveal {
+  from { opacity: 0; translate: 0 -8px }
+  to { opacity: 1; translate: 0 0 }
+}
+@media (prefers-reduced-motion: no-preference) {
+  :root:not([data-power-profile=eco]) {
+    --arrival: cubic-bezier(.18,.8,.24,1);
+    --arrive-time: 245ms;
+  }
+  :root[data-style=cute] { --arrival: cubic-bezier(.24,1.55,.48,1); --arrive-time: 360ms }
+  :root[data-style=phantom] { --arrival: cubic-bezier(.06,1.3,.32,1); --arrive-time: 185ms }
+  :root[data-style=pixel] { --arrival: steps(5,end); --arrive-time: 240ms }
+  :root:not([data-power-profile=eco]) .tide-bubble { animation: tide-rise 4s ease-in-out infinite }
+  :root:not([data-power-profile=eco]) .scope-trace {
+    transform-origin: center;
+    transform-box: fill-box;
+    animation: signal-sample 480ms ease-out backwards;
+  }
+  :root:not([data-power-profile=eco]) .heist-burst {
+    transform-origin: center;
+    animation: ink-print 360ms cubic-bezier(.2,.8,.24,1);
+  }
+  :root:not([data-power-profile=eco]) .whale-chat-empty .whale-starter-card {
+    animation: tool-arrive var(--arrive-time) var(--arrival) backwards;
+  }
+  :root:not([data-power-profile=eco]) .whale-starter-grid .whale-starter-card:nth-child(2) { animation-delay: 42ms }
+  :root:not([data-power-profile=eco]) .whale-starter-grid .whale-starter-card:nth-child(3) { animation-delay: 84ms }
+  :root:not([data-power-profile=eco]) .whale-starter-grid .whale-starter-card:nth-child(4) { animation-delay: 126ms }
+  :root:not([data-power-profile=eco]) .bottom-navigation-item.is-active > :is(svg,img),
+  :root:not([data-power-profile=eco]) .account-group-toggle[aria-expanded=true] > :is(svg,img) {
+    animation: tab-settle var(--arrive-time) var(--arrival);
+  }
+  :root:not([data-power-profile=eco]) :is(.whale-sessions-drawer,.settings-directory,.whale-page-modal-card) {
+    animation: sheet-reveal var(--arrive-time) var(--arrival);
+  }
+  :root:not([data-power-profile=eco]) :is(.management-icon,.management-row > svg:last-child,.whale-starter-icon,.whale-hub-pill > img) {
+    transition: translate 165ms var(--arrival), scale 165ms var(--arrival);
+  }
+  :root:not([data-power-profile=eco]) .management-row:active > svg:last-child { translate: 3px 0 }
+  :root:not([data-power-profile=eco]) .management-row:active .management-icon,
+  :root:not([data-power-profile=eco]) .whale-starter-card:active .whale-starter-icon,
+  :root:not([data-power-profile=eco]) .whale-hub-pill:active > img { scale: .9 }
+}

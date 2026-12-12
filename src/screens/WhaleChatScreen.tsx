@@ -1,3 +1,4 @@
+import { ThemeEmblem } from "../components/ThemeEmblem"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import texmath from 'markdown-it-texmath'
@@ -1920,6 +1921,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         {settledMessages.length === 0 ? (
           <div className="whale-chat-empty">
             <div className="whale-hero-stage">
+              <ThemeEmblem style={style} />
               {isPixel ? (
                 <>
                   <PixelDioramaStage />

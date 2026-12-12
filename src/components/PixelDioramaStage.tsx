@@ -55,16 +55,26 @@ export function PixelDioramaStage() {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const [poseIdx, setPoseIdx] = useState(0)
   const [dark, setDark] = useState(isDarkTheme)
+  const [still, setStill] = useState(prefersReducedMotion)
   const poseIdxRef = useRef(poseIdx)
   poseIdxRef.current = poseIdx
   const renderRef = useRef<(() => void) | null>(null)
 
   useEffect(() => {
     if (typeof document === 'undefined' || typeof MutationObserver === 'undefined') return
-    const sync = () => setDark(isDarkTheme())
+    const media = window.matchMedia?.('(prefers-reduced-motion: reduce)')
+    const sync = () => {
+      setDark(isDarkTheme())
+      setStill(prefersReducedMotion() || document.documentElement.dataset.powerProfile === 'eco')
+    }
+    sync()
+    media?.addEventListener?.('change', sync)
     const observer = new MutationObserver(sync)
-    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
-    return () => observer.disconnect()
+    observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'data-power-profile'] })
+    return () => {
+      observer.disconnect()
+      media?.removeEventListener?.('change', sync)
+    }
   }, [])
 
   useEffect(() => {
@@ -86,7 +96,7 @@ export function PixelDioramaStage() {
       return img
     })
 
-    const reduced = prefersReducedMotion()
+    const reduced = still
     let tick = 0
     let rafId = 0
     let active = true
@@ -114,6 +124,29 @@ export function PixelDioramaStage() {
           }
         }
       })
+
+      // Two stepped coastlines and a narrow reflection on the water.
+      const skyDisc = isDark ? '#b3ddff' : '#ffcd77'
+      drawCtx.fillStyle = skyDisc
+      for (let dy = -9; dy <= 9; dy++) {
+        const radius = Math.round(Math.sqrt(90 - dy * dy))
+        drawCtx.fillRect(145 - radius, 34 + dy, radius * 2, 1)
+      }
+      for (let x = 0; x < w; x += 2) {
+        const ridge = Math.round(43 + 9 * Math.sin(x / 11) + 4 * Math.sin(x / 4) + 2 * Math.sin(x))
+        drawCtx.fillStyle = isDark ? '#324d91' : '#b7c7d1'
+        drawCtx.fillRect(x, ridge, 2, 61 - ridge)
+        const cliff = Math.round(54 + 5 * Math.sin(x / 8) - 12 * Math.pow(Math.abs(x - 96) / 96, 4))
+        drawCtx.fillStyle = isDark ? '#112259' : '#829bae'
+        drawCtx.fillRect(x, cliff, 2, 61 - cliff)
+      }
+      drawCtx.fillStyle = isDark ? '#172f66' : '#afced9'
+      drawCtx.fillRect(0, 61, w, h - 61)
+      for (let i = 0; i < 36; i++) {
+        drawCtx.fillStyle = i % 3 ? (isDark ? '#4261aa' : '#d6e4e3') : skyDisc
+        const x = i % 3 ? (i * 47) % w : 140 + Math.round(4 * Math.sin(i + tick / 26))
+        drawCtx.fillRect(x, 62 + (i * 7) % 23, 4 + i % 9, 1)
+      }
 
       // 2. Amano golden astral ring behind Whale Maid
       const cx = Math.floor(w / 2)
@@ -201,8 +234,9 @@ export function PixelDioramaStage() {
     }
 
     let lastDraw = 0
+    let visible = true
     const step = (now: number) => {
-      if (!active || inFrame) return
+      if (!active || !visible || inFrame) return
       inFrame = true
       if (!document.hidden && (lastDraw === 0 || now - lastDraw >= 115)) {
         lastDraw = now
@@ -225,14 +259,23 @@ export function PixelDioramaStage() {
       rafId = window.requestAnimationFrame(step)
     }
 
+    const observer = !reduced && typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(([entry]) => {
+        if (!active || entry.isIntersecting === visible) return
+        visible = entry.isIntersecting
+        if (visible) rafId = window.requestAnimationFrame(step)
+        else window.cancelAnimationFrame(rafId)
+      }) : null
+    observer?.observe(canvas)
     return () => {
+      observer?.disconnect()
       active = false
       renderRef.current = null
       if (rafId && typeof window.cancelAnimationFrame === 'function') {
         window.cancelAnimationFrame(rafId)
       }
     }
-  }, [])
+  }, [still])
 
   useEffect(() => {
     renderRef.current?.()
