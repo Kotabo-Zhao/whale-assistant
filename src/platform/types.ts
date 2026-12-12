@@ -2384,6 +2384,7 @@ export interface WhaleNativeChatRequest {
   images?: string[]
   /** 当前这条用户消息是会话里的第几条（从 1 计）。旧客户端不传。 */
   clientTurnIndex?: number
+  rebuildHistory?: boolean
   /** 上一条助手回合的 id，用来发现删除、编辑或重新生成。 */
   lastAssistantTurnId?: string
   /** 清空这个会话的原生转录，不发起对话。 */

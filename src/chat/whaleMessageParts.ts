@@ -34,6 +34,9 @@ export interface WhaleChatMessage {
   modelText?: string
   /** 发送给模型的完整原文（含已上传文档路径头），用于重试/重新生成时不丢失附件路径。 */
   submitText?: string
+  variants?: WhaleChatMessage[]
+  delivery?: "sending" | "queued" | "cancelled" | "unknown" | "failed"
+  favorite?: boolean
   files?: Array<{ fileName: string; absolutePath: string; bytes: number }>
   prompt?: string
   /** 本地确认或插话，没有进过模型上下文。 */

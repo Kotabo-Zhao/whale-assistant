@@ -89,7 +89,7 @@ jobs:
         run: |
           if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
             mkdir -p .wrapper-bootstrap
-            (cd .wrapper-bootstrap && gradle wrapper --no-daemon)
+            (cd .wrapper-bootstrap && touch settings.gradle && gradle wrapper --no-daemon)
             cp .wrapper-bootstrap/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
             rm -rf .wrapper-bootstrap
           fi
@@ -97,7 +97,7 @@ jobs:
 
       - name: Run Android unit tests & build Lite APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((10000 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
 
       - name: Prepare release artifacts
         id: meta
@@ -129,7 +129,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          TITLE="Whale Assistant Daily Build (${{ steps.meta.outputs.date }} · ${{ steps.meta.outputs.sha }})"
+          TITLE="Whale Assistant 1.0.0 Daily Build (${{ steps.meta.outputs.date }} · ${{ steps.meta.outputs.sha }})"
           NOTES=$(cat <<EOF
           ## 鲸鱼助手每日自动构建（Lite 纯原生版）
 
@@ -137,6 +137,11 @@ jobs:
           - **提交版本**：\`${{ steps.meta.outputs.sha }}\`
           - **安装包**：\`${{ steps.meta.outputs.apk }}\`（Kotlin + 内嵌 CPython 的原生 APK）
           - **校验文件**：\`SHA256SUMS.txt\`
+
+          ### 1.0.0 更新
+          - 本机会话搜索、归档、回收站、图片与草稿恢复。
+          - 回答版本切换、引用与收藏，新增工作台后台任务列表。
+          - 四套主题及等待动效更新。首次升级会迁移本地历史，请保留应用数据。
 
           ### 最近变更
           $(git log -n 8 --pretty=format:'- %h %s')
@@ -147,7 +152,7 @@ jobs:
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" release-out/* \
-              --title "$TITLE" \
+              --target "$GITHUB_SHA" --title "$TITLE" \
               --notes "$NOTES" \
               --prerelease
           fi

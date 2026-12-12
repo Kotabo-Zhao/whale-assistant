@@ -71,7 +71,7 @@ describe('WorkingIndicator', () => {
     expect(css).toContain('.whale-work-elapsed')
   })
 
-  it('keeps the live region and character mounted across ten signals', () => {
+  it('keeps the live region and character mounted across all signals', () => {
     const { container, rerender } = render(<WorkingIndicator active label="正在想" />)
     const line = screen.getByText('正在想')
     const character = container.querySelector('.whale-procedural-bot')
@@ -83,7 +83,7 @@ describe('WorkingIndicator', () => {
       expect(container.querySelector('.work-signal')).toHaveAttribute('aria-hidden', 'true')
       modes.add(container.querySelector('[data-work]')?.getAttribute('data-work'))
     }
-    expect(modes.size).toBe(10)
+    expect(modes.size).toBe(WORK_PHRASES.length)
   })
 
   it('handles category-only events and lets cancellation supersede approval', () => {

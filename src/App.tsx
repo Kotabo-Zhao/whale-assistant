@@ -5598,7 +5598,7 @@ export function App() {
       case 'assistant-memory':
         return <Suspense fallback={null}><CompanionWorkspace initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
       case 'assistant-tasks':
-        return <Suspense fallback={null}><AssistantTasks onOpenSession={() => setActiveView('whale-chat')} /></Suspense>
+        return <Suspense fallback={null}><AssistantTasks onOpenSession={id => { sessionStorage.setItem('whale.openSession', id); setActiveView('whale-chat') }} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>
       case 'tools':

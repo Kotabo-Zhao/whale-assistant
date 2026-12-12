@@ -71,7 +71,7 @@ jobs:
 
       - name: Run Android unit tests & build Lite APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((10000 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
 
       - name: Store test APK
         uses: actions/upload-artifact@v4

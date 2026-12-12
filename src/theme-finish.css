@@ -439,3 +439,71 @@
     animation: stop-halo 1.55s ease-out infinite;
   }
 }
+
+/* Workspace and local history */
+:root[data-style] .bottom-navigation {
+  grid-template-columns: repeat(4,minmax(0,1fr)) !important;
+  width: auto !important;
+  max-width: 540px !important;
+  gap: 2px !important;
+}
+:root[data-style] .bottom-navigation .bottom-navigation-item {
+  flex: 1 1 0 !important;
+  min-width: 0 !important;
+  flex-direction: column !important;
+  padding: 4px 1px !important;
+  gap: 2px !important;
+  min-height: 48px !important;
+  line-height: 1.2 !important;
+  font-size: 12px !important;
+}
+:root[data-style] .bottom-navigation-item :is(svg,img) { width: 21px !important; height: 21px !important }
+:root[data-style] .whale-chat-screen .whale-sessions-drawer {
+  position: absolute;
+  inset: max(64px,calc(env(safe-area-inset-top) + 58px)) 12px auto;
+  margin: 0 auto;
+  max-width: 520px;
+  max-height: 68dvh;
+  background: var(--surface) !important;
+  overflow: auto;
+  border-radius: var(--radius-card,14px) !important;
+  z-index: 30;
+}
+:root[data-style] .whale-sessions-list { min-height: 72px; max-height: 44dvh }
+.whale-sessions-list:empty::after {content:'—';text-align:center;padding:24px;color:var(--muted)}
+:root[data-style] .whale-sessions-list .whale-session-action { width: 32px; flex: none; padding: 2px; min-height: 40px }
+:root[data-style] .whale-sessions-list .whale-session-select { flex-direction:column;align-items:start;justify-content:center;gap:2px }
+.whale-session-select span { max-width:100% }
+.chat-controls,.chat-editions { display:flex;flex-wrap:wrap;align-items:center;gap:5px;color:var(--ink) }
+.chat-controls :is(button,select),.chat-editions button,.chat-older,.chat-progress button,.chat-warning,.history-recovery button {
+  color:var(--ink);background:var(--surface-muted);border:1px solid var(--line);padding:7px 9px;
+  border-radius:var(--radius-control,10px);font:inherit;font-size:13px;min-height:36px;
+}
+.chat-controls button[aria-pressed=true] { background:var(--blue); color:var(--on-accent,white) }
+.chat-editions { font-size:12px;font-variant-numeric:tabular-nums }
+.chat-editions button { font-size:18px; padding:2px 10px }
+.chat-progress,.history-recovery { color:var(--muted);font-size:13px;line-height:1.8;padding:8px }
+.chat-warning {border-color:#df8431}
+.archive-search {width:100%; min-height:42px; background:var(--surface-muted);border:1px solid var(--line);color:var(--ink);padding:8px 12px;border-radius:var(--radius-control,10px)}
+.whale-chat-stream { overflow-anchor:none }
+.whale-chat-stream article:focus {outline:2px solid var(--blue);outline-offset:2px}
+.chat-photo {background:none;border:0;padding:0}
+.image-lightbox {position:fixed;inset:0;z-index:120;background:#090a0fee;overflow:auto;display:grid;align-items:center;justify-items:start}
+.image-lightbox button {position:fixed;right:16px;top:max(24px,env(safe-area-inset-top));background:#21242d;color:white;border-radius:24px;border:1px solid #ffffff77;padding:10px 18px}
+.image-lightbox img {width:100vw;max-height:100dvh;object-fit:contain}
+.image-lightbox .zoom {width:200vw;max-width:none;max-height:none}
+.review-voice {display:flex;align-items:center;gap:6px;font-size:12px;color:var(--muted)}
+.review-voice input {width:17px;height:17px;accent-color:var(--blue)}
+.whale-sessions-drawer .chat-controls button {padding:6px;font-size:12px}
+:root[data-style] .whale-sessions-list li { padding-inline:0 }
+@media (max-width:899px) {
+  :root[data-style=cute] .bottom-navigation { width:min(360px,calc(100% - 24px)) !important }
+  :root[data-style=cute] .whale-chat-composer-wrap {padding-bottom:calc(76px + env(safe-area-inset-bottom,0px)) !important}
+}
+@keyframes upload-lift { 0%,100%{transform:translateY(2px)} 55%{transform:translateY(-3px)} }
+@keyframes file-print { from {stroke-dashoffset:12} to {stroke-dashoffset:0} }
+@media (prefers-reduced-motion:no-preference) {
+  :root:not([data-power-profile=eco]) [data-work=upload].is-shimmering .work-signal path:last-child {animation:upload-lift 1.2s var(--rhythm) infinite}
+  :root:not([data-power-profile=eco]) [data-work=dictate].is-shimmering .work-signal rect {animation:voice-wave 1s var(--rhythm) infinite}
+  :root:not([data-power-profile=eco]) [data-work=document].is-shimmering .work-signal path:last-child {stroke-dasharray:12;animation:file-print 1.4s var(--rhythm) infinite alternate}
+}

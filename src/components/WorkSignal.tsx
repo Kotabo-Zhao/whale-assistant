@@ -1,6 +1,9 @@
 import { signals, type WorkPhrase } from '../chat/workingStatus'
 
 const art = {
+  upload: <><path d="M5 20v6h28v-6"/><path d="M19 19V6m-7 7 7-7 7 7"/></>,
+  dictate: <><path d="M6 12v3a8 8 0 0 0 16 0v-3M14 23v5M9 28h10"/><rect x="11" y="4" width="6" height="14" rx="3"/><path d="M27 10h6m-6 6h8m-8 6h4"/></>,
+  document: <><path d="M9 3h13l7 7v19H9zM22 3v7h7"/><path d="M14 15h10m-10 5h10m-10 5h6"/></>,
   think: <>{[5, 12, 19, 26, 33].map((x, i) =>
     <path key={x} d={`M${x} ${9+Math.abs(2-i)*2}v${14-Math.abs(2-i)*4}`} style={{ animationDelay: `${i * 100}ms` }} />)}</>,
   search: <><path opacity=".4" d="M4 9h14M4 16h10M4 23h18"/><g><circle cx="23" cy="14" r="7"/><path d="m28 19 6 6"/></g></>,

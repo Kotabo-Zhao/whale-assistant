@@ -1,10 +1,10 @@
-# Release Checklist（`0.6.0-whale.1` Lite 纯原生版）
+# Release Checklist（`1.0.0` Lite 纯原生版）
 
 本清单对应 **Whale Assistant**（内嵌 Chaquopy CPython 3.11，单 APK 约 63 MB）。仓库只构建这一种 APK。发版或合并关键改动前，按以下条目逐项核验。
 
 ## 1. 版本与自动化 CI 门禁
 
-- **版本一致性**：确认 `package.json` 的 `version` 与 `android/app/build.gradle` 的 `versionName` 一致（当前 `0.6.0-whale.1`），`versionCode` 递增（每日构建通过 `-PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER))` 自动递增）。
+- **版本一致性**：确认 `package.json` 的 `version` 与 `android/app/build.gradle` 的 `versionName` 一致（当前 `1.0.0`），`versionCode` 递增（每日构建通过 `-PwhaleVersionCode=$((10000 + GITHUB_RUN_NUMBER))` 自动递增）。
 - **前端构建与静态检查**：
   ```bash
   pnpm install --frozen-lockfile
@@ -58,3 +58,13 @@
 
 - **无依赖桌面/移动视口布局回归**：启动 `pnpm run preview -- --port 4173 --strictPort` 后运行 `node scripts/check-mobile-layout-cdp.mjs`，检查 363×800 / 800×363 / 1280×900 视口与浅深主题无横向溢出。
 - **真机仪器化测试**：连接测试机后在 `android/` 运行 `./gradlew connectedDebugAndroidTest`。
+
+## 1.0.0 升级检查
+
+- 在旧版本中准备聊天和带文档的消息，原地升级。用搜索定位旧消息，重启后核对标题、顺序和内容。旧版本已经裁掉的消息和未存盘的图片无法补回。
+- 发送 23 轮并创建 25 个会话。向上加载更早消息，复查第一页和最早的会话。归档、恢复、移入回收站、还原、确认永久删除分别验证。
+- 选择两张不同图片，保存草稿并重启。发送后再次重启，检查预览和编辑重发。文档保存的是原生文件引用，需核实原文件仍可用。
+- 重新生成第一轮，检查请求只带该问题之前的上下文。失败时旧回答仍在，成功后切换版本并发起下一轮，核实上下文重建。
+- 待发送或发送中强制终止进程，复查恢复后显示状态未知，不能自动重复执行。停止无响应时确认“退出等待”不会声称任务已经停止。
+- 录音中检查会话锁定，开启转写后先编辑，验证无需直接发送。核对工作台后台任务、状态筛选、停止指定任务和返回原会话。
+- 旧版本无法读取新 IndexedDB 历史。回退前请保留应用数据，切勿卸载或清除存储。验证相同签名升级和本地历史迁移后再面向正式渠道推送。

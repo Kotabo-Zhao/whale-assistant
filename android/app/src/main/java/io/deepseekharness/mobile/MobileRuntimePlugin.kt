@@ -5141,6 +5141,7 @@ class MobileRuntimePlugin : Plugin() {
                             control = control,
                             images = images,
                             clientTurnIndex = clientTurnIndex,
+                            rebuildHistory = call.getBoolean("rebuildHistory", false) == true,
                             lastAssistantTurnId = lastAssistantTurnId,
                             resetSession = resetSession,
                             assistantTurnId = requestId,

@@ -1,4 +1,4 @@
-import { History, MessageSquare, Settings2 } from 'lucide-react'
+import { ListTodo, Hammer, History, MessageSquare, Settings2 } from 'lucide-react'
 import grokMark from '../assets/whale-grok-mark.png'
 import whaleChanBadge from '../assets/whale-chan-badge.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
@@ -13,9 +13,11 @@ interface AppSidebarProps {
   onNavigate: (view: AppView) => void
 }
 
-/** 主路径只留对话和设置。资料、任务、工具从对话快捷入口和「我的 → 日常」进入。 */
+/** 移动端与侧栏共享四个主要入口。 */
 const destinations: ReadonlyArray<{ view: AppView; label: string; Icon: typeof MessageSquare; cuteIcon: CuteIconName }> = [
   { view: 'whale-chat', label: '对话', Icon: MessageSquare, cuteIcon: 'chat' },
+  { view: 'assistant-tasks', label: '工作台', Icon: ListTodo, cuteIcon: 'tasks' },
+  { view: 'tools', label: '工坊', Icon: Hammer, cuteIcon: 'workshop' },
   { view: 'settings', label: '我的', Icon: Settings2, cuteIcon: 'me' },
 ]
 

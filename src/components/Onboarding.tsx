@@ -40,6 +40,7 @@ export function Onboarding({
   const [saveFailed, setSaveFailed] = useState(false)
   const [keyLength, setKeyLength] = useState(0)
   const [keyCleaned, setKeyCleaned] = useState(false)
+  const [unmask, setUnmask] = useState(false)
   const [showKey, setShowKey] = useState(false)
   const keyInput = useRef<HTMLInputElement | null>(null)
   const savePending = useRef(false)
@@ -115,7 +116,7 @@ export function Onboarding({
               <span>DeepSeek API Key</span>
               <input
                 ref={keyInput}
-                type="text"
+                type={unmask ? 'text' : 'password'}
                 inputMode="text"
                 autoComplete="off"
                 autoCapitalize="none"
@@ -135,6 +136,7 @@ export function Onboarding({
                 onBlur={event => syncApiKey(event.currentTarget)}
               />
             </label>
+            <button type="button" className="button button-secondary" onClick={() => setUnmask(!unmask)}>{unmask ? t('隐藏密钥') : t('显示密钥')}</button>
             {keyCleaned && <p className="onboarding-status">{t('已自动去掉空格、换行与引号。')}</p>}
             <button className="button button-primary" type="submit" disabled={busy !== null || saving || settings === null || onSaveSettings === undefined || keyLength === 0}>
               <KeyRound size={18} />{t('保存 API Key')}

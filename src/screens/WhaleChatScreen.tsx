@@ -1,3 +1,4 @@
+import { alternate, openArchive, selectAnswer, type Archive, type Draft } from '../chat/archive'
 import { ThemeEmblem } from "../components/ThemeEmblem"
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
@@ -76,6 +77,10 @@ export interface WhaleChatSession {
   updatedAt: number
   messages: WhaleChatMessage[]
   /** 已经交给模型的用户轮次。不随界面裁剪回退，用来保持转录只追加。 */
+  pinned?: boolean
+  rebuildHistory?: boolean
+  archived?: boolean
+  trashed?: boolean
   modelTurn?: number
 }
 
@@ -190,7 +195,6 @@ async function compressImageToDataUrl(file: File, maxEdge = 1024): Promise<strin
 const LEGACY_STORAGE_KEY = 'whale.nativeChatHistory.v1'
 const SESSIONS_STORAGE_KEY = 'whale.nativeChatSessions.v2'
 const ACTIVE_SESSION_KEY = 'whale.nativeChatActiveSession.v2'
-type Draft = { text: string; images: string[]; files: NonNullable<WhaleChatMessage['files']> }
 const emptyDraft: Draft = { text: '', images: [], files: [] }
 type FollowUp = { sessionId: string; message: WhaleChatMessage; ready: boolean }
 
@@ -207,8 +211,6 @@ function editableDraft(message: WhaleChatMessage): Draft {
   }
 }
 
-const MAX_SESSIONS = 24
-const MAX_MESSAGES_PER_SESSION = 40
 
 function receiptTitle(label: string | undefined, fallback: string, tool: string): string {
   const clean = (label || '').trim()
@@ -358,7 +360,7 @@ function loadSessions(): WhaleChatSession[] {
     if (raw) {
       const parsed: unknown = JSON.parse(raw)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        return (parsed as WhaleChatSession[]).slice(0, MAX_SESSIONS).map(session => ({
+        return (parsed as WhaleChatSession[]).map(session => ({
           ...session,
           messages: (session.messages ?? []).map(migrateStoredMessage).filter((item): item is WhaleChatMessage => item !== null),
         }))
@@ -368,7 +370,7 @@ function loadSessions(): WhaleChatSession[] {
     if (legacy) {
       const parsed: unknown = JSON.parse(legacy)
       if (Array.isArray(parsed) && parsed.length > 0) {
-        const msgs = parsed.map(migrateStoredMessage).filter((item): item is WhaleChatMessage => item !== null).slice(-MAX_MESSAGES_PER_SESSION)
+        const msgs = parsed.map(migrateStoredMessage).filter((item): item is WhaleChatMessage => item !== null)
         const firstUser = msgs.find(m => m.role === 'user')?.text.trim()
         return [createSession(firstUser ? firstUser.slice(0, 18) : '历史对话', msgs)]
       }
@@ -407,15 +409,47 @@ function splitNaturalBubbles(md: string): string[] {
   return parts
 }
 
-export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleChatScreenProps) {
+export function WhaleChatScreen(props: WhaleChatScreenProps) {
+  const [archive, setArchive] = useState<Archive | null>()
+  const [attempt, retry] = useState(0)
+  useEffect(() => {
+    if (typeof indexedDB === 'undefined') return
+    let closed = false
+    let handle: Archive | undefined
+    void openArchive().then(db => {
+      if (closed) db.close()
+      else { handle = db; setArchive(db) }
+    }).catch(() => { if (!closed) setArchive(null) })
+    return () => { closed = true; handle?.close() }
+  }, [attempt])
+  if (typeof indexedDB !== 'undefined' && !archive) {
+    return <section className="history-recovery" role="status">{archive === null
+      ? <button onClick={() => { setArchive(undefined); retry(n => n + 1) }}>{t('记录读取失败，点击重试')}</button>
+      : t('正在读取对话')}</section>
+  }
+  return <ChatView {...props} archive={archive ?? undefined} />
+}
+
+function ChatView({ bridge, onNavigate, isVisible = true, archive }: WhaleChatScreenProps & { archive?: Archive }) {
   const style = useInterfaceStyle()
   const isPhantom = style === 'phantom'
   const isPixel = style === 'pixel'
   const activeAvatar = isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : pokemonWhaleAvatar)
   const heroMark = style === 'simple' ? grokMark : activeAvatar
-  const [sessions, setSessions] = useState<WhaleChatSession[]>(loadSessions)
-  const [activeId, setActiveId] = useState<string>(() => loadActiveSessionId(sessions))
+  const [sessions, setSessions] = useState<WhaleChatSession[]>(() => archive?.initial?.sessions ?? loadSessions())
+  const [activeId, setActiveId] = useState<string>(() => archive?.initial?.activeSessionId ?? loadActiveSessionId(sessions))
   const resetStreamFrameRef = useRef<(() => void) | null>(null)
+  const [historyError, setHistoryError] = useState(false)
+  const [query, setQuery] = useState('')
+  const [tab, setTab] = useState<'chats' | 'archive' | 'results' | 'trash'>('chats')
+  const [pageSize, setPageSize] = useState(40)
+  const [preview, setPreview] = useState('')
+  const [actions, setActions] = useState('')
+  const [startingVoice, setStartingVoice] = useState(false)
+  const [reviewVoice, setReviewVoice] = useState(() => localStorage.getItem('whale.voice.review') === '1')
+  const [deleting, setDeleting] = useState('')
+  const [uploading, setUploading] = useState(false)
+  const [cancelStalled, setCancelStalled] = useState(false)
   const [sessionsOpen, setSessionsOpen] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [liveMood, setLiveMood] = useState<{ mood: string; moodLabel: string; bondLevel: number; interactions: number } | null>(null)
@@ -508,7 +542,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [slashOpen, setSlashOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  const [drafts, setDrafts] = useState<Record<string, Draft>>({})
+  const [drafts, setDrafts] = useState<Record<string, Draft>>(archive?.initial?.drafts ?? {})
   const draft = drafts[activeId] ?? emptyDraft
   const { text: input, images: pendingImages, files: pendingFiles } = draft
   // 异步上传完成时仍写回发起选择的会话。
@@ -546,7 +580,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
   const overlayHistoryPushedRef = useRef(false)
-  const anyOverlayOpen = sessionsOpen || workspaceOpen || openPage !== null || slashOpen
+  const anyOverlayOpen = !!preview || sessionsOpen || workspaceOpen || openPage !== null || slashOpen
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const [syncedBondStage, setSyncedBondStage] = useState('')
   const activeRequestRef = useRef<string | null>(null)
@@ -616,13 +650,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       if (!overlayHistoryPushedRef.current) return
       overlayHistoryPushedRef.current = false
       if (openPage !== null) { setOpenPage(null); return }
+      if (preview) { setPreview(''); return }
       if (workspaceOpen) { setWorkspaceOpen(false); return }
       if (sessionsOpen) { setSessionsOpen(false); return }
       if (slashOpen) { setSlashOpen(false); return }
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [openPage, workspaceOpen, sessionsOpen, slashOpen])
+  }, [openPage, workspaceOpen, sessionsOpen, slashOpen, preview])
 
   useEffect(() => {
     const onTakeover = (ev: Event) => {
@@ -824,41 +859,61 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const messages = currentSession.messages
   // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
   // 避免流式气泡画在后发的用户消息上面。
+  const locked = sending || startingVoice || recording || transcribing || uploading || followUps.length > 0
+  const matching = useMemo(() => {
+    if (!sessionsOpen) return []
+    const term = query.trim().toLowerCase()
+    return sessions.filter(s => (!!s.trashed === (tab === 'trash')) && (tab === 'trash' || tab === 'results' || !!s.archived === (tab === 'archive')) &&
+      (!term || s.title.toLowerCase().includes(term) || s.messages.some(m => m.text.toLowerCase().includes(term))))
+      .sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
+  }, [sessions, sessionsOpen, tab, query])
   const transcript = useMemo(() => orderTranscript([
-    ...messages.map(message => ({
+    ...messages.slice(-pageSize).map(message => ({
       id: message.id,
       role: message.role,
       message,
     })),
     ...(sending ? [{ id: 'live-assistant', role: 'assistant' as const, open: true }] : []),
-  ]), [messages, sending])
+  ]), [messages, sending, pageSize])
   const settledMessages = transcript.flatMap(row => (row.message ? [row.message] : []))
   const showLiveReply = transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
 
-  const latestPersistRef = useRef({ sessions, activeSessionId: currentSession.id })
-  latestPersistRef.current = { sessions, activeSessionId: currentSession.id }
-  const flushSessionsToStorage = useCallback(() => {
-    try {
-      const { sessions: list, activeSessionId } = latestPersistRef.current
-      // 图片 Base64 仅保留在当前内存会话中，避免撑爆 WebView 5MB localStorage 配额导致后续会话丢失
-      const compactSessions = list.slice(0, MAX_SESSIONS).map(s => ({
-        ...s,
-        messages: s.messages.map(m => {
-          const next = { ...m, images: undefined, reasoning: undefined, reasoningMs: undefined }
-          return next
-        }),
-      }))
-      window.localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(compactSessions))
-      window.localStorage.setItem(ACTIVE_SESSION_KEY, activeSessionId)
-    } catch {
-      // Ignore storage quota errors.
-    }
-  }, [])
   useEffect(() => {
-    const timer = window.setTimeout(flushSessionsToStorage, 320)
+    if (!isVisible) return
+    const owner = sessionStorage.getItem('whale.openSession')
+    if (!owner) return
+    sessionStorage.removeItem('whale.openSession')
+    const target = sessions.find(s => s.id === owner && !s.trashed)
+    if (target && !locked) setActiveId(target.id)
+    else setUploadNotice(locked ? t('请先结束当前操作再切换会话') : t('未找到原会话，请在历史中查找'))
+  }, [isVisible, sessions, locked])
+
+  const latestPersistRef = useRef({ sessions, activeSessionId: currentSession.id, drafts })
+  latestPersistRef.current = { sessions, activeSessionId: currentSession.id, drafts }
+  const flushSessionsToStorage = useCallback(() => {
+    const snapshot = latestPersistRef.current
+    if (archive) {
+      void archive.save(snapshot).then(() => {
+        setHistoryError(false)
+        // Retire legacy copies only after the replacement transaction commits.
+        for (const key of [SESSIONS_STORAGE_KEY, LEGACY_STORAGE_KEY]) {
+          const raw = window.localStorage.getItem(key)
+          if (raw && Array.isArray(JSON.parse(raw))) window.localStorage.removeItem(key)
+        }
+      }).catch(() => setHistoryError(true))
+      return
+    }
+    try {
+      localStorage.setItem(SESSIONS_STORAGE_KEY, JSON.stringify(snapshot.sessions))
+      localStorage.setItem(ACTIVE_SESSION_KEY, snapshot.activeSessionId)
+    } catch { setHistoryError(true) }
+  }, [archive])
+  useEffect(flushSessionsToStorage, [sessions, currentSession.id, flushSessionsToStorage])
+  useEffect(() => {
+    const timer = window.setTimeout(flushSessionsToStorage, 220)
     return () => window.clearTimeout(timer)
-  }, [sessions, currentSession.id, flushSessionsToStorage])
+  }, [drafts, flushSessionsToStorage])
   useEffect(() => {
     const onHide = () => { if (document.visibilityState === 'hidden') flushSessionsToStorage() }
     window.addEventListener('pagehide', flushSessionsToStorage)
@@ -871,6 +926,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }, [flushSessionsToStorage])
 
   const autoFollowRef = useRef(true)
+  useLayoutEffect(() => {
+    autoFollowRef.current = true
+    setPageSize(40)
+    setActions('')
+    setPreview('')
+  }, [activeId])
   const programmaticUntilRef = useRef(0)
   const lastUserTouchRef = useRef(0)
   const touchStartYRef = useRef<number | null>(null)
@@ -988,7 +1049,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const updateSessionMessages = (sessionId: string, updater: (prev: WhaleChatMessage[]) => WhaleChatMessage[], autoTitle?: string, modelTurn?: number) => {
     setSessions(prev => prev.map(session => {
       if (session.id !== sessionId) return session
-      const nextMsgs = updater(session.messages).slice(-MAX_MESSAGES_PER_SESSION)
+      const nextMsgs = updater(session.messages)
       const nextTitle = autoTitle && (session.title === '新对话' || session.title.trim() === '')
         ? autoTitle.slice(0, 18)
         : session.title
@@ -997,7 +1058,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         title: nextTitle,
         updatedAt: Date.now(),
         messages: nextMsgs,
-        ...(typeof modelTurn === 'number' ? { modelTurn } : {}),
+        ...(typeof modelTurn === 'number' ? { modelTurn, rebuildHistory: false } : {}),
       }
     }))
   }
@@ -1030,7 +1091,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           return {
             ...session,
             updatedAt: Date.now(),
-            messages: [...session.messages, pushed].slice(-MAX_MESSAGES_PER_SESSION),
+            messages: [...session.messages, pushed],
           }
         })
       })
@@ -1041,10 +1102,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }, [activeId, bridge])
 
   const startNewSession = () => {
+    if (locked) return
+    setQuery('')
+    setTab('chats')
     setFollowUps([])
-    if (sending) {
-      void cancelCurrentTurn()
-    }
+
     resetStreamFrameRef.current?.()
     activeRequestRef.current = null
     livePartsRef.current = []
@@ -1060,14 +1122,15 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     petSyncCursorRef.current = now
     try { window.localStorage.setItem('whale.petSyncCursor.v1', String(now)) } catch { /* ignore */ }
     const fresh = createSession()
-    setSessions(prev => [fresh, ...prev].slice(0, MAX_SESSIONS))
+    setSessions(prev => [fresh, ...prev])
     setActiveId(fresh.id)
     setSessionsOpen(false)
     setSlashOpen(false)
   }
 
   const deleteSession = (id: string) => {
-    if (sending || followUps.length) return
+    if (locked) return
+    setDeleting('')
     delete turnIndexRef.current[id]
     void bridge.whaleNativeChat({ message: '', sessionId: id, resetSession: true }).catch(() => undefined)
     setSessions(prev => {
@@ -1079,6 +1142,24 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       }
       if (activeId === id) setActiveId(remaining[0].id)
       return remaining
+    })
+  }
+
+  const focusMessage = (session: WhaleChatSession, index: number) => {
+    if (locked) return
+    setActiveId(session.id)
+    setSessionsOpen(false)
+    setSlashOpen(false)
+    const id = session.messages[index]?.id
+    if (!id) return
+    window.requestAnimationFrame(() => {
+      autoFollowRef.current = false
+      setPageSize(Math.max(40, session.messages.length - index + 3))
+      window.requestAnimationFrame(() => {
+        const row = document.getElementById('chat-' + id)
+        row?.scrollIntoView?.({ block: 'center' })
+        row?.focus({ preventScroll: true })
+      })
     })
   }
 
@@ -1128,7 +1209,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         }
         setSessions(prev => {
           if (prev.length === 0) return prev
-          const defaultTargetId = prev[0].id
+          const inboxId = 'pet-inbox'
+          const defaultTargetId = inboxId
           const bySession = new Map<string, typeof petRows>()
           for (const row of petRows) {
             const rowSessionId = typeof row.sessionId === 'string' && prev.some(s => s.id === row.sessionId)
@@ -1138,7 +1220,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             bucket.push(row)
             bySession.set(rowSessionId, bucket)
           }
-          return prev.map(sess => {
+          const targets = bySession.has(inboxId) && !prev.some(s => s.id === inboxId)
+            ? [...prev, { ...createSession(t('桌宠收件箱')), id: inboxId }] : prev
+          return targets.map(sess => {
             const incoming = bySession.get(sess.id)
             if (!incoming || incoming.length === 0) return sess
             const seenIds = new Set(sess.messages.map(m => m.id))
@@ -1158,7 +1242,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               additions.push({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: atMs })
             }
             if (additions.length === 0) return sess
-            return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions].slice(-MAX_MESSAGES_PER_SESSION) }
+            return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions] }
           })
         })
       } catch { /* ignore in browser */ }
@@ -1230,15 +1314,24 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     return () => window.clearInterval(timer)
   }, [bridge, isVisible])
 
+  useEffect(() => {
+    if (!sending || streamingPhase !== 'cancelling') { setCancelStalled(false); return }
+    const timer = setTimeout(() => setCancelStalled(true), 8000)
+    return () => clearTimeout(timer)
+  }, [sending, streamingPhase])
+
   const cancelCurrentTurn = async (): Promise<void> => {
     const reqId = activeRequestRef.current
     if (!reqId) return
+    updateSessionMessages(activeId, prev => prev.map(m => m.delivery === 'queued'
+      ? { ...m, delivery: 'cancelled', local: true } : m))
     setFollowUps([])
     setStreamingPhase('cancelling')
     try {
-      await bridge.whaleNativeChatCancel?.({ requestId: reqId, scope: 'foreground' })
+      const res = await bridge.whaleNativeChatCancel?.({ requestId: reqId, scope: 'foreground' })
+      if (!res?.ok && activeRequestRef.current === reqId) setCancelStalled(true)
     } catch {
-      // Ignore cancel bridge errors.
+      if (activeRequestRef.current === reqId) setCancelStalled(true)
     }
   }
 
@@ -1352,6 +1445,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   }
 
   const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string; composer?: boolean; queuedId?: string }): Promise<void> => {
+    if (options?.composer && (startingVoice || uploading || transcribing || recording)) return
     const attachedImages = overrideImages ?? (options?.composer ? pendingImages : [])
     const attachedDocs = options?.composer ? pendingFiles : []
     const baseText = raw.trim() || (
@@ -1407,6 +1501,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         submitText: docHeader ? text : undefined,
         files: attachedDocs.length ? attachedDocs : undefined,
         prompt: attachedDocs.length ? baseText : undefined,
+        delivery: 'queued',
         steered: true,
         local: true,
       }
@@ -1422,6 +1517,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       try {
         delivered = Boolean((await bridge.whaleNativeChatSteer?.({ requestId: reqId, message: text }))?.steered)
       } catch { /* 原生插话失败，保留原始消息排队重发 */ }
+      if (delivered) updateSessionMessages(targetSessionId, prev => prev.map(m =>
+        m.id === steerMsg.id && m.delivery === 'queued' ? { ...m, delivery: undefined } : m))
       setFollowUps(old => delivered
         ? old.filter(item => item.message.id !== steerMsg.id)
         : old.map(item => item.message.id === steerMsg.id ? { ...item, ready: true } : item))
@@ -1432,6 +1529,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     awaitingAckAtRef.current = Date.now()
     const userMsg: WhaleChatMessage = {
       id: `u-${Date.now()}`,
+      delivery: 'sending',
       role: 'user',
       text: displayText,
       submitText: docHeader ? text : undefined,
@@ -1444,10 +1542,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (options?.skipAppendUser) {
       if (options.queuedId) {
         updateSessionMessages(targetSessionId, prev => prev.map(m => m.id === options.queuedId
-          ? { ...m, local: false, steered: false, turnId: userMsg.turnId } : m))
-      }
-      if (options.replaceAssistantId) {
-        updateSessionMessages(targetSessionId, prev => prev.filter(m => m.id !== options.replaceAssistantId))
+          ? { ...m, local: false, steered: false, delivery: "sending" } : m))
       }
     } else {
       updateSessionMessages(targetSessionId, prev => [...prev, userMsg], baseText)
@@ -1461,22 +1556,28 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     livePartsRef.current = []
     setLiveParts([])
     activeRequestRef.current = requestId
+    const replaceId = options?.replaceAssistantId
+    const replyIndex = replaceId ? messages.findIndex(m => m.id === replaceId) : -1
+    const parent = messages.slice(0, replyIndex).reverse().find(m => m.role === 'user' && !m.steered)
+    const prior = replaceId && parent ? messages.slice(0, messages.indexOf(parent)) : messages
+    const deliveryId = options?.queuedId ?? userMsg.id
     try {
       const previousTurn = turnIndexRef.current[targetSessionId] ?? currentSession.modelTurn ?? null
-      const nativeHistory = buildNativeHistoryRequest(messages, previousTurn)
+      const nativeHistory = buildNativeHistoryRequest(prior, replaceId ? null : previousTurn)
       const thinkingEffort = explicitThinkingEffort()
       const result = await bridge.whaleNativeChat({
         message: text,
         history: nativeHistory.sendHistory ? nativeHistory.history : undefined,
-        sessionId: targetSessionId,
+        sessionId: replaceId ? requestId : targetSessionId,
         requestId,
         images: attachedImages.length > 0 ? attachedImages : undefined,
         clientTurnIndex: nativeHistory.clientTurnIndex,
+        rebuildHistory: !replaceId && currentSession.rebuildHistory,
         lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
-      if (activeRequestRef.current !== requestId && activeRequestRef.current !== null) return
-      if (!result.cancelled) {
+      if (activeRequestRef.current !== requestId) return
+      if (!result.cancelled && !replaceId) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       }
       const replyId = `a-${Date.now()}`
@@ -1497,9 +1598,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           window.localStorage.setItem('whale.reportPages.v1', JSON.stringify(pages))
         } catch { /* ignore quota */ }
       }
-      updateSessionMessages(targetSessionId, prev => [
-        ...prev,
-        {
+      const reply: WhaleChatMessage = {
           id: replyId,
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
@@ -1515,8 +1614,19 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           cacheHitRatio: result.cacheHitRatio,
           prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
-        },
-      ], undefined, result.cancelled ? undefined : nativeHistory.clientTurnIndex)
+      }
+      if (replaceId) {
+        if (!result.cancelled && result.reply.trim()) {
+          delete turnIndexRef.current[targetSessionId]
+          setSessions(old => old.map(s => s.id !== targetSessionId ? s : { ...s, modelTurn: undefined, rebuildHistory: true,
+            updatedAt: Date.now(), messages: s.messages.map(m => m.id !== replaceId ? m : m.error ? reply : alternate(m, reply)) }))
+        }
+      } else {
+        updateSessionMessages(targetSessionId, prev => [
+          ...prev.map(m => m.id !== deliveryId ? m : { ...m, delivery: result.cancelled ? 'cancelled' as const : undefined, local: !!result.cancelled }),
+          reply,
+        ], undefined, result.cancelled ? undefined : nativeHistory.clientTurnIndex)
+      }
       if (!result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
@@ -1527,13 +1637,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         }).catch(() => {})
       }
     } catch (error) {
-      if (activeRequestRef.current !== requestId && activeRequestRef.current !== null) return
+      if (activeRequestRef.current !== requestId) return
       const reason = error instanceof Error ? error.message : String(error)
       const friendly = friendlyError(reason)
+      if (replaceId) { setUploadNotice(friendly.text); return }
       updateSessionMessages(targetSessionId, prev => [
-        ...prev,
+        ...prev.map(m => m.id === deliveryId ? { ...m, local: true, delivery: 'failed' as const } : m),
         {
-          id: `e-${Date.now()}`,
+          id: `e-${Date.now()}`, local: true,
           role: 'assistant',
           text: friendly.text,
           parts: [{ kind: 'final', text: friendly.text }],
@@ -1541,6 +1652,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         },
       ])
     } finally {
+      if (replaceId) void bridge.whaleNativeChat({ message: '', sessionId: requestId, resetSession: true }).catch(() => undefined)
       if (activeRequestRef.current === requestId) {
         resetStreamFrameRef.current?.()
         activeRequestRef.current = null
@@ -1615,7 +1727,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         setTranscribing(false)
       }
       if (transcribed) {
-        void sendText(transcribed)
+        if (reviewVoice) {
+          updateDraft(old => ({ ...old, text: old.text ? old.text + '\n' + transcribed : transcribed }))
+          inputRef.current?.focus()
+        } else void sendText(transcribed)
       }
       return
     }
@@ -1623,6 +1738,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       setVoiceNote(t('当前环境不支持原生录音，请在 Android 客户端中使用'))
       return
     }
+    setStartingVoice(true)
     void bridge.stopVoiceSpeaking?.().catch(() => {})
     try {
       if (bridge.requestRecordAudioPermission) {
@@ -1641,7 +1757,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       }
     } catch (err) {
       setVoiceNote(err instanceof Error ? err.message : t('无法启动录音'))
-    }
+    } finally { setStartingVoice(false) }
   }
 
   useEffect(() => {
@@ -1772,7 +1888,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             title={t('会话列表')}
             aria-label={t('会话列表')}
             aria-expanded={sessionsOpen}
-            onClick={() => setSessionsOpen(open => !open)}
+            onClick={() => { setDeleting(''); setSessionsOpen(open => !open) }}
           >
             {style !== 'simple' ? <CuteIcon name="chat" size={21} /> : <MessagesSquare size={17} />}
           </button>
@@ -1781,7 +1897,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             className="whale-icon-chip"
             title={t('新对话')}
             aria-label={t('新对话')}
-            onClick={startNewSession}
+            disabled={locked} onClick={startNewSession}
           >
             {style !== 'simple' ? <CuteIcon name="new-chat" size={21} /> : <MessageSquarePlus size={17} />}
           </button>
@@ -1792,7 +1908,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         <AgentPartyHud
           members={activeWorkers}
           onReply={worker => {
-            setInput(`回复后台任务 ${worker.id}：`)
+            setInput(`回复后台任务 ${worker.id}：${input}`)
             inputRef.current?.focus()
           }}
           onStop={worker => {
@@ -1808,17 +1924,45 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         <aside className="whale-sessions-drawer" aria-label={t('本地会话管理')}>
           <div className="whale-sessions-head">
             <strong>{t('对话会话')} ({sessions.length})</strong>
-            <button type="button" className="whale-session-new-btn" disabled={sending} onClick={startNewSession}>
+            <button type="button" className="whale-session-new-btn" disabled={locked} onClick={startNewSession}>
               <MessageSquarePlus size={14} aria-hidden="true" />
               {t('新建会话')}
             </button>
           </div>
+          <input className="archive-search" type="search" placeholder={t('搜索标题或消息')} aria-label={t('搜索标题或消息')}
+            value={query} onChange={event => setQuery(event.target.value)} />
+          <div className="chat-controls">
+            <button aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>{t('对话')}</button>
+            <button aria-pressed={tab === 'archive'} onClick={() => setTab('archive')}>{t('归档')}</button>
+            <button aria-pressed={tab === 'results'} onClick={() => setTab('results')}>{t('成果与收藏')}</button>
+            <button aria-pressed={tab === 'trash'} onClick={() => setTab('trash')}>{t('回收站')}</button>
+            <button onClick={() => { setSessionsOpen(false); onNavigate('files') }}>{t('文件')}</button>
+          </div>
+          <label className="review-voice"><input type="checkbox" checked={reviewVoice} onChange={e => {
+            setReviewVoice(e.target.checked)
+            localStorage.setItem('whale.voice.review', e.target.checked ? '1' : '0')
+          }} />{t('语音转写后先编辑')}</label>
+          {locked && <small>{t('请先结束当前操作再切换会话')}</small>}
           <ul className="whale-sessions-list">
-            {sessions.map(session => {
+            {tab === 'results' ? matching.flatMap(session => session.messages.map((m,index) => ({m,index,session})))
+              .filter(({m}) => (m.favorite || m.files?.length || m.images?.length || m.parts?.some(p => p.kind === 'attachment' || p.kind === 'page') ||
+                extractActionReceipts(m.steps).some(r => r.kind === 'file')) && m.text.toLowerCase().includes(query.trim().toLowerCase()))
+              .map(({m,index,session}) => <li key={session.id + m.id}>
+                <button className="whale-session-select" disabled={locked} onClick={() => focusMessage(session,index)}>
+                  <span>{m.favorite ? '★ ' : '▤ '}{m.text.slice(0,80)}</span><small>{session.title.slice(0,8)}</small>
+                </button></li>) : matching.map(session => {
               const active = session.id === currentSession.id
               return (
                 <li key={session.id} className={active ? 'is-active' : ''}>
-                  {renamingId === session.id ? (
+                  {deleting === session.id ? <div className="chat-controls">
+                    <span>{t('永久删除此会话？')}</span>
+                    <button onClick={() => setDeleting('')}>{t('取消')}</button>
+                    <button disabled={locked} onClick={() => deleteSession(session.id)}>{t('确认删除')}</button>
+                  </div> : session.trashed ? <div className="chat-controls">
+                    <span>{session.title.slice(0,14)}</span>
+                    <button onClick={() => setSessions(old => old.map(s => s.id === session.id ? {...s, trashed:false, archived:false} : s))}>{t('恢复会话')}</button>
+                    <button disabled={locked} onClick={() => setDeleting(session.id)}>{t('永久删除')}</button>
+                  </div> : renamingId === session.id ? (
                     <form
                       className="whale-session-rename"
                       onSubmit={event => {
@@ -1840,14 +1984,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       <button
                         type="button"
                         className="whale-session-select"
-                        disabled={sending || followUps.length > 0}
+                        disabled={locked}
                         onClick={() => {
-                          setSlashOpen(false)
-                          setActiveId(session.id)
-                          setSessionsOpen(false)
+                          const term = query.trim().toLowerCase()
+                          focusMessage(session, term ? session.messages.findIndex(m => m.text.toLowerCase().includes(term)) : -1)
                         }}
                       >
-                        <span>{session.title}</span>
+                        <span>{session.pinned && '★ '}{session.title}</span>
                         <small>{session.messages.length} {t('条')}</small>
                       </button>
                       <button
@@ -1862,13 +2005,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       >
                         <Pencil size={13} />
                       </button>
+                      <button className="whale-session-action" aria-label={session.pinned ? t('取消置顶') : t('置顶')}
+                        onClick={() => setSessions(old => old.map(s => s.id === session.id ? { ...s, pinned: !s.pinned } : s))}>☆</button>
+                      <button className="whale-session-action" aria-label={session.archived ? t('恢复会话') : t('归档')}
+                        onClick={() => setSessions(old => old.map(s => s.id === session.id ? { ...s, archived: !s.archived } : s))}>
+                        {session.archived ? '↶' : '↓'}</button>
                       <button
                         type="button"
                         className="whale-session-action"
                         aria-label={t('删除会话')}
                         title={t('删除会话')}
-                        disabled={sending}
-                        onClick={() => deleteSession(session.id)}
+                        disabled={locked}
+                        onClick={() => {
+                          const remaining = sessions.find(s => !s.trashed && !s.archived && s.id !== session.id)
+                          const fresh = remaining ?? createSession()
+                          if (activeId === session.id) setActiveId(fresh.id)
+                          setSessions(old => [...(!remaining ? [fresh] : []), ...old.map(s => s.id === session.id ? {...s, trashed:true} : s)])
+                          setTab('trash')
+                          setQuery('')
+                        }}
                       >
                         <Trash2 size={13} />
                       </button>
@@ -1881,6 +2036,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         </aside>
       )}
 
+      {historyError && <button role="alert" className="chat-warning" onClick={flushSessionsToStorage}>{t('记录尚未保存，请检查空间并点此重试')}</button>}
+      {preview && <div className="image-lightbox" role="dialog" aria-label={t('查看原图')}>
+        <button onClick={() => setPreview('')}>{t('关闭')}</button>
+        <img src={preview} alt={t('图片预览')} onClick={event => event.currentTarget.classList.toggle('zoom')} />
+      </div>}
       <div
         className="whale-chat-stream"
         ref={listRef}
@@ -1920,6 +2080,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         }}
         onClick={handleCodeCopyClick}
       >
+        {messages.length > pageSize && <button className="chat-older" onClick={() => {
+          autoFollowRef.current = false
+          const el = listRef.current
+          const before = el?.scrollHeight ?? 0
+          setPageSize(size => size + 40)
+          window.requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - before })
+        }}>{t('查看更早消息')}</button>}
         {settledMessages.length === 0 ? (
           <div className="whale-chat-empty">
             <div className="whale-hero-stage">
@@ -1983,10 +2150,18 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           </div>
         ) : (
           settledMessages.map(msg => {
-            const msgIdx = messages.findIndex(item => item.id === msg.id)
+            const msgIdx = messages.indexOf(msg)
+            const editions = msg.variants
+            const choose = (step: number) => {
+              delete turnIndexRef.current[currentSession.id]
+              setSessions(old => old.map(s => s.id !== currentSession.id ? s : { ...s, modelTurn: undefined, rebuildHistory: true,
+                messages: s.messages.map(m => m.id === msg.id ? selectAnswer(m, step) : m) }))
+            }
             const receipts = msg.role === 'assistant' && !msg.error ? extractActionReceipts(msg.steps) : []
             return (
-              <article key={msg.id} className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}${sending && activeSteerIds.includes(msg.id) ? ' is-steered-live' : ''}`}>
+              <article key={msg.id} tabIndex={-1} id={'chat-' + msg.id}
+                onContextMenu={e => { if (!window.getSelection()?.toString()) { e.preventDefault(); setActions(msg.id) } }}
+                className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}${sending && activeSteerIds.includes(msg.id) ? ' is-steered-live' : ''}`}>
 
                 {msg.role === 'assistant' && !msg.error ? (
                   <div className="whale-msg-row">
@@ -2044,11 +2219,16 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                     {msg.images && msg.images.length > 0 && (
                       <div className="whale-msg-images">
                         {msg.images.map((src, i) => (
-                          <img key={`${msg.id}-img-${i}`} src={src} alt="" className="whale-msg-thumb" />
+                          <button key={i} className="chat-photo" aria-label={t('图片预览')} onClick={() => setPreview(src)}>
+                            <img src={src} alt="" className="whale-msg-thumb" /></button>
                         ))}
                       </div>
                     )}
                     {msg.text}
+                    {msg.delivery && msg.delivery !== 'queued' && <small role="status">{
+                      msg.delivery === 'unknown' ? t('发送状态未知，请核对后再重发') :
+                      msg.delivery === 'cancelled' ? t('已取消') : msg.delivery === 'failed' ? t('发送失败') : t('发送中')
+                    }</small>}
                     {followUps.some(item => item.message.id === msg.id && item.ready) && <small role="status">{t("等待发送")}</small>}
                     {msg.role === 'user' && !sending && (
                       <button
@@ -2076,7 +2256,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                           </button>
                         )}
                         {(() => {
-                          const prevUser = (msgIdx > 0 ? messages.slice(0, msgIdx) : messages).slice().reverse().find(m => m.role === 'user')
+                          const prevUser = (msgIdx > 0 ? messages.slice(0, msgIdx) : messages).slice().reverse().find(m => m.role === 'user' && !m.steered)
                           return prevUser ? (
                             <button
                               type="button"
@@ -2190,6 +2370,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 )}
                 {msg.role === 'assistant' && !msg.error && (
                   <footer className="whale-msg-meta is-actions-only">
+                    {editions && <span className="chat-editions">
+                      <button disabled={locked} aria-label={t('上一版')} onClick={() => choose(-1)}>‹</button>
+                      {editions.findIndex(v => v.id === msg.id)+1}/{editions.length}
+                      <button disabled={locked} aria-label={t('下一版')} onClick={() => choose(1)}>›</button>
+                    </span>}
+                    <button className="whale-copy-btn" aria-label={t('更多操作')} onClick={() => setActions(actions === msg.id ? '' : msg.id)}>•••</button>
                     <button
                       type="button"
                       className="whale-copy-btn"
@@ -2205,7 +2391,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       title={t('重新生成')}
                       disabled={sending}
                       onClick={() => {
-                        const prevUser = [...messages.slice(0, msgIdx)].reverse().find(m => m.role === 'user')
+                        const prevUser = [...messages.slice(0, msgIdx)].reverse().find(m => m.role === 'user' && !m.steered)
                         if (prevUser) {
                           void sendText(prevUser.submitText ?? prevUser.text, prevUser.images ?? [], {
                             skipAppendUser: true,
@@ -2236,6 +2422,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                     ))}
                   </div>
                 )}
+                {actions === msg.id && <div className="chat-controls">
+                  <button onClick={() => { setInput('> ' + msg.text.slice(0,600).replace(/\n/g,'\n> ') + '\n\n' + input); setActions(''); inputRef.current?.focus() }}>{t('引用回复')}</button>
+                  <button onClick={() => { updateSessionMessages(activeId, old => old.map(m => m.id === msg.id ? {...m, favorite: !m.favorite} : m)); setActions('') }}>{msg.favorite ? t('取消收藏') : t('收藏')}</button>
+                  <button onClick={() => setActions('')}>{t('关闭')}</button>
+                </div>}
               </article>
             )
           })
@@ -2249,6 +2440,22 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 active={!streamingText.trim() || workStatus.label === '正在等你确认' || workStatus.label === '正在停下来'}
                 elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
               />
+              {!streamingText.trim() && waitElapsedSec >= 5 && <details className="chat-progress">
+                <summary>{t('执行详情')} · {waitElapsedSec}s · {streamingSteps.length} {t('步')}</summary>
+                {streamingSteps.map((step,i) => <div key={i}>{step.ok ? '✓' : '–'} {visibleStepLabel(step.label, step.tool)}</div>)}
+                <button onClick={() => onNavigate('assistant-tasks')}>{t('查看任务')}</button>
+              </details>}
+              {cancelStalled && <div role="alert" className="chat-controls">
+                <span>{t('尚未确认停止，请先核对任务')}</span>
+                <button onClick={() => { void cancelCurrentTurn() }}>{t('重试停止')}</button>
+                <button onClick={() => {
+                  activeRequestRef.current = null
+                  resetStreamFrameRef.current?.()
+                  setSending(false)
+                  setStreamingPhase('')
+                  updateSessionMessages(activeId, prev => prev.map(m => m.delivery === 'sending' ? {...m, delivery:'unknown',local:true} : m))
+                }}>{t('退出等待，任务可能仍在运行')}</button>
+              </div>}
               {liveParts.length > 0 && (
                 <div className="whale-msg-bubble-stack">
                   {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
@@ -2296,7 +2503,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 if (act.sendNow) {
                   void sendText(act.prefix)
                 } else {
-                  setInput(act.prefix)
+                  setInput(act.prefix + input.replace(/^\//, ''))
                   setSlashOpen(false)
                   inputRef.current?.focus()
                 }
@@ -2348,7 +2555,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         </div>
       )}
 
-      {(voiceNote || uploadNotice) && (
+      {(uploading || transcribing) && <WorkingIndicator active label={uploading ? '正在处理附件' : '正在转写语音'} />}
+
+      {!transcribing && (voiceNote || uploadNotice) && (
         <div
           className={`whale-voice-status${recording ? ' is-recording' : ''}`}
           role="status"
@@ -2439,12 +2648,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       >
         <input
           ref={fileInputRef}
+          disabled={uploading || recording || transcribing}
           type="file"
           accept="image/*,video/*,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.md,.csv,.json,.py,.js,.ts,.tsx,.kt,.java,.c,.cpp,.h,.v,.sv,.html,.xml,.yaml,.yml,.log,.zip"
           multiple
           hidden
           onChange={event => {
-            void handleImagePick(event.target.files)
+            setUploading(true)
+            void handleImagePick(event.target.files).finally(() => setUploading(false))
             event.target.value = ''
           }}
         />
@@ -2492,9 +2703,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         <button
           type="button"
           className={`whale-mic-btn${recording ? ' is-recording' : ''}`}
-          disabled={transcribing}
-          aria-label={recording ? t('停止录音并发送') : t('语音输入')}
-          title={recording ? t('停止录音并发送') : t('语音输入')}
+          disabled={startingVoice || transcribing || uploading}
+          aria-label={recording ? (reviewVoice ? t('停止并转写') : t('停止录音并发送')) : t('语音输入')}
+          title={recording ? (reviewVoice ? t('停止并转写') : t('停止录音并发送')) : t('语音输入')}
           onClick={() => { void toggleVoiceRecord() }}
         >
           {recording ? <Square size={14} /> : (style !== 'simple' ? <CuteIcon name="mic" size={21} /> : <Mic size={16} />)}
@@ -2514,7 +2725,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           <button
             type="submit"
             className={`whale-send-btn${sending ? ' is-steer' : ''}`}
-            disabled={input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0}
+            disabled={recording || transcribing || uploading || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)}
             aria-label={t('发送')}
             title={t('发送')}
           >
