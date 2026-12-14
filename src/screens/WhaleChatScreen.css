@@ -3613,3 +3613,9 @@
   background: rgba(126, 194, 255, 0.12);
   border: 1px solid rgba(126, 194, 255, 0.28);
 }
+
+.whale-sessions-drawer .whale-find-history {
+  justify-content: center;
+  min-height: 42px;
+  border-radius: 12px;
+}

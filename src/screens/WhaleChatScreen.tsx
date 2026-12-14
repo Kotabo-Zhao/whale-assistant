@@ -1,9 +1,13 @@
+import { ContextPicker } from '../components/ContextPicker'
+import { appendExcerpts } from '../chat/excerpts'
+import { useSessionDraft } from '../chat/useSessionDraft'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import MarkdownIt from 'markdown-it'
 import texmath from 'markdown-it-texmath'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import {
+  Search,
   ArrowDown,
   ArrowUp,
   ExternalLink,
@@ -490,9 +494,15 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [slashOpen, setSlashOpen] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
-  const [input, setInput] = useState('')
-  const [pendingImages, setPendingImages] = useState<string[]>([])
-  const [pendingFiles, setPendingFiles] = useState<Array<{ fileName: string; absolutePath: string; bytes: number }>>([])
+  const [pickerOpen, setPickerOpen] = useState(false)
+  const [input, setInput, drafts] = useSessionDraft(sessions, activeId, '')
+  const [pendingImages, setPendingImages, images] = useSessionDraft<string[]>(sessions, activeId, [])
+  const [pendingFiles, setPendingFiles, files] = useSessionDraft<Array<{ fileName: string; absolutePath: string; bytes: number }>>(sessions, activeId, [])
+  const openPicker = () => {
+    setSlashOpen(false)
+    setSessionsOpen(false)
+    setPickerOpen(true)
+  }
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [debugReasoning, setDebugReasoning] = useState('')
@@ -518,7 +528,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
   const overlayHistoryPushedRef = useRef(false)
-  const anyOverlayOpen = sessionsOpen || workspaceOpen || openPage !== null || slashOpen
+  const anyOverlayOpen = pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const [syncedBondStage, setSyncedBondStage] = useState('')
   const activeRequestRef = useRef<string | null>(null)
@@ -587,6 +597,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     const onPopState = () => {
       if (!overlayHistoryPushedRef.current) return
       overlayHistoryPushedRef.current = false
+      if (pickerOpen) { setPickerOpen(false); return }
       if (openPage !== null) { setOpenPage(null); return }
       if (workspaceOpen) { setWorkspaceOpen(false); return }
       if (sessionsOpen) { setSessionsOpen(false); return }
@@ -594,7 +605,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [openPage, workspaceOpen, sessionsOpen, slashOpen])
+  }, [pickerOpen, openPage, workspaceOpen, sessionsOpen, slashOpen])
 
   useEffect(() => {
     const onTakeover = (ev: Event) => {
@@ -1035,9 +1046,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setSessions(prev => [fresh, ...prev].slice(0, MAX_SESSIONS))
     setActiveId(fresh.id)
     setSessionsOpen(false)
-    setInput('')
-    setPendingImages([])
-    setPendingFiles([])
+    setSlashOpen(false)
   }
 
   const deleteSession = (id: string) => {
@@ -1759,6 +1768,25 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         />
       )}
 
+      {pickerOpen && (
+        <ContextPicker
+          sessions={sessions}
+          activeId={currentSession.id}
+          onClose={() => setPickerOpen(false)}
+          onInsert={items => {
+            setInput(previous => appendExcerpts(previous === '/' ? '' : previous, items))
+            setPickerOpen(false)
+            requestAnimationFrame(() => {
+              const el = inputRef.current
+              if (!el) return
+              el.focus()
+              el.setSelectionRange(el.value.length, el.value.length)
+              el.scrollTop = el.scrollHeight
+            })
+          }}
+        />
+      )}
+
       {sessionsOpen && (
         <aside className="whale-sessions-drawer" aria-label={t('本地会话管理')}>
           <div className="whale-sessions-head">
@@ -1768,9 +1796,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               {t('新建会话')}
             </button>
           </div>
+          <button type="button" className="whale-session-new-btn whale-find-history" onClick={openPicker}>
+            <Search size={16} aria-hidden="true" />
+            {t('引用历史消息')}
+          </button>
           <ul className="whale-sessions-list">
             {sessions.map(session => {
               const active = session.id === currentSession.id
+              const hasDraft = drafts.get(session.id)?.trim() || images.get(session.id)?.length || files.get(session.id)?.length
               return (
                 <li key={session.id} className={active ? 'is-active' : ''}>
                   {renamingId === session.id ? (
@@ -1802,7 +1835,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                         }}
                       >
                         <span>{session.title}</span>
-                        <small>{session.messages.length} {t('条')}</small>
+                        <small>{hasDraft ? t('草稿') + ' · ' : ''}{session.messages.length} {t('条')}</small>
                       </button>
                       <button
                         type="button"
@@ -2236,6 +2269,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
               }}
             >
               {style !== 'simple' ? <CuteIcon name="memory" size={19} /> : <BookmarkCheck size={14} aria-hidden="true" />}
+            </button>
+          )}
+          {slashOpen && (
+            <button type="button" className="whale-assist-pill" onClick={openPicker}>
+              <Search size={14} aria-hidden="true" /> {t('引用历史消息')}
             </button>
           )}
           {slashOpen && QUICK_SLASH_ACTIONS.map(act => (

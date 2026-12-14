@@ -375,3 +375,52 @@ describe('WhaleChatScreen', () => {
     expect(dock?.contains(screen.getByRole('textbox'))).toBe(true)
   })
 })
+
+describe('cross-session composition', () => {
+  beforeEach(() => {
+    mockChat.mockClear()
+    localStorage.clear()
+    localStorage.setItem('whale.nativeChatSessions.v2', JSON.stringify([
+      { id: 'a', title: '本周计划', updatedAt: 2, messages: [] },
+      { id: 'b', title: '春游', updatedAt: 1, messages: [
+        { id: 'm', role: 'assistant', text: '西湖 09:00', reasoning: 'hidden', modelText: 'internal' },
+      ] },
+    ]))
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+  })
+
+  const drawer = () => fireEvent.click(screen.getByRole('button', { name: /会话列表/ }))
+  const input = () => screen.getByLabelText<HTMLTextAreaElement>('输入消息')
+
+  it('keeps drafts separate on switch and new chat', () => {
+    fireEvent.change(input(), { target: { value: '明早出发' } })
+    drawer()
+    fireEvent.click(screen.getByRole('button', { name: /春游/ }))
+    expect(input().value).toBe('')
+    fireEvent.change(input(), { target: { value: '买票' } })
+    drawer()
+    fireEvent.click(screen.getByRole('button', { name: /本周计划.*草稿/ }))
+    expect(input().value).toBe('明早出发')
+    drawer()
+    fireEvent.click(screen.getByRole('button', { name: '新建会话' }))
+    expect(input().value).toBe('')
+    drawer()
+    fireEvent.click(screen.getByRole('button', { name: /春游.*草稿/ }))
+    expect(input().value).toBe('买票')
+  })
+
+  it('quotes visible content without dispatching a request', () => {
+    fireEvent.change(input(), { target: { value: '请安排路线' } })
+    drawer()
+    fireEvent.click(screen.getByRole('button', { name: '引用历史消息' }))
+    const search = screen.getByRole('searchbox')
+    fireEvent.change(search, { target: { value: '春游 ０９' } })
+    fireEvent.click(screen.getByRole('button', { name: /春游.*助手/ }))
+    fireEvent.change(search, { target: { value: 'hidden' } })
+    expect(screen.getByText('未找到匹配的会话片段')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /插入草稿/ }))
+    expect(input().value).toMatch(/^请安排路线[\s\S]*春游 · 助手\n> 西湖 09:00/)
+    expect(input().value).not.toMatch(/hidden|internal/)
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+})
