@@ -3619,3 +3619,19 @@
   min-height: 42px;
   border-radius: 12px;
 }
+
+.whale-project-controls {
+  margin: 4px 12px;
+  padding: 6px 10px;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  color: var(--ink);
+}
+.whale-project-controls > div { display: flex; overflow-x: auto; gap: 4px; }
+.whale-project-controls button {
+  flex: none; padding: 7px 10px; border: 0; border-radius: 10px;
+  color: inherit; background: transparent; font-size: .8rem;
+}
+.whale-project-controls button[aria-pressed=true] { background: var(--blue-soft); color: var(--blue); }
+.whale-project-controls small { display: block; font-size: .74rem; margin: 4px; }

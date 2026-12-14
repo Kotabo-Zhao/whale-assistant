@@ -5113,6 +5113,12 @@ class MobileRuntimePlugin : Plugin() {
                 val control = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.RunControl()
                 activeNativeChats[requestId] = control
                 try {
+                    if (io.deepseekharness.mobile.companion.ProjectMission.accepts(message)) {
+                        require(images.isEmpty()) { "项目推演仅支持文字" }
+                        val project = engine.project(message, listener, control, thinkingEffort)
+                        call.resolve(JSObject.fromJSONObject(project.json()))
+                        return@NativeChatTask
+                    }
                     val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
                     val result = if (offered != null) {
                         listener.onDelta(offered.reply)

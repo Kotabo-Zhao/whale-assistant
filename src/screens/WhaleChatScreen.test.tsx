@@ -424,3 +424,38 @@ describe('cross-session composition', () => {
     expect(mockChat).not.toHaveBeenCalled()
   })
 })
+
+describe('project commands', () => {
+  beforeEach(() => {
+    localStorage.clear()
+    mockChat.mockReset()
+    mockChat.mockResolvedValue({
+      reply: '项目约束已保存', steps: [], model: 'local', elapsedMs: 12, mode: 'project_mission',
+    })
+  })
+
+  it('opens project controls, preserves the draft and switches the action', () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
+    fireEvent.change(input, { target: { value: 'Cedar budget=96' } })
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
+    fireEvent.click(screen.getByRole('button', { name: '项目推演' }))
+    fireEvent.click(screen.getByRole('button', { name: '记住约束' }))
+    expect(input.value).toBe('/pin Cedar budget=96')
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('normalizes full-width slash and keeps project turns out of ordinary model history', async () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const input = screen.getByLabelText('输入消息')
+    fireEvent.change(input, { target: { value: '／pin Cedar budget=96' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await screen.findByText('项目约束已保存')
+    expect(mockChat.mock.calls[0][0].message).toBe('/pin Cedar budget=96')
+    fireEvent.change(input, { target: { value: '单独聊聊周末安排' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
+    expect(mockChat.mock.calls[1][0].history ?? []).toEqual([])
+    expect(mockChat.mock.calls[1][0].clientTurnIndex).toBe(1)
+  })
+})

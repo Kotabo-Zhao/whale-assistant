@@ -102,6 +102,12 @@ const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIc
   { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
 ]
 
+const projectCommand = /^\/(mission|pin|facts|unpin|resume|discard)(?:\s|$)/
+const projectActions = [
+  ['mission', '项目推演'], ['pin', '记住约束'], ['facts', '查看约束'],
+  ['unpin', '删除约束'], ['resume', '恢复推演'], ['discard', '丢弃进度'],
+] as const
+
 const QUICK_SLASH_ACTIONS = [
   { id: 'remind', label: '设提醒', prefix: '提醒我 ', sendNow: false },
   { id: 'save-doc', label: '存资料', prefix: '帮我把下面内容存入本地资料库并提炼要点：\n', sendNow: false },
@@ -503,6 +509,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setSessionsOpen(false)
     setPickerOpen(true)
   }
+  const [projectRunning, setProjectRunning] = useState(false)
+  const projectAction = projectCommand.exec(input.trimStart().replace(/^／/, '/'))?.[1]
   const [sending, setSending] = useState(false)
   const [streamingText, setStreamingText] = useState('')
   const [debugReasoning, setDebugReasoning] = useState('')
@@ -1037,6 +1045,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setStreamingSteps([])
     setStreamingPhase('')
     setSending(false)
+    setProjectRunning(false)
     setActiveSteerIds([])
     const now = Date.now()
     petSyncCursorRef.current = now
@@ -1326,12 +1335,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string }): Promise<void> => {
     const attachedImages = overrideImages ?? pendingImages
     const attachedDocs = overrideImages ? [] : pendingFiles
-    const baseText = raw.trim() || (
+    const baseText = raw.trim().replace(/^／(?=(?:mission|pin|unpin|facts|discard|resume)(?:\s|$))/, '/') || (
       attachedDocs.length > 0
         ? t('请读取并分析我上传的文档，提炼核心要点。')
         : (attachedImages.length > 0 ? t('请帮我看看这张图并给出实用建议。') : '')
     )
-    if (!baseText) return
+    if (!baseText || projectRunning) return
+    const isProject = projectCommand.test(baseText)
+    if (isProject && (sending || attachedImages.length || attachedDocs.length)) {
+      setUploadNotice(t('项目指令仅支持文字，请先移除附件并等待当前任务结束。'))
+      return
+    }
     const docHeader = attachedDocs.length > 0
       ? attachedDocs.map(d => `[已上传文档：uploads/${d.fileName}，路径：${d.absolutePath}，大小：${Math.max(1, Math.round(d.bytes / 1024))}KB]`).join('\n') + '\n'
       : ''
@@ -1406,6 +1420,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       id: `u-${Date.now()}`,
       role: 'user',
       text: displayText,
+      local: isProject || undefined,
       submitText: docHeader ? text : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
     }
@@ -1422,6 +1437,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setPendingImages([])
     setPendingFiles([])
     setSlashOpen(false)
+    setProjectRunning(isProject)
     setSending(true)
     setStreamingText('')
     debugReasoningRef.current = ''
@@ -1437,7 +1453,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       const thinkingEffort = explicitThinkingEffort()
       const result = await bridge.whaleNativeChat({
         message: text,
-        history: nativeHistory.sendHistory ? nativeHistory.history : undefined,
+        history: !isProject && nativeHistory.sendHistory ? nativeHistory.history : undefined,
         sessionId: targetSessionId,
         requestId,
         images: attachedImages.length > 0 ? attachedImages : undefined,
@@ -1446,7 +1462,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
       if (activeRequestRef.current !== requestId && activeRequestRef.current !== null) return
-      if (!result.cancelled) {
+      if (!isProject && !result.cancelled) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       }
       const replyId = `a-${Date.now()}`
@@ -1474,7 +1490,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
           modelText: result.reply,
-          local: result.cancelled ? true : undefined,
+          local: isProject || result.cancelled || undefined,
           turnId: requestId,
           parts,
           steps: result.steps,
@@ -1486,8 +1502,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
-      ], undefined, result.cancelled ? undefined : nativeHistory.clientTurnIndex)
-      if (!result.cancelled && result.reply.trim()) {
+      ], undefined, isProject || result.cancelled ? undefined : nativeHistory.clientTurnIndex)
+      if (!isProject && !result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
           userText: displayText,
@@ -1522,6 +1538,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         setStreamingSteps([])
         setStreamingPhase('')
         setSending(false)
+        setProjectRunning(false)
         setActiveSteerIds([])
         void refreshLiveMood()
         void refreshHeaderUsage()
@@ -2188,7 +2205,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                       className="whale-copy-btn"
                       aria-label={t('重新生成')}
                       title={t('重新生成')}
-                      disabled={sending}
+                      disabled={sending || msg.local}
                       onClick={() => {
                         const prevUser = [...messages.slice(0, msgIdx)].reverse().find(m => m.role === 'user')
                         if (prevUser) {
@@ -2256,7 +2273,26 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       </div>
 
       <div className="whale-composer-dock">
-      {(showArchiveHint || slashOpen) && (
+      {projectAction && !sending && (
+        <div className="whale-project-controls">
+          <div role="group" aria-label={t('项目推演')}>
+            {projectActions.map(([action, label]) => (
+              <button type="button" key={action} aria-pressed={projectAction === action}
+                onClick={() => {
+                  setInput(input.trimStart().replace(/^／/, '/').replace(projectCommand, '/' + action + ' '))
+                  inputRef.current?.focus()
+                }}>{t(label)}</button>
+            ))}
+          </div>
+          <small>{projectAction === 'mission' ? t('项目名 目标 · 自动读取项目约束，分步分析并复核，最多调用模型 7 次')
+            : projectAction === 'pin' ? t('项目名 字段=值 · 写入长期记忆，同名字段会更新')
+            : projectAction === 'unpin' ? t('项目名 字段 · 删除该条长期记忆')
+            : projectAction === 'resume' ? t('项目名 · 从上次完成的步骤继续，可能产生模型费用')
+            : projectAction === 'discard' ? t('项目名 · 永久清除未完成的进度')
+            : t('项目名 · 查看已保存的项目约束')}</small>
+        </div>
+      )}
+      {((showArchiveHint && !projectAction) || slashOpen) && (
         <div className="whale-composer-assist" aria-label={t('快捷指令与归档建议')}>
           {showArchiveHint && (
             <button
@@ -2270,6 +2306,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             >
               {style !== 'simple' ? <CuteIcon name="memory" size={19} /> : <BookmarkCheck size={14} aria-hidden="true" />}
             </button>
+          )}
+          {slashOpen && (
+            <button type="button" className="whale-assist-pill is-accent" onClick={() => {
+              setInput(previous => '/mission ' + (previous === '/' ? '' : previous))
+              setSlashOpen(false)
+              inputRef.current?.focus()
+            }}>{t('项目推演')}</button>
           )}
           {slashOpen && (
             <button type="button" className="whale-assist-pill" onClick={openPicker}>
@@ -2454,21 +2497,23 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           className="whale-img-btn"
           aria-label={t('发送图片或视频')}
           title={t('发送图片或视频')}
+          disabled={projectRunning}
           onClick={() => fileInputRef.current?.click()}
         >
           {style !== 'simple' ? <CuteIcon name="appearance" size={20} /> : <ImagePlus size={16} />}
         </button>
         <textarea
           ref={inputRef}
+          readOnly={projectRunning}
           rows={1}
           value={input}
-          placeholder={sending ? t('补充或修正当前方向…') : (isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
+          placeholder={projectRunning ? t('正在推演，可随时停止') : sending ? t('补充或修正当前方向…') : (isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
           aria-label={t('输入消息')}
           onChange={event => {
             const val = event.target.value
             setInput(val)
             if (val === '/') setSlashOpen(true)
-            else if (val === '') setSlashOpen(false)
+            else if (val === '' || projectCommand.test(val.trimStart().replace(/^／/, '/'))) setSlashOpen(false)
           }}
           onKeyDown={event => {
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
@@ -2489,7 +2534,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         >
           {recording ? <Square size={14} /> : (style !== 'simple' ? <CuteIcon name="mic" size={21} /> : <Mic size={16} />)}
         </button>
-        {sending && input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0 ? (
+        {sending && (projectRunning || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)) ? (
           <button
             type="button"
             className="whale-send-btn is-stop"

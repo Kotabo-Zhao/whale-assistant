@@ -60,6 +60,10 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 - **意图排序工具搜索（Intent-Ranked Tool Search）**：`whale_tool_search` 基于查询意图对 127 项原生工具的名称、描述与参数进行多权重相关性打分排序，按需精准加载长尾工具。
 - **开放扩展生态**：内置自造工具引擎（[`WhaleCustomToolEngine`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCustomToolEngine.kt)，支持 `composite` / HTTPS+SSRF 校验 `http_json` / 隔离 WebView `js` 沙盒）、GitHub/URL 一键安装标准 `SKILL.md`（[`WhaleSkillStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSkillStore.kt)）、Streamable HTTP / JSON-RPC 2.0 远程 MCP 客户端（[`WhaleMcpManager`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleMcpManager.kt)，支持会话复用与 `tools/list`、`tools/call`、`resources/list`、`resources/read`）及离线 HTML 功能工坊。
 
+## 项目推演与长期约束
+
+从聊天页「快捷指令 → 项目推演」开始。用 `/pin Cedar budget=96` 保存可更新的项目约束，再用 `/mission Cedar 预留15，按每套8计算最大购买量并核对余额` 让助手分步分析和复核。中断后可在新会话发送 `/resume Cedar` 继续。完整推演最多调用模型 7 次。详见[用法、数据边界与实机验收](docs/PROJECT_MISSIONS.md)。
+
 ## 跨会话引用与独立草稿
 
 在聊天页打开「会话列表 → 引用历史消息」，搜索本机保留的对话，按选择顺序把最多 6 条消息加入当前草稿。切换会话时，未发送文字和附件随原会话保留，退出应用后不保证恢复。详见[使用说明、架构分析与实机验收](docs/CONTEXT_PICKER.md)。
