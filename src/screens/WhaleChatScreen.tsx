@@ -102,9 +102,9 @@ const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIc
   { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
 ]
 
-const projectCommand = /^\/(mission|pin|facts|unpin|resume|discard)(?:\s|$)/
+const projectCommand = /^\/(mission|execute|pin|facts|unpin|resume|discard)(?:\s|$)/
 const projectActions = [
-  ['mission', '项目推演'], ['pin', '记住约束'], ['facts', '查看约束'],
+  ['mission', '项目推演'], ['execute', '自主执行'], ['pin', '记住约束'], ['facts', '查看约束'],
   ['unpin', '删除约束'], ['resume', '恢复推演'], ['discard', '丢弃进度'],
 ] as const
 
@@ -1335,7 +1335,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string }): Promise<void> => {
     const attachedImages = overrideImages ?? pendingImages
     const attachedDocs = overrideImages ? [] : pendingFiles
-    const baseText = raw.trim().replace(/^／(?=(?:mission|pin|unpin|facts|discard|resume)(?:\s|$))/, '/') || (
+    const baseText = raw.trim().replace(/^／(?=(?:mission|execute|pin|unpin|facts|discard|resume)(?:\s|$))/, '/') || (
       attachedDocs.length > 0
         ? t('请读取并分析我上传的文档，提炼核心要点。')
         : (attachedImages.length > 0 ? t('请帮我看看这张图并给出实用建议。') : '')
@@ -2284,7 +2284,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 }}>{t(label)}</button>
             ))}
           </div>
-          <small>{projectAction === 'mission' ? t('项目名 目标 · 自动读取项目约束，分步分析并复核，最多调用模型 7 次')
+          <small>{projectAction === 'execute' ? t('项目名 [@timer 或 @stopwatch] 检查目标 · 读取设备或设置并存档，指定标签才控屏')
+            : projectAction === 'mission' ? t('项目名 目标 · 自动读取项目约束，分步分析并复核，最多调用模型 7 次')
             : projectAction === 'pin' ? t('项目名 字段=值 · 写入长期记忆，同名字段会更新')
             : projectAction === 'unpin' ? t('项目名 字段 · 删除该条长期记忆')
             : projectAction === 'resume' ? t('项目名 · 从上次完成的步骤继续，可能产生模型费用')
@@ -2306,6 +2307,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
             >
               {style !== 'simple' ? <CuteIcon name="memory" size={19} /> : <BookmarkCheck size={14} aria-hidden="true" />}
             </button>
+          )}
+          {slashOpen && (
+            <button type="button" className="whale-assist-pill is-accent" onClick={() => {
+              setInput(previous => '/execute ' + (previous === '/' ? '' : previous))
+              setSlashOpen(false)
+              inputRef.current?.focus()
+            }}>{t('自主执行')}</button>
           )}
           {slashOpen && (
             <button type="button" className="whale-assist-pill is-accent" onClick={() => {
@@ -2507,7 +2515,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           readOnly={projectRunning}
           rows={1}
           value={input}
-          placeholder={projectRunning ? t('正在推演，可随时停止') : sending ? t('补充或修正当前方向…') : (isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
+          placeholder={projectRunning ? t('任务进行中，可随时停止') : sending ? t('补充或修正当前方向…') : (isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
           aria-label={t('输入消息')}
           onChange={event => {
             const val = event.target.value

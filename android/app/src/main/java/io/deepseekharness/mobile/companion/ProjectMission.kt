@@ -7,13 +7,16 @@ import java.security.MessageDigest
 import java.util.concurrent.atomic.AtomicBoolean
 
 /** Text-only project workspace. No tool schema, background dispatch or implicit memory writes. */
-internal class ProjectMission(context: Context) {
+internal class ProjectMission(
+    context: Context,
+    private val execute: ((String, String) -> String)? = null,
+) {
     companion object {
         private val busy = AtomicBoolean()
         private val word = Regex("""[\p{L}\p{N}_-]{1,32}""")
-        private val command = Regex("""^/(mission|pin|facts|unpin|resume|discard)(?:\s|$)""")
+        private val command = Regex("""^/(mission|execute|pin|facts|unpin|resume|discard)(?:\s|$)""")
         fun accepts(text: String) = command.containsMatchIn(text)
-        const val HELP = "用法：/mission 项目名 目标，/pin 项目名 字段=值，/facts 项目名，/unpin 项目名 字段，/resume 项目名，/discard 项目名。名称限 1–32 个字母、汉字、数字、下划线或短横线。"
+        const val HELP = "用法：/execute 项目名 检查目标，/mission 项目名 目标，/pin 项目名 字段=值，/facts 项目名，/unpin 项目名 字段，/resume 项目名，/discard 项目名。名称限 1–32 个字母、汉字、数字、下划线或短横线。"
     }
 
     private val memory = CompanionMemoryStore(context)
@@ -55,7 +58,7 @@ internal class ProjectMission(context: Context) {
         val body = args.getOrNull(2).orEmpty().trim()
         if (!busy.compareAndSet(false, true)) return "已有项目推演在运行，请等待完成或先停止。"
         try {
-            if (action !in listOf("/pin", "/unpin", "/mission") && body.isNotEmpty()) return HELP
+            if (action !in listOf("/pin", "/unpin", "/mission", "/execute") && body.isNotEmpty()) return HELP
             if (action == "/discard") {
                 check(checkpoints.edit().remove(name).commit())
                 return "已清除「$name」的推演进度，项目记忆不变。"
@@ -87,6 +90,9 @@ internal class ProjectMission(context: Context) {
                 return "已保存「$name · $key」。用 /facts $name 可查看当前约束。"
             }
 
+            if (action == "/execute") {
+                return checkNotNull(execute)(body, snapshot(name))
+            }
             val resume = action == "/resume"
             if (!resume && body.isEmpty()) return HELP
             if (body.length > 4000) return "推演目标请控制在 4000 个字符内。"

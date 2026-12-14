@@ -294,6 +294,38 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         lastSnapshot.set(CachedSnapshot(pkg, System.currentTimeMillis(), compact))
     }
 
+    /** Strict clock-tab navigation: no fuzzy matches, coordinates, gestures or fallback clicks. */
+    private fun clockTab(root: AccessibilityNodeInfo, pkg: String, args: JSONObject, click: Boolean): DeviceCommandResult {
+        fun denied() = DeviceCommandResult(false, 1, "时钟目标不可用", false, "CLOCK_TARGET_UNAVAILABLE")
+        if (pkg != "com.android.deskclock" || !AccessibilityAutomationStore.packageAllowed(service, pkg) ||
+            service.rootInActiveWindow?.windowId != root.windowId) return denied()
+        val tab = args.optString("tab")
+        val labels = when (tab) {
+            "timer" -> setOf("定时器", "计时器", "Timer")
+            "stopwatch" -> setOf("秒表", "Stopwatch")
+            else -> return denied()
+        }
+        val hits = mutableListOf<AccessibilityNodeInfo>()
+        var visited = 0
+        fun walk(node: AccessibilityNodeInfo, depth: Int) {
+            if (depth > 20 || ++visited > 500) return
+            if (node.isVisibleToUser && node.isEnabled && !node.isPassword &&
+                node.packageName?.toString() == pkg && node.className?.toString() == "android.widget.LinearLayout" &&
+                node.contentDescription?.toString() in labels && (node.isClickable || node.isSelected)) hits.add(node)
+            for (i in 0 until node.childCount) node.getChild(i)?.let { walk(it, depth + 1) }
+        }
+        walk(root, 0)
+        val node = hits.singleOrNull() ?: return denied()
+        if (visited > 500 || !node.refresh() || !node.isVisibleToUser || node.contentDescription?.toString() !in labels) return denied()
+        val selected = node.isSelected
+        if (click && !selected) {
+            if (!node.isClickable || service.rootInActiveWindow?.windowId != node.windowId ||
+                !node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return denied()
+        }
+        val result = JSONObject().put("packageName", pkg).put("tab", tab).put("selected", selected)
+        return DeviceCommandResult(true, 0, result.toString(), false, null)
+    }
+
     private fun executeSingleAction(args: JSONObject): DeviceCommandResult {
         val action = args.str("action", "").trim().lowercase()
         if (action == "wait") {
@@ -305,6 +337,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val (root, pkg) = pair
 
         return when (action) {
+            "clock_check", "clock_select" -> clockTab(root, pkg, args, action == "clock_select")
             "back" -> {
                 val ok = service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_BACK)
                 DeviceCommandResult(ok, if (ok) 0 else 1, if (ok) "已执行返回" else "返回失败", false, if (ok) null else "GLOBAL_BACK_FAILED")

@@ -434,6 +434,16 @@ describe('project commands', () => {
     })
   })
 
+  it('prepares execution without submitting or adding screen permission', () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
+    fireEvent.change(input, { target: { value: 'Harbor battery' } })
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
+    fireEvent.click(screen.getByRole('button', { name: '自主执行' }))
+    expect(input.value).toBe('/execute Harbor battery')
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('opens project controls, preserves the draft and switches the action', () => {
     render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
     const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')

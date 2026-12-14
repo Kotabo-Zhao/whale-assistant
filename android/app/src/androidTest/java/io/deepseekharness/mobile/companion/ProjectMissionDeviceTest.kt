@@ -28,6 +28,18 @@ class ProjectMissionDeviceTest {
         directory.deleteRecursively()
     }
 
+    @Test fun executionRoutesOnlyTheRequestedProject() {
+        local("/pin Cedar budget=96")
+        local("/pin Other budget=75")
+        val mission = ProjectMission(isolated) { body, facts ->
+            assertEquals("@timer check", body)
+            assertTrue(facts.contains("96"))
+            assertFalse(facts.contains("75"))
+            "routed"
+        }
+        assertEquals("routed", mission.run("/execute Cedar @timer check", { false }, {}) { error("unexpected") })
+    }
+
     @Test fun rememberCorrectForgetAndDisable() {
         local("/pin Cedar budget=80")
         local("/pin Cedar budget=96")
