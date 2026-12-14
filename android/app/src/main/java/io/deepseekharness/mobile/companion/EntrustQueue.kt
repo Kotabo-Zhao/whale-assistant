@@ -106,6 +106,8 @@ internal object EntrustQueue {
             val wait = reason ?: row.optString("blockedBy").takeIf { it.isNotBlank() } ?: when {
                 row.optJSONObject("execution")?.optString("state") == "approval" -> "等待确认"
                 !row.optJSONObject("link")?.optString("question").isNullOrBlank() -> "等待补充信息"
+                work?.optString("state") == "approval" -> "等待确认"
+                work?.optString("state") == "uncertain" -> "结果待核实"
                 work?.optString("state") == "paused" -> "已暂停"
                 work?.optString("state") == "failed" -> "等待重试"
                 row.optBoolean("charging") && !device.charging -> "充电后继续"

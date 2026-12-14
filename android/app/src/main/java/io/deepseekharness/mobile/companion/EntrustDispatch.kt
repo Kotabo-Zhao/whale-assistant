@@ -39,6 +39,11 @@ internal object EntrustDispatch {
                     }
                     op.put("deviceReader",reader)
                 }
+                "form" -> {
+                    val form = EntrustQueuedForm.freeze(item,quote,frozen)
+                    val name = form.getString("app")
+                    op.put("form",form).put("watch",JSONObject().put("packages",JSONObject().put(name,requireNotNull(resolve(name)))))
+                }
                 "explore","inspect" -> {
                     val plan = JSONObject().put("action",action).put("surface","virtual").put("readQuote",quote)
                     val label = if (action == "inspect") {
@@ -62,10 +67,17 @@ internal object EntrustDispatch {
             frozen.put(op)
         }
         row.put("operations",frozen).put("review",true)
-        if (input.optString("delivery") == "observations") row.put("observationsOnly",true)
+        if (hasForms(row)) require(!input.has("lookups"))
+        if (input.optString("delivery") == "observations" || hasForms(row)) row.put("observationsOnly",true)
+    }
+
+    fun hasForms(row: JSONObject): Boolean {
+        val steps = row.optJSONArray("operations") ?: return false
+        return (0 until steps.length()).any { steps.getJSONObject(it).has("form") }
     }
 
     fun direct(row: JSONObject): Boolean {
+        if (hasForms(row)) return true
         if (!row.optBoolean("observationsOnly") || row.has("lookups") || !row.has("operations")) return false
         val refs = row.optJSONArray("requires") ?: return true
         return (0 until refs.length()).all { refs.getJSONObject(it).getString("when") == "done" }
@@ -74,7 +86,7 @@ internal object EntrustDispatch {
     fun offline(row: JSONObject): Boolean {
         if (!direct(row) || row.optBoolean("unmetered")) return false
         val ops = row.getJSONArray("operations")
-        return (0 until ops.length()).all { ops.getJSONObject(it).has("deviceReader") }
+        return (0 until ops.length()).all { ops.getJSONObject(it).has("deviceReader") || ops.getJSONObject(it).has("form") }
     }
 
     fun delivery(row: JSONObject,work: JSONObject): String {
@@ -87,7 +99,9 @@ internal object EntrustDispatch {
             val title = ops.getJSONObject(i).optJSONObject("watch")?.getJSONObject("packages")?.keys()?.next()
             val report = result.getString("report")
             require(result.getLong("checkedAt") > 0 && report.isNotBlank())
-            if (title == null) report else "$title · $report"
+            val line = if (title == null) report else "$title · $report"
+            val limit = 9900 / ops.length()
+            if (hasForms(row) && line.length > limit) line.take(limit)+"…" else line
         }.also { require(it.length <= 10000) }
     }
 
@@ -104,7 +118,7 @@ internal object EntrustDispatch {
         val name = packages.keys().next()
         val pkg = packages.getString(name)
         if (resolve(app,name) != pkg) return "等原应用恢复可用"
-        val foreground = service.rootInActiveWindow?.packageName?.toString()
+        val foreground = service.primaryAppPackage()
         if (foreground == null || foreground == pkg) return "等应用空闲后继续"
         val screen = VirtualScreenService.current
         if (!io.deepseekharness.mobile.shizuku.DeviceShellAccess.enabled(app)) return "等副屏权限恢复"
@@ -116,6 +130,7 @@ internal object EntrustDispatch {
 
     fun execute(app: Context,op: JSONObject,control: WhaleNativeAgentEngine.RunControl,valid: () -> Boolean): JSONObject {
         check(valid())
+        require(!op.has("form"))
         val result = if (op.has("watch")) {
             val evidence = EntrustOperations.phone(app,op,control,true,valid,queued=true)
             evidence.receipt.put("report",evidence.report)

@@ -26,6 +26,16 @@ internal object EntrustWork {
         record.remove("materials")
         record.remove("evidence")
         record.remove("observations")
+        if (record.optJSONObject("formState")?.has("sent") == true && !live.containsKey(record.optString("token"))) {
+            record.put("state","uncertain").put("summary","点击结果待核实，请查看原应用。鲸鱼不会重复提交。")
+        }
+        record.remove("formState")
+        if (record.optString("state") == "approval" &&
+            WhaleApprovalGate.stateOf(context,record.getString("approvalId")) != "pending") {
+            record.put("state","paused")
+            record.remove("approvalId")
+            record.remove("summary")
+        }
         if (record.optString("version") == key(row)) row.put("work",record)
     }
 
@@ -44,6 +54,12 @@ internal object EntrustWork {
         val existing = prefs.getString(id,null)?.let { JSONObject(it) }
         if (existing?.optString("version") == key(row) && (existing.optString("state") == "ready" ||
             (existing.optString("state") == "pending" && scheduler.getPendingJob(jobId(id)) != null))) return existing
+        if (existing?.optString("version") == key(row)) {
+            require(existing.optString("state") != "uncertain")
+            if (existing.optString("state") == "approval") {
+                require(WhaleApprovalGate.stateOf(context,existing.getString("approvalId")) != "pending")
+            }
+        }
         val token = UUID.randomUUID().toString()
         val work = JSONObject().put("token",token).put("version",key(row)).put("state","pending")
         row.optJSONArray("lookups")?.let { work.put("materials",it) }
@@ -54,6 +70,11 @@ internal object EntrustWork {
             existing.optJSONArray("evidence")?.let { work.put("evidence",it) }
         }
         if (existing?.optString("version") == key(row) && row.has("operations")) {
+            existing.optJSONObject("formState")?.let {
+                require(!it.has("sent"))
+                it.remove("approved")
+                work.put("formState",it)
+            }
             existing.optJSONArray("observations")?.let { work.put("observations",it).put("completed",it.length()) }
         }
         val at = EntrustTimeline.reviewAt(row)
@@ -137,6 +158,11 @@ internal object EntrustWork {
         }
     }
 
+    @Volatile private var waitingForWindow = false
+    fun windowChanged(context: Context) {
+        if (waitingForWindow) signal(context)
+    }
+
     private val checking = java.util.concurrent.atomic.AtomicBoolean()
     fun signal(context: Context) {
         val app = context.applicationContext
@@ -148,10 +174,16 @@ internal object EntrustWork {
 
     // Persisted Android retries are the process-death fallback. On progress, bypass their backoff.
     @Synchronized fun wake(context: Context) {
-        if (live.isNotEmpty() || records(context).all.values.none {
+        if (live.isNotEmpty()) return
+        if (records(context).all.values.none {
             it is String && runCatching { JSONObject(it).optBoolean("parked") }.getOrDefault(false)
-        }) return
-        val row = candidate(context,queue(context))?.row ?: return
+        }) {
+            waitingForWindow = false
+            return
+        }
+        val turns = queue(context)
+        waitingForWindow = turns.any { it.row.has("blockedBy") && it.row.optJSONObject("work")?.optBoolean("parked") == true }
+        val row = candidate(context,turns)?.row ?: return
         val id = row.getString("id")
         val prefs = records(context)
         val work = JSONObject(prefs.getString(id,null) ?: return)
@@ -172,6 +204,7 @@ internal object EntrustWork {
         val prefs = records(context)
         val job = JSONObject(prefs.getString(id,null) ?: "{}")
         require(job.optString("state") == "pending" && job.getString("token") == token)
+        check(job.optJSONObject("formState")?.has("sent") != true)
         check(prefs.edit().putString(id,job.put("state","paused").toString()).commit())
         live.remove(token)?.cancel()
         context.getSystemService(JobScheduler::class.java)?.cancel(jobId(id))
@@ -180,9 +213,37 @@ internal object EntrustWork {
     }
 
     @Synchronized fun clear(context: Context, id: String) {
-        records(context).getString(id,null)?.let { live.remove(JSONObject(it).optString("token"))?.cancel() }
+        records(context).getString(id,null)?.let {
+            val record = JSONObject(it)
+            live.remove(record.optString("token"))?.cancel()
+            if (record.has("approvalId")) WhaleApprovalGate.close(context,record.getString("approvalId"),"cancelled")
+        }
         records(context).edit().remove(id).commit()
         context.getSystemService(JobScheduler::class.java)?.cancel(jobId(id))
+    }
+
+    @Synchronized fun authorize(context: Context,pending: WhaleApprovalGate.Pending): WhaleNativeToolRegistry.ToolOutcome {
+        val accepted = runCatching {
+            val command = JSONObject(pending.argsJson)
+            val id = command.getString("queuedTask")
+            val row = current(context,pending.sessionId,id) ?: return@runCatching false
+            val prefs = records(context)
+            val work = JSONObject(prefs.getString(id,null) ?: return@runCatching false)
+            require(work.getString("version") == key(row) && work.getString("state") == "approval" &&
+                work.getString("approvalId") == pending.id && work.getString("token") == command.getString("token") &&
+                work.optInt("completed") == command.getInt("step"))
+            val state = work.getJSONObject("formState")
+            check(!state.has("sent"))
+            state.put("approved",command.put("created",pending.createdAtMs))
+            work.remove("approvalId")
+            work.remove("summary")
+            work.put("state","pending")
+            check(prefs.edit().putString(id,work.toString()).commit())
+            enqueue(context,row,pending.sessionId,work,0).optString("state") == "pending"
+        }.getOrDefault(false)
+        return WhaleNativeToolRegistry.ToolOutcome(EntrustForms.TOOL,
+            if (accepted) "已确认，核对原页面后继续办理。" else "原任务已变化，未执行。",
+            accepted,JSONObject().put("dispatched",false).toString())
     }
 
     /** A background refresh uses only the original goal and its own scope. Never pass linked facts to search. */
@@ -235,10 +296,26 @@ internal object EntrustWork {
                     val step = checkNotNull(operation)
                     val index = job.optInt("completed")
                     fun valid() = !control.cancelled.get() && pending() != null && !EntrustExecution.running(id)
-                    val result = EntrustDispatch.execute(context,step,control,::valid)
+                    val result = if (step.has("form")) {
+                        fun save(proof: JSONObject? = null,summary: String = "") = synchronized(this) {
+                            check(valid())
+                            val snapshot = queue(context).single { it.row.getString("id") == id }
+                            check(snapshot.versions.toString() == turn.versions.toString() &&
+                                snapshot.inputs.length() == (row.optJSONArray("requires")?.length() ?: 0))
+                            if (proof != null) {
+                                proof.put("queuedTask",id).put("token",token).put("step",index)
+                                val approval = WhaleApprovalGate.park(context,session,EntrustForms.TOOL,proof.toString(),summary)
+                                job.put("state","approval").put("approvalId",approval).put("summary",summary)
+                            }
+                            check(prefs.edit().putString(id,job.toString()).commit())
+                        }
+                        EntrustQueuedForm.run(context,step,job,control,::valid,{ save() },::save)
+                            ?: return false
+                    } else EntrustDispatch.execute(context,step,control,::valid)
                     synchronized(this) {
                         if (!valid()) return false
                         EntrustDispatch.checkpoint(job,index,result)
+                        job.remove("formState")
                         check(prefs.edit().putString(id,job.toString()).commit())
                         operation = EntrustDispatch.next(row,job)
                         // Re-rank after each verified step, including before final synthesis.
@@ -283,6 +360,18 @@ internal object EntrustWork {
             return synchronized(this) {
                 if (control.cancelled.get()) return false
                 val latest = pending() ?: return false
+                val formState = latest.optJSONObject("formState")
+                if (formState?.has("sent") == true) {
+                    latest.put("state","uncertain").put("summary","已尝试点击，未能核实结果。请查看原应用，鲸鱼不会重复提交。")
+                    check(prefs.edit().putString(id,latest.toString()).commit())
+                    return false
+                }
+                if (formState?.has("approved") == true) {
+                    formState.remove("approved")
+                    latest.put("state","paused").put("summary","原页面已变化或确认已过期，未点击。")
+                    check(prefs.edit().putString(id,latest.toString()).commit())
+                    return false
+                }
                 if (EntrustExecution.running(id)) return true
                 if (row.has("requires") || row.has("operations")) {
                     val check = queue(context).firstOrNull { it.row.getString("id") == id } ?: return false

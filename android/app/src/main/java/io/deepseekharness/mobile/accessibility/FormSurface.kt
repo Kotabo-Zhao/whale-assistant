@@ -9,18 +9,30 @@ import io.deepseekharness.mobile.shizuku.DeviceCommandResult
 import org.json.JSONArray
 import org.json.JSONObject
 
-/** Private to the foreground entrust executor. A ref is valid for one complete snapshot only. */
+/** Private to entrust executors. Secondary displays require an active navigation lease. A ref is valid for one complete snapshot only. */
 internal object FormSurface {
     fun access(service: DeepSeekAccessibilityService, operation: String, args: JSONObject): DeviceCommandResult {
+        if (!args.has("display")) return inspect(service,operation,args) { true }
+        val display = args.getInt("display")
+        require(display > 0 && android.os.Build.VERSION.SDK_INT >= 30)
+        val virtual = checkNotNull(io.deepseekharness.mobile.virtualscreen.VirtualScreenService.current)
+        return virtual.navigationStep(args.getString("session"),display,args.getString("packageName"),
+            args.getLong("revision")) { valid,_ -> inspect(service,operation,args,valid) }
+    }
+
+    private fun inspect(service: DeepSeekAccessibilityService, operation: String, args: JSONObject,
+                        valid: () -> Boolean): DeviceCommandResult {
         fun denied() = DeviceCommandResult(false,1,"页面已变化或无法核实目标",false,"FORM_STALE")
         val pkg = args.getString("packageName")
         fun root(): AccessibilityNodeInfo? {
             if (service.isLockedOrScreenOff() || pkg == service.packageName ||
                 pkg == AccessibilityAutomationPolicy.SELF_PACKAGE || !AccessibilityAutomationPolicy.validPackage(pkg) ||
                 pkg !in AccessibilityAutomationStore.allowedPackages(service)) return null
-            val node = service.rootInActiveWindow ?: return null
+            val display = args.optInt("display")
+            if (!valid()) return null
+            val node = (if (display == 0) service.rootInActiveWindow else service.displayRootFor(display).root) ?: return null
             if (node.packageName?.toString() != pkg || service.containsSensitiveWindow(node)) return null
-            if (android.os.Build.VERSION.SDK_INT >= 30 && node.window?.displayId != 0) return null
+            if (android.os.Build.VERSION.SDK_INT >= 30 && node.window?.displayId != display) return null
             return node
         }
         val top = root() ?: return denied()
@@ -56,6 +68,7 @@ internal object FormSurface {
         walk(top,"",0)
         if (items.length() == 0) return denied()
         val page = JSONObject().put("packageName",pkg).put("window",top.windowId).put("items",items)
+        if (args.has("display")) page.put("display",args.getInt("display")).put("session",args.getString("session"))
         val seal = CompanionKnowledgeWrite.revision(page.toString())
         if (operation == "formRead") return DeviceCommandResult(true,0,page.put("seal",seal).toString(),false,null)
         if (seal != args.getString("seal")) return denied()
@@ -69,6 +82,7 @@ internal object FormSurface {
             } != item.getString("label")) return denied()
         val current = if (android.os.Build.VERSION.SDK_INT >= 26 && node.isShowingHintText) "" else node.text?.toString().orEmpty()
         if (current != item.getString("value")) return denied()
+        if (!valid()) return denied()
         DeviceControlState.checkCurrent()
         val accepted = when (operation) {
             "formWrite" -> {

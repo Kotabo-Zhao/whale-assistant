@@ -100,7 +100,6 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         serviceRef.set(this)
-        io.deepseekharness.mobile.companion.EntrustWork.signal(applicationContext)
         // 新连接 = 新的事件时间基准。上一次连接的动作时间戳/配额/指纹留着会让刚连上的服务被"冷却中"挡住。
         automationGate.reset()
         automationWindows.reset()
@@ -117,6 +116,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             // 第 1 层节流：与闸门里的 EVENT_THROTTLE_MS 同源（配置里的 notificationTimeout 也写成 100）。
             notificationTimeout = AutomationRuleGate.EVENT_THROTTLE_MS
         }
+        io.deepseekharness.mobile.companion.EntrustWork.signal(applicationContext)
     }
 
     /**
@@ -133,6 +133,8 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         }
         if (event == null) return
         try {
+            if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
+                io.deepseekharness.mobile.companion.EntrustWork.windowChanged(applicationContext)
             val nowMs = SystemClock.elapsedRealtime()
             observeAutomationTaskEvent(event, nowMs)
             handleAutomationEvent(event, nowMs)
@@ -603,6 +605,23 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         val keyguard = getSystemService(KeyguardManager::class.java)
         val power = getSystemService(PowerManager::class.java)
         return keyguard?.isKeyguardLocked == true || power?.isInteractive == false
+    }
+
+    /** Focus may belong to a secondary display. Check the top application on display zero. */
+    internal fun primaryAppPackage(): String? {
+        if (Build.VERSION.SDK_INT < 30) return null
+        val windows = runCatching { windowsOnAllDisplays[android.view.Display.DEFAULT_DISPLAY] }.getOrNull()
+        val root = try {
+            windows?.filter { it.displayId == android.view.Display.DEFAULT_DISPLAY &&
+                it.type == AccessibilityWindowInfo.TYPE_APPLICATION }?.maxByOrNull { it.layer }?.root
+                ?: rootInActiveWindow
+        } finally { windows?.forEach { it.recycle() } }
+        if (root == null) return null
+        return try {
+            val window = root.window ?: return null
+            try { root.packageName?.toString()?.takeIf { window.displayId == android.view.Display.DEFAULT_DISPLAY } }
+            finally { window.recycle() }
+        } finally { root.recycle() }
     }
 
     /**

@@ -441,6 +441,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
             var resume = false
             var continuation: String? = null
             val command = JSONObject(pending.argsJson)
+            if (command.has("queuedTask")) return EntrustWork.authorize(app,pending)
             val pkg = command.getString("packageName")
             val ticket = command.getLong("ticket")
             val prefs = app.getSharedPreferences("whale_entrust_v1",0)

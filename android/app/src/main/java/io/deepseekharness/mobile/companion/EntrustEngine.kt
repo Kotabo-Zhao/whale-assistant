@@ -377,7 +377,7 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
                 ?: return null
             else -> return null
         }
-        if (EntrustExecution.running(row.id) || !storage.available(row)) return null
+        if (EntrustDispatch.hasForms(row) || EntrustExecution.running(row.id) || !storage.available(row)) return null
         val recovering = decision.has("recover")
         if (recovering && (EntrustRecovery.resumeToken(row,System.currentTimeMillis()) != decision.getString("recover") ||
             storage.linked(row)?.optString("question").orEmpty().isNotBlank())) return null
@@ -531,6 +531,7 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
                         return reply("确认将「${row.title}」标为$label？", "$action|$id|$label")
                     }
                     storage.reviewed(row)?.let { row.put("finalDraft",it) }
+                    if (EntrustDispatch.hasForms(row)) row.remove("operations")
                     storage.remove(row.id)
                     storage.clearWork(row.id)
                     row.put("state", action).put("touched",System.currentTimeMillis())
@@ -566,6 +567,7 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
                     }
                     if (stopped()) return reply("已停止。")
                     if (decision.has("newReport")) row.getJSONObject("watch").put("report",decision.getString("newReport"))
+                    if (EntrustDispatch.hasForms(row)) row.remove("operations")
                     row.remove("finalDraft")
                     if (decision.optBoolean("review") || storage.reviewed(row) != null) row.put("review",true)
                     EntrustTimeline.reviewLead(decision,body)?.let { row.put("reviewLead",it).put("review",true) }

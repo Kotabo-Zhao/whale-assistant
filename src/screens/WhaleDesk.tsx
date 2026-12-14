@@ -10,7 +10,7 @@ type Entry = {
     revision?: {checklist: string, missing: string, brief: string, total: string}, change: string, question: string, draft: string, quote: string, unread: boolean,
     related?: string, ref: {kind: 'task' | 'memory' | 'note' | 'result', id: string}}
   execution?: {state: string, recover?: string, retryAfter?: number, pendingField?: {app: string}, recoveryId?: string, result?: string, savedDraft?: string, steps?: {tool: string, label?: string, ok: boolean}[]}
-  operations?: unknown[], research?: string, work?: {state: string, completed?: number, queries?: number, hits?: number, text?: string, unread?: boolean, token?: string, finishedAt?: number, scheduledAt?: number}
+  operations?: unknown[], research?: string, work?: {state: string, approvalId?: string, summary?: string, completed?: number, queries?: number, hits?: number, text?: string, unread?: boolean, token?: string, finishedAt?: number, scheduledAt?: number}
 }
 
 const executionLabel: Record<string,string> = {
@@ -36,11 +36,12 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
   const [captures, setCaptures] = useState<{id: string, text: string}[]>([])
   const [saved, setSaved] = useState<Record<string,string>>({})
   const [checking, setChecking] = useState(false)
+  const [deciding, setDeciding] = useState('')
   const [reading, setReading] = useState('')
   const [query, search] = useState('')
   const retryAt = Math.min(...rows.filter(r => r.session === active && r.execution?.state === 'paused' &&
     !r.execution.recover && (r.execution.retryAfter ?? 0) > Date.now()).map(r => r.execution!.retryAfter!))
-  const wakeAt = checking || rows.some(r => r.link?.phase === 'queued' && !r.work?.scheduledAt) ? 0 : Math.min(retryAt, ...rows.filter(item => item.work?.state === 'pending')
+  const wakeAt = checking || rows.some(r => r.link?.phase === 'queued' && !r.work?.scheduledAt) ? 0 : Math.min(retryAt, ...rows.filter(item => item.work?.state === 'pending' || item.work?.state === 'approval')
     .map(item => item.work?.scheduledAt ?? 0))
   useEffect(() => {
     let mounted = true
@@ -92,7 +93,7 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
   const attempted = useRef('')
   useEffect(() => {
     if (!active || !recover || document.hidden || navigator.onLine === false) return
-    if (rows.some(r => r.execution?.state === 'running' || r.execution?.state === 'approval')) return
+    if (rows.some(r => r.execution?.state === 'running' || r.execution?.state === 'approval' || r.work?.state === 'approval')) return
     const item = ordered.find(r => r.state === 'open' && r.session === active &&
       r.execution?.recover && !r.link?.question && !r.waitingFor)
     const token = item?.execution?.recover
@@ -100,8 +101,8 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
     attempted.current = token
     recover(item.id.slice(0,8),token)
   }, [active, recover, rows, ordered])
-  const pending = ordered.filter(r => r.state === 'open' && (!active || r.session === active || r.id === reading || r.link?.unread || r.work?.unread))
-  const first = pending.find(r => r.link?.unread) ?? pending.find(r => r.work?.unread) ?? pending.find(r => r.conflict && !r.waitingFor) ?? pending[0]
+  const pending = ordered.filter(r => r.state === 'open' && (!active || r.session === active || r.id === reading || r.link?.unread || r.work?.unread || r.work?.state === 'approval' || r.work?.state === 'uncertain'))
+  const first = pending.find(r => r.work?.state === 'approval' || r.work?.state === 'uncertain') ?? pending.find(r => r.link?.unread) ?? pending.find(r => r.work?.unread) ?? pending.find(r => r.conflict && !r.waitingFor) ?? pending[0]
   const acknowledge = (item: Entry) => {
     const link = item.link
     if (link?.unread) {
@@ -120,6 +121,19 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
         if (result.ok) setRows(old => old.map(r => r.id === item.id && r.work?.token === token
           ? {...r, work:{...r.work, unread:false}} : r))
       }).catch(() => {})
+  }
+  const decide = async (item: Entry, accept: boolean) => {
+    const id = item.work?.approvalId
+    if (!id || deciding) return
+    setDeciding(id)
+    try {
+      const result = await bridge.companionDashboard({operation:'resolveToolApproval',id,accept})
+      if (!result.ok) throw new Error()
+      setRows(old => old.map(r => r.id === item.id && r.work?.approvalId === id
+        ? {...r,work:{...r.work,approvalId:undefined,summary:undefined,state:accept ? 'pending' : 'paused'}} : r))
+    } catch {
+      setSaved(old => ({...old,[item.id]:'确认状态已变化，请查看最新进度'}))
+    } finally { setDeciding('') }
   }
   const prepare = async (item: Entry, pause = false) => {
     try {
@@ -165,7 +179,7 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
     <details className={active ? 'whale-desk whale-desk-inline' : 'whale-desk'} onToggle={event => { if (!event.currentTarget.open) { search(''); setReading('') } }}>
       <summary>
         {first ? <>
-          <small>{first.link?.unread ? '等你决定' : first.link?.phase === 'foreground' ? '可继续复查' : first.link?.phase === 'ready' ? '已按新进展调整' : first.waitingFor ? first.waitingFor : first.execution ? executionLabel[first.execution.state] : first.research ? researchStatus(first) : first.work?.unread ? '新稿已备好' : first.work?.state === 'pending' ? (first.work.scheduledAt ?? 0) > Date.now() ? '已安排复核' : '正在复核' : first.conflict ? '时间有冲突' : first.due && first.due < Date.now() ? '等你确认进展' : '正在跟进'} {((!first.execution && !first.research) || first.due > 0) && ' · ' + time(first)}</small>
+          <small>{first.work?.state === 'approval' ? '等你确认' : first.work?.state === 'uncertain' ? '结果待核实' : first.link?.unread ? '等你决定' : first.link?.phase === 'foreground' ? '可继续复查' : first.link?.phase === 'ready' ? '已按新进展调整' : first.waitingFor ? first.waitingFor : first.execution ? executionLabel[first.execution.state] : first.research ? researchStatus(first) : first.work?.unread ? (first.operations ? '有办理结果' : '新稿已备好') : first.operations && first.work?.state === 'pending' ? '正在办理' : first.work?.state === 'pending' ? (first.work.scheduledAt ?? 0) > Date.now() ? '已安排复核' : '正在复核' : first.conflict ? '时间有冲突' : first.due && first.due < Date.now() ? '等你确认进展' : '正在跟进'} {((!first.execution && !first.research) || first.due > 0) && ' · ' + time(first)}</small>
           <strong>{first.link?.unread ? first.link.question : first.title}</strong>
           {!active && <span>{!first.research && first.work?.state === 'ready' ? '复核稿已备好 · ' : ''}{first.link?.change || first.total || first.missing || first.place}</span>}
         </> : <strong>{rows.length ? '找回之前的托付' : '用最近分享的资料办事'}</strong>}
@@ -189,7 +203,7 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
         return <details key={r.id} onToggle={event => {
         if (event.currentTarget.open) acknowledge(r)
       }}>
-        <summary>{r.link?.unread ? '等你决定 · ' : r.research && r.state === 'open' ? researchStatus(r) + ' · ' : r.work?.unread ? '新稿 · ' : r.state !== 'open' ? '已归档 · ' : r.conflict ? '时间冲突 · ' : ''}{!r.research || r.due ? time(r) : ''} {r.title}</summary>
+        <summary>{r.work?.state === 'approval' ? '等你确认 · ' : r.work?.state === 'uncertain' ? '结果待核实 · ' : r.link?.unread ? '等你决定 · ' : r.research && r.state === 'open' ? researchStatus(r) + ' · ' : r.work?.unread ? (r.operations ? '办理结果 · ' : '新稿 · ') : r.state !== 'open' ? '已归档 · ' : r.conflict ? '时间冲突 · ' : ''}{!r.research || r.due ? time(r) : ''} {r.title}</summary>
         {r.link && <>
           <strong>{r.link.change}</strong>
           {r.link.question && <p>{r.link.question}</p>}
@@ -223,6 +237,11 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
         {(revision || !r.research || r.execution?.result || r.work?.text || r.finalDraft) &&
           <p>{revision?.brief ?? prior}</p>}
         {revision && r.link?.fresh && <details><summary>{r.link.receipt?.apps ? '已核对 ' + r.link.receipt.apps + ' 个应用' : '补查结果'}</summary><p>{r.link.fresh}</p></details>}
+        {r.work?.summary && <p role="status">{r.work.summary}</p>}
+        {r.work?.state === 'approval' && r.work.approvalId && <>
+          <button type="button" className="whale-hub-pill" disabled={!!deciding} onClick={() => void decide(r,true)}>确认并继续</button>
+          <button type="button" className="whale-hub-pill" disabled={!!deciding} onClick={() => void decide(r,false)}>先不做</button>
+        </>}
         {r.operations && r.work?.state === 'pending' && <p role="status">{r.waitingFor ??
           (r.work.completed ? '已核对 ' + r.work.completed + ' 项，正在继续' : '正在办理，可以离开')}</p>}
         {r.execution && <>
@@ -246,10 +265,10 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
             <button type="button" className="whale-hub-pill" onClick={() => proceed(r.id.slice(0,8))}>继续办理</button>}
         </>}
         {!revision && !r.research && !r.execution && r.work?.text && <details><summary>初稿</summary><p>{r.brief}</p></details>}
-        {!revision && r.link?.phase !== 'queued' && r.state === 'open' && !r.execution && !r.work?.text && (r.research || r.operations
+        {!revision && r.link?.phase !== 'queued' && r.state === 'open' && !r.execution && !r.work?.text && r.work?.state !== 'approval' && r.work?.state !== 'uncertain' && (r.research || r.operations
           ? <button type="button" className="whale-hub-pill" disabled={r.work?.state === 'pending' && !r.work.token}
               onClick={() => void prepare(r,r.work?.state === 'pending')}>
-              {r.work?.state === 'pending' ? '暂停' : r.work?.state === 'paused' || (r.operations && r.work?.completed) ? '继续查阅' : '重新查阅'}
+              {r.work?.state === 'pending' ? '暂停' : r.operations ? '继续办理' : r.work?.state === 'paused' ? '继续查阅' : '重新查阅'}
             </button>
           : r.work?.state === 'pending'
           ? <p role="status">{r.waitingFor ?? ((r.work.scheduledAt ?? 0) > Date.now()

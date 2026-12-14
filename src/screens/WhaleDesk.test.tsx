@@ -150,3 +150,16 @@ it('resumes the highest ranked eligible task without competing for the phone', a
   await waitFor(() => expect(recover).toHaveBeenCalledWith('task0001','checkpoint1'))
   expect(recover).toHaveBeenCalledTimes(1)
 })
+
+it('shows a queued save once and sends the bound decision through the existing gate', async () => {
+  const companionDashboard = vi.fn(({operation}) => Promise.resolve(operation === 'resolveToolApproval' ? {ok:true} : {items:[{
+    id:'form',state:'open',title:'场地登记',due:0,session:'other',operations:[{}],
+    work:{state:'approval',approvalId:'ap-test',summary:'在登记表点击保存'}
+  }]}))
+  render(<WhaleDesk bridge={{companionDashboard} as unknown as RuntimeBridge}
+    sessionIds='["s","other"]' active="s" resume={vi.fn()} draft={vi.fn()} />)
+  expect(await screen.findByText('在登记表点击保存')).toBeInTheDocument()
+  expect(screen.queryByText('继续办理')).toBeNull()
+  fireEvent.click(screen.getByText('确认并继续'))
+  await waitFor(() => expect(companionDashboard).toHaveBeenCalledWith({operation:'resolveToolApproval',id:'ap-test',accept:true}))
+})

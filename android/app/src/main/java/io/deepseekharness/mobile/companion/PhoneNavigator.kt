@@ -175,6 +175,34 @@ internal class PhoneNavigator(
     var verifiedReport: String? = null
         private set
 
+    fun <T> withQueuedTarget(pkg: String, block: (JSONObject) -> T): T {
+        guard()
+        check(permitted(pkg))
+        if (initialVirtual == null) {
+            check(WhaleAutoHealBridge.isShizukuReady())
+            check(DeviceControlState.foregroundRoute(ticket) {
+                VirtualScreenService.current == null && permitted(pkg) && !service().isLockedOrScreenOff() &&
+                    service().primaryAppPackage() == app.packageName && startVirtual(pkg)
+            })
+            initialVirtual = VirtualScreenService.current
+            initialState = initialVirtual?.state()
+        }
+        val virtual = checkNotNull(initialVirtual)
+        val start = checkNotNull(initialState)
+        val name = "whale_virtual_screen_action"
+        val args = JSONObject().put("action","target").put("target",pkg).toString()
+        val tier = WhaleConversationExperience.riskTier(name,args)
+        check(!WhaleConversationExperience.requiresApproval(tier,name,args))
+        return virtual.navigationRoute { revision ->
+            val state = virtual.queueTarget(start,revision,pkg) {
+                guard()
+                permitted(pkg) && !service().isLockedOrScreenOff() && service().primaryAppPackage()?.let { it != pkg } == true &&
+                    VirtualScreenService.current === virtual
+            }
+            block(state.put("revision",revision))
+        }
+    }
+
     fun run(decision: JSONObject, user: String, expected: JSONObject? = null,
             reference: String = "", background: Boolean = false, queued: Boolean = false): String {
         binding = null
@@ -224,7 +252,7 @@ internal class PhoneNavigator(
             val targets = packages.values.toSet()
             if (queued) require(background && expected != null && targets.size == 1)
             if (background && (mode != "virtual" || (!queued && initialVirtual == null))) return "副屏未就绪，主屏保持不变。"
-            if (mode == "virtual" && initialVirtual == null && targets.size == 1) {
+            if (!queued && mode == "virtual" && initialVirtual == null && targets.size == 1) {
                 val pkg = targets.single()
                 guard()
                 if (!WhaleAutoHealBridge.isShizukuReady()) return "副屏需要启动 Shizuku 并授权鲸鱼，主屏保持不变。"
@@ -237,23 +265,9 @@ internal class PhoneNavigator(
                 initialState = initialVirtual?.state()
             }
             guard()
-            if (queued) {
-                val pkg = targets.single()
-                val virtual = checkNotNull(initialVirtual)
-                val start = checkNotNull(initialState)
-                val name = "whale_virtual_screen_action"
-                val args = JSONObject().put("action","target").put("target",pkg).toString()
-                val tier = WhaleConversationExperience.riskTier(name,args)
-                check(!WhaleConversationExperience.requiresApproval(tier,name,args))
-                virtual.navigationRoute { revision ->
-                    val state = virtual.queueTarget(start,revision,pkg) {
-                        guard()
-                        permitted(pkg) && !service().isLockedOrScreenOff() && foreground()?.let { it != pkg } == true &&
-                            VirtualScreenService.current === virtual
-                    }
-                    side = state.put("revision",revision)
-                    check(route(pkg,steps.map { it.second }))
-                }
+            if (queued) withQueuedTarget(targets.single()) { state ->
+                side = state
+                check(route(targets.single(),steps.map { it.second }))
             }
             val surface = if (queued) NavigationDisplay.VIRTUAL else NavigationDisplay.choose(mode,targets,
                 initialState,VirtualScreenService.current?.state())
