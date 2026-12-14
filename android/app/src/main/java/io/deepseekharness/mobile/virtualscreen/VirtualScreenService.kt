@@ -76,6 +76,38 @@ class VirtualScreenService : Service() {
     private val inputRevision = java.util.concurrent.atomic.AtomicLong()
     private val navigationOwner = java.util.concurrent.atomic.AtomicBoolean()
 
+    @Volatile private var queueRevision: Long? = null
+
+    internal fun availableForQueue(pkg: String): Boolean {
+        val state = state()
+        return canObserve() && !navigationOwner.get() && state.optBoolean("active") &&
+            state.optInt("displayId") > 0 && (queueRevision == inputRevision.get() ||
+            (queueRevision == null && state.optString("packageName") == pkg))
+    }
+
+    // Keep the same display lease across app switches. Any manual input invalidates that lease.
+    internal fun queueTarget(before: JSONObject, revision: Long, pkg: String, valid: () -> Boolean): JSONObject {
+        val id = before.getString("sessionId")
+        val display = before.getInt("displayId")
+        val from = before.getString("packageName")
+        return navigationStep(id,display,from,revision) { current,_ ->
+            check(current() && valid() && (queueRevision == revision || (queueRevision == null && from == pkg)))
+            if (from != pkg) {
+                val command = JSONObject().put("action","launch").put("package",pkg).put("sessionId",id)
+                val result = checkNotNull(shizuku).virtualScreenAction(command.toString())
+                check(result.getString("launched") == pkg && result.getString("sessionId") == id)
+                audit.record(AuditEvent.VIRTUAL_SCREEN_ACTION, AuditResult.SUCCEEDED)
+            }
+            val after = checkNotNull(shizuku).virtualScreenState()
+            check(after.optBoolean("active") && after.getString("sessionId") == id &&
+                after.getInt("displayId") == display && after.getString("packageName") == pkg &&
+                inputRevision.get() == revision && canObserve() && valid())
+            snapshot = after
+            queueRevision = revision
+            state()
+        }
+    }
+
     internal fun <T> navigationRoute(block: (Long) -> T): T {
         if (!navigationOwner.compareAndSet(false,true)) throw RuntimeFailure("VIRTUAL_SCREEN_BUSY","副屏正在处理另一项导航")
         return try {
@@ -198,6 +230,7 @@ class VirtualScreenService : Service() {
                 snapshot = value
                 action(VirtualScreenPreferences.configuration(this).put("sessionId", session).put("action", "config"))
                 audit.record(AuditEvent.VIRTUAL_SCREEN_SESSION, AuditResult.SUCCEEDED)
+                io.deepseekharness.mobile.companion.EntrustWork.signal(applicationContext)
             } catch (error: Throwable) {
                 audit.record(AuditEvent.VIRTUAL_SCREEN_SESSION, AuditResult.FAILED)
                 lastErrorResource = R.string.virtual_screen_start_error

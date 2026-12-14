@@ -20,7 +20,9 @@ internal interface EntrustStorage {
     fun sessions(): Set<String> = emptySet()
     fun export(session: String, row: JSONObject): String? = null
     fun prepare(session: String, row: JSONObject) = false
+    fun scheduling(block: () -> Unit) = block()
     fun reviewed(row: JSONObject): String? = null
+    fun resolveApp(label: String): String? = null
     fun available(row: JSONObject) = true
     fun linked(row: JSONObject): JSONObject? = null
     fun enabled(): Boolean
@@ -45,6 +47,7 @@ private class PhoneEntrustStorage(private val app: Context) : EntrustStorage {
         EntrustTimeline.export(app,JSONObject().put("session",session).put("id",row.getString("id"))
             .put("version",row.optJSONArray("updates")?.length() ?: 0)).getString("fileName")
     }.getOrNull()
+    override fun scheduling(block: () -> Unit) = synchronized(EntrustWork,block)
     override fun prepare(session: String, row: JSONObject) = runCatching {
         EntrustWork.schedule(app,session,row.getString("id"),row.optJSONArray("updates")?.length() ?: 0)
             .getString("state") == "pending"
@@ -54,6 +57,7 @@ private class PhoneEntrustStorage(private val app: Context) : EntrustStorage {
         EntrustLinks.attach(app,listOf(copy))
         copy.optJSONObject("link")
     }.getOrNull()
+    override fun resolveApp(label: String) = EntrustDispatch.resolve(app,label)
     override fun available(row: JSONObject) = EntrustWork.available(app,row)
     override fun reviewed(row: JSONObject): String? {
         val copy = JSONObject(row.toString())
@@ -317,6 +321,7 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
                 open.singleOrNull { it.getString("source") == quote } ?:
                     materialize(input,quote,now).put("group",group).also {
                         if (input.optBoolean("uniqueTime")) require(it.time > 0)
+                        EntrustDispatch.bind(input,it,decision.optString("user"),storage::resolveApp)
                         additions.add(it)
                     }
             }.also { EntrustQueue.bind(entries,it,additions,open,decision.optString("user")) }
@@ -328,7 +333,7 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
             save(session)
         }
         val statuses = items.filter { it.time > 0 }.map { alarm(it,true) }.distinct()
-        additions.filter { it.optBoolean("review") }.forEach { storage.prepare(session,it) }
+        storage.scheduling { additions.filter { it.optBoolean("review") }.forEach { storage.prepare(session,it) } }
         val ordered = items.sortedBy { if (it.time == 0L) Long.MAX_VALUE else it.time }
         val result = buildString {
             append("正在跟进这 ${items.size} 件事。")
@@ -486,7 +491,10 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
                                 .put("checklist",decision.getString("checklist")).put("brief","还没有取得可核实的结果。")
                             materialize(plan,source,now).put("research",scope).put("review",true)
                         } else materialize(decision,source,now))
-                            .also { EntrustQueue.bind(JSONArray().put(decision),listOf(it),listOf(it),open,decision.optString("user")) }
+                            .also {
+                                EntrustDispatch.bind(decision,it,decision.optString("user"),storage::resolveApp)
+                                EntrustQueue.bind(JSONArray().put(decision),listOf(it),listOf(it),open,decision.optString("user"))
+                            }
                     } catch (_: Exception) {
                         return reply(if (stopped()) "已停止。" else "没能生成可靠的准备材料，未新建托付。请检查模型和网络后重试。")
                     }

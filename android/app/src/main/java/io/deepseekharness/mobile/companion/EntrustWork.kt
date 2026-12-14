@@ -25,6 +25,7 @@ internal object EntrustWork {
         if (record.has("materials") && !EntrustMaterials.enabled(context,record.getJSONArray("materials"))) return
         record.remove("materials")
         record.remove("evidence")
+        record.remove("observations")
         if (record.optString("version") == key(row)) row.put("work",record)
     }
 
@@ -52,6 +53,9 @@ internal object EntrustWork {
             existing.optString("state") in setOf("paused","failed","pending")) {
             existing.optJSONArray("evidence")?.let { work.put("evidence",it) }
         }
+        if (existing?.optString("version") == key(row) && row.has("operations")) {
+            existing.optJSONArray("observations")?.let { work.put("observations",it).put("completed",it.length()) }
+        }
         val at = EntrustTimeline.reviewAt(row)
         val delay = (at - System.currentTimeMillis()).coerceAtLeast(0L)
         if (delay > 0) work.put("scheduledAt",at)
@@ -70,9 +74,13 @@ internal object EntrustWork {
             putString("token",token)
         }
         val job = JobInfo.Builder(jobId(id),ComponentName(context,EntrustJobService::class.java))
-            .setMinimumLatency(delay.coerceAtLeast(500L)).setExtras(extras)
+            .apply { if (delay > 0L) setMinimumLatency(delay) }.setExtras(extras)
             .setRequiresCharging(row.optBoolean("charging"))
-            .setRequiredNetworkType(if (row.optBoolean("unmetered")) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            .setRequiredNetworkType(when {
+                EntrustDispatch.offline(row) -> JobInfo.NETWORK_TYPE_NONE
+                row.optBoolean("unmetered") -> JobInfo.NETWORK_TYPE_UNMETERED
+                else -> JobInfo.NETWORK_TYPE_ANY
+            })
             .setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build()
         if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
             work.put("state","failed")
@@ -87,6 +95,9 @@ internal object EntrustWork {
 
     fun attachProgress(context: Context,row: JSONObject) {
         attach(context,row)
+        val work = row.optJSONObject("work")
+        if (work?.optString("state") == "pending" && row.has("operations"))
+            row.put("blockedBy",EntrustDispatch.blocked(context,EntrustDispatch.next(row,work)))
         val run = row.optJSONObject("execution") ?: return
         if (run.optString("state") == "approval" && run.has("formApproval") &&
             WhaleApprovalGate.stateOf(context,run.getString("formApproval")) != "pending") run.put("state","waiting")
@@ -113,13 +124,26 @@ internal object EntrustWork {
 
     private fun candidate(context: Context, turns: List<EntrustQueue.Turn>, dispatched: String? = null): EntrustQueue.Turn? {
         val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        val connectivity = context.getSystemService(android.net.ConnectivityManager::class.java)
+        val online = connectivity?.getNetworkCapabilities(connectivity.activeNetwork)
+            ?.hasCapability(android.net.NetworkCapabilities.NET_CAPABILITY_INTERNET) == true
         return turns.firstOrNull {
             val row = it.row
             val id = row.getString("id")
             val work = row.optJSONObject("work")
             it.wait == null && work?.optString("state") == "pending" && !EntrustExecution.running(id) &&
+                (online || EntrustDispatch.offline(row)) &&
                 (id == dispatched || work.optBoolean("parked") || scheduler.getPendingJob(jobId(id))?.extras?.getString("token") == work.optString("token"))
         }
+    }
+
+    private val checking = java.util.concurrent.atomic.AtomicBoolean()
+    fun signal(context: Context) {
+        val app = context.applicationContext
+        if (!checking.compareAndSet(false,true)) return
+        Thread {
+            try { runCatching { wake(app) } } finally { checking.set(false) }
+        }.start()
     }
 
     // Persisted Android retries are the process-death fallback. On progress, bypass their backoff.
@@ -157,7 +181,7 @@ internal object EntrustWork {
 
     @Synchronized fun clear(context: Context, id: String) {
         records(context).getString(id,null)?.let { live.remove(JSONObject(it).optString("token"))?.cancel() }
-        records(context).edit().remove(id).apply()
+        records(context).edit().remove(id).commit()
         context.getSystemService(JobScheduler::class.java)?.cancel(jobId(id))
     }
 
@@ -205,9 +229,34 @@ internal object EntrustWork {
         }
         try {
             if (EntrustExecution.running(id)) return true
+            var operation = EntrustDispatch.next(row,job)
             val draft = runCatching {
-                if (!job.has("research")) {
+                while (operation != null) {
+                    val step = checkNotNull(operation)
+                    val index = job.optInt("completed")
+                    fun valid() = !control.cancelled.get() && pending() != null && !EntrustExecution.running(id)
+                    val result = EntrustDispatch.execute(context,step,control,::valid)
+                    synchronized(this) {
+                        if (!valid()) return false
+                        EntrustDispatch.checkpoint(job,index,result)
+                        check(prefs.edit().putString(id,job.toString()).commit())
+                        operation = EntrustDispatch.next(row,job)
+                        // Re-rank after each verified step, including before final synthesis.
+                        val turns = queue(context)
+                        val next = candidate(context,turns,id)
+                        if (next == null || next.row.getString("id") != id || next.versions.toString() != turn.versions.toString()) {
+                            prefs.edit().putString(id,job.put("parked",true).toString()).apply()
+                            return true
+                        }
+                    }
+                }
+                if (EntrustDispatch.direct(row)) EntrustDispatch.delivery(row,job)
+                else if (!job.has("research")) {
                     val review = JSONObject(row.toString())
+                    job.optJSONArray("observations")?.let { verified ->
+                        require(verified.length() == row.getJSONArray("operations").length())
+                        review.put("observations",verified)
+                    }
                     if (turn.inputs.length() > 0) review.put("dependencies",turn.inputs)
                     val requests = row.optJSONArray("lookups")
                     if (requests != null) {
@@ -235,7 +284,7 @@ internal object EntrustWork {
                 if (control.cancelled.get()) return false
                 val latest = pending() ?: return false
                 if (EntrustExecution.running(id)) return true
-                if (row.has("requires")) {
+                if (row.has("requires") || row.has("operations")) {
                     val check = queue(context).firstOrNull { it.row.getString("id") == id } ?: return false
                     if (check.wait != null || turn.versions.toString() != check.versions.toString()) {
                         prefs.edit().putString(id,latest.put("parked",true).toString()).apply()
@@ -245,7 +294,18 @@ internal object EntrustWork {
                 latest.remove("retryAt")
                 val attempts = latest.optInt("attempts")+1
                 latest.put("attempts",attempts)
-                if (draft != null) latest.remove("evidence")
+                if (draft != null) {
+                    latest.remove("evidence")
+                    latest.optJSONArray("observations")?.let { observations ->
+                        val receipt = JSONArray()
+                        for (i in 0 until observations.length()) {
+                            val result = observations.getJSONObject(i)
+                            receipt.put(JSONObject().put("checkedAt",result.getLong("checkedAt")).put("apps",result.optInt("apps")))
+                        }
+                        latest.put("receipt",receipt)
+                        latest.remove("observations")
+                    }
+                }
                 if (draft != null) latest.put("state","ready").put("text",draft).put("unread",true)
                     .put("finishedAt",System.currentTimeMillis())
                 else if (attempts >= 3 || (latest.has("research") && latest.has("queries"))) latest.put("state","failed")

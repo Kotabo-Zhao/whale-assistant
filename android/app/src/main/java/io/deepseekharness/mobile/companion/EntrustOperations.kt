@@ -64,13 +64,13 @@ internal object EntrustOperations {
     data class Evidence(val report: String,val receipt: JSONObject)
 
     fun phone(app: Context,row: JSONObject,control: WhaleNativeAgentEngine.RunControl,
-              background: Boolean,valid: () -> Boolean): Evidence {
+              background: Boolean,valid: () -> Boolean,queued: Boolean = false): Evidence {
         val watch = row.getJSONObject("watch")
         val plan = route(row,background)
         val expected = watch.getJSONObject("packages")
         val runner = WhaleNativeAgentEngine(app).navigator(control,valid)
         check(valid())
-        runner.run(plan,watch.getString("question"),expected,row.getJSONObject("link").getString("quote"),background)
+        runner.run(plan,watch.getString("question"),expected,row.optJSONObject("link")?.optString("quote").orEmpty(),background,queued)
         val report = requireNotNull(runner.verifiedReport)
         val binding = requireNotNull(runner.binding)
         val actual = binding.getJSONObject("packages")

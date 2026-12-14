@@ -176,7 +176,7 @@ internal class PhoneNavigator(
         private set
 
     fun run(decision: JSONObject, user: String, expected: JSONObject? = null,
-            reference: String = "", background: Boolean = false): String {
+            reference: String = "", background: Boolean = false, queued: Boolean = false): String {
         binding = null
         verifiedReport = null
         fun partial() = if (verified.isEmpty()) "没能确认目标页面，已停下。" else
@@ -222,7 +222,8 @@ internal class PhoneNavigator(
             }
             val mode = decision.optString("surface")
             val targets = packages.values.toSet()
-            if (background && (mode != "virtual" || initialVirtual == null)) return "副屏未就绪，主屏保持不变。"
+            if (queued) require(background && expected != null && targets.size == 1)
+            if (background && (mode != "virtual" || (!queued && initialVirtual == null))) return "副屏未就绪，主屏保持不变。"
             if (mode == "virtual" && initialVirtual == null && targets.size == 1) {
                 val pkg = targets.single()
                 guard()
@@ -236,10 +237,28 @@ internal class PhoneNavigator(
                 initialState = initialVirtual?.state()
             }
             guard()
-            val surface = NavigationDisplay.choose(mode,targets,
+            if (queued) {
+                val pkg = targets.single()
+                val virtual = checkNotNull(initialVirtual)
+                val start = checkNotNull(initialState)
+                val name = "whale_virtual_screen_action"
+                val args = JSONObject().put("action","target").put("target",pkg).toString()
+                val tier = WhaleConversationExperience.riskTier(name,args)
+                check(!WhaleConversationExperience.requiresApproval(tier,name,args))
+                virtual.navigationRoute { revision ->
+                    val state = virtual.queueTarget(start,revision,pkg) {
+                        guard()
+                        permitted(pkg) && !service().isLockedOrScreenOff() && foreground()?.let { it != pkg } == true &&
+                            VirtualScreenService.current === virtual
+                    }
+                    side = state.put("revision",revision)
+                    check(route(pkg,steps.map { it.second }))
+                }
+            }
+            val surface = if (queued) NavigationDisplay.VIRTUAL else NavigationDisplay.choose(mode,targets,
                 initialState,VirtualScreenService.current?.state())
             if (surface == NavigationDisplay.STOP) return "目标副屏没有就绪或已切换，我没有操作主屏。"
-            val receipt = if (surface == NavigationDisplay.VIRTUAL) {
+            val receipt = if (queued) partial() else if (surface == NavigationDisplay.VIRTUAL) {
                 val virtual = checkNotNull(initialVirtual)
                 virtual.navigationRoute { revision ->
                     side = checkNotNull(initialState).put("revision",revision)

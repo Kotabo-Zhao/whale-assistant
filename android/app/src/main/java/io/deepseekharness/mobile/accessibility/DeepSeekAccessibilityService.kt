@@ -100,6 +100,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     override fun onServiceConnected() {
         super.onServiceConnected()
         serviceRef.set(this)
+        io.deepseekharness.mobile.companion.EntrustWork.signal(applicationContext)
         // 新连接 = 新的事件时间基准。上一次连接的动作时间戳/配额/指纹留着会让刚连上的服务被"冷却中"挡住。
         automationGate.reset()
         automationWindows.reset()

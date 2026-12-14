@@ -404,6 +404,7 @@ class OverlayBallService : Service() {
     private val screenVisibility = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             if (intent?.action == Intent.ACTION_USER_PRESENT) scheduleContext(1200)
+            if (intent?.action == Intent.ACTION_USER_PRESENT) io.deepseekharness.mobile.companion.EntrustWork.signal(context ?: return)
             runCatching { applyCompanionMotionPreference() }
         }
     }
