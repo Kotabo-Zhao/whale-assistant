@@ -1,3 +1,4 @@
+import { entrustChip } from './entrust'
 import { ContextPicker } from '../components/ContextPicker'
 import { appendExcerpts } from '../chat/excerpts'
 import { useSessionDraft } from '../chat/useSessionDraft'
@@ -35,7 +36,6 @@ import {
   X,
 } from 'lucide-react'
 import { WhaleTaskSheet } from './WhaleTaskSheet'
-import { matchQuickTaskIntent } from './WhaleTaskIntent'
 import {
   DEFAULT_TASK_PROJECT,
   parseTaskCommand,
@@ -1367,7 +1367,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
   }
 
-  const sendText = async (raw: string, overrideImages?: string[], options?: { skipAppendUser?: boolean; replaceAssistantId?: string }): Promise<void> => {
+  const sendText = async (raw: string, overrideImages?: string[], options?: { entrustAction?: string; skipAppendUser?: boolean; replaceAssistantId?: string }): Promise<void> => {
     const attachedImages = overrideImages ?? pendingImages
     const attachedDocs = overrideImages ? [] : pendingFiles
     const baseText = raw.trim().replace(/^／(?=(?:mission|execute|pin|unpin|facts|discard|resume)(?:\s|$))/, '/') || (
@@ -1377,6 +1377,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     )
     if (!baseText || projectRunning) return
     if (!sending && activeRequestRef.current) return
+    const handoff = options?.entrustAction
+    if (handoff && (sending || attachedDocs.length || attachedImages.length > 1 || (options?.entrustAction && (input.trim() || attachedImages.length)))) {
+      setUploadNotice(t('请先处理输入框里的草稿。托付支持一段文字和一张通知截图。'))
+      return
+    }
     const isProject = projectCommand.test(baseText)
     if (isProject && (sending || attachedImages.length || attachedDocs.length)) {
       setUploadNotice(t('项目指令仅支持文字，请先移除附件并等待当前任务结束。'))
@@ -1450,9 +1455,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       return
     }
 
-    const quickTaskIntent = !sending && !isProject && attachedImages.length === 0 && attachedDocs.length === 0
-      ? matchQuickTaskIntent(baseText)
-      : null
+    const quickTaskIntent = handoff ? { command: '/entrust ' + handoff } : null
     const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     awaitingAckAtRef.current = Date.now()
     const userMsg: WhaleChatMessage = {
@@ -1477,7 +1480,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setPendingImages([])
     setPendingFiles([])
     setSlashOpen(false)
-    setProjectRunning(isProject)
+    setProjectRunning(isProject || Boolean(handoff))
     const parsedTask = isProject ? parseTaskCommand(baseText) : null
     setActiveTask(
       parsedTask
@@ -1514,12 +1517,13 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
       if (activeRequestRef.current !== requestId && activeRequestRef.current !== null) return
-      if (!isProject && !quickTaskIntent && !result.cancelled) {
+      const delegated = result.mode === 'entrust'
+      if (!isProject && !quickTaskIntent && !delegated && !result.cancelled) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       }
       const replyId = `a-${Date.now()}`
       const parts = applyApprovalStates(
-        finalizeTurn(livePartsRef.current, result.reply, result.steps, `page-${replyId}`),
+        finalizeTurn(delegated ? [] : livePartsRef.current, result.reply, delegated ? [] : result.steps, `page-${replyId}`),
         result.approvals ?? [],
       )
       const pagePart = parts.find(part => part.kind === 'page')
@@ -1536,26 +1540,26 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         } catch { /* ignore quota */ }
       }
       updateSessionMessages(targetSessionId, prev => [
-        ...prev,
+        ...(delegated ? prev.map(m => m.id === userMsg.id ? { ...m, local: true } : m) : prev),
         {
           id: replyId,
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
           modelText: result.reply,
-          local: isProject || Boolean(quickTaskIntent) || result.cancelled || undefined,
+          local: isProject || delegated || Boolean(quickTaskIntent) || result.cancelled || undefined,
           turnId: requestId,
           parts,
-          steps: quickTaskIntent ? undefined : result.steps,
+          steps: quickTaskIntent || delegated ? undefined : result.steps,
           model: result.model,
           elapsedMs: result.elapsedMs,
           compressionRatio: result.compressionRatio,
           savedChars: result.savedChars,
           cacheHitRatio: result.cacheHitRatio,
           prefixFresh: result.prefixFresh,
-          suggestions: chipsOnDemand(result.suggestions, result.reply),
+          suggestions: result.mode === 'entrust' ? result.suggestions : chipsOnDemand(result.suggestions, result.reply),
         },
-      ], undefined, isProject || Boolean(quickTaskIntent) || result.cancelled ? undefined : nativeHistory.clientTurnIndex)
-      if (!isProject && !quickTaskIntent && !result.cancelled && result.reply.trim()) {
+      ], undefined, isProject || delegated || Boolean(quickTaskIntent) || result.cancelled ? undefined : nativeHistory.clientTurnIndex)
+      if (!isProject && !quickTaskIntent && !delegated && !result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
           userText: displayText,
@@ -2340,10 +2344,12 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                         className="whale-next-chip"
                         disabled={sending}
                         onClick={() => {
-                          if (!sending) void sendText(sug)
+                          const chip = msg.local ? entrustChip(sug) : null
+                          if (!sending && chip) void sendText(chip.label, undefined, { entrustAction: chip.command })
+                          else if (!sending) void sendText(sug)
                         }}
                       >
-                        {sug}
+                        {msg.local ? entrustChip(sug)?.label ?? sug : sug}
                       </button>
                     ))}
                   </div>

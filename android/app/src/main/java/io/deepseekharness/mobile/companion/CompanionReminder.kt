@@ -25,6 +25,19 @@ internal class CompanionReminder(private val context: Context) {
 
     fun list(): JSONArray = synchronized(lock) { read() }
 
+    fun entrust(id: String, at: Long) = synchronized(lock) {
+        require(CompanionReminderPolicy.isFuture(at, System.currentTimeMillis()))
+        val rows = read()
+        val old = (0 until rows.length()).map { rows.getJSONObject(it) }.find { it.optString("id") == id }
+        require(old == null || old.optBoolean("entrust"))
+        require(old != null || rows.length() < 100)
+        val item = old ?: JSONObject().put("id", id).put("entrust", true).also { rows.put(it) }
+        item.put("text", "托付的事项将在 10 分钟后开始，打开原对话查看准备材料。")
+            .put("at", at).put("state", "scheduled")
+        save(rows)
+        try { schedule(item) } catch (e: Exception) { item.put("state","failed"); save(rows); throw e }
+    }
+
     fun add(text: String, whenMillis: Long) = synchronized(lock) {
         require(text.isNotBlank() && text.length <= 200 && !CompanionStore.sensitive(text)) { "内容为空、过长或可能含敏感信息" }
         require(CompanionReminderPolicy.isFuture(whenMillis, System.currentTimeMillis())) { "请选择未来时间" }
@@ -98,6 +111,7 @@ internal class CompanionReminder(private val context: Context) {
             if (!linkedCurrent(row)) { restore(); return }
             if (row.optLong("at") > System.currentTimeMillis()) return
         }
+        if (row.optBoolean("entrust") && row.optLong("at") > System.currentTimeMillis()) return
         val permitted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
         if (!permitted) { row.put("state", "failed"); save(rows); return }
         val manager = context.getSystemService(NotificationManager::class.java)

@@ -2527,6 +2527,7 @@ export const english: Readonly<Record<string, string>> = {
   "删除约束": "Forget fact",
   "恢复推演": "Resume",
   "丢弃进度": "Discard",
+  "请先处理输入框里的草稿。托付支持一段文字和一张通知截图。": "Finish the current draft first. You can delegate a message with one screenshot.",
   "项目指令仅支持文字，请先移除附件并等待当前任务结束。": "Remove attachments and wait for the current task. Projects are text only.",
   "项目名 目标 · 自动读取项目约束，分步分析并复核，最多调用模型 7 次": "Project Goal · Uses saved facts, analyzes and reviews in up to 7 model calls",
   "项目名 字段=值 · 写入长期记忆，同名字段会更新": "Project Key=Value · Saves or replaces this fact in long-term memory",

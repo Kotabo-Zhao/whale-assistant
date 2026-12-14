@@ -213,6 +213,41 @@ internal class WhaleNativeAgentEngine(
 
     private fun transport(): ModelTransport = transportOverride ?: httpTransport
 
+    fun entrust(session: String, message: String, previous: String, images: List<String>,
+                control: RunControl): ChatResult? {
+        val start = System.currentTimeMillis()
+        var model = "local"
+        val engine = EntrustEngine(app)
+        val button = Regex("""/entrust (brief|done|cancel|remind|undo|list) ([0-9a-f]{8})""").matchEntire(message)
+        val decision = if (button != null) {
+            JSONObject().put("action",button.groupValues[1]).put("id",button.groupValues[2]).put("button",true)
+        } else try {
+            engine.decide(session, message, previous, images) { prompt ->
+                val store = RuntimeStore(app)
+                val target = resolveEndpoints(store, store.settings()).first()
+                model = target.model
+                val messages = JSONArray()
+                    .put(JSONObject().put("role","system").put("content",EntrustPolicy.SYSTEM))
+                    .put(JSONObject().put("role","user").put("content",prompt))
+                callChatCompletions(target, messages, null, null, control = control, trackPrefix = false).content
+            }
+        } catch (_: Exception) { null }
+        if (control.cancelled.get()) return ChatResult("已停止。",emptyList(),model,0L,cancelled=true)
+        decision ?: return null
+        val action = decision.getString("action")
+        if (action == "read" || action == "report") {
+            val kind = if (action == "read") "quick" else "report"
+            val scope = decision.getString("scope").let {
+                if (kind == "report" && it in setOf("volume","battery")) "status" else it
+            }
+            val result = project("/execute Daily ~$kind:$scope", object : StreamListener {}, control, null)
+            return result.copy(mode="entrust", model=model, steps=emptyList(), elapsedMs=System.currentTimeMillis()-start)
+        }
+        val (answer,chips) = engine.run(session,decision) { control.cancelled.get() }
+        return ChatResult(answer, emptyList(), model, System.currentTimeMillis()-start,
+            mode="entrust",suggestions=chips,cancelled=control.cancelled.get())
+    }
+
     /** Explicit foreground project commands are isolated from the ordinary tool loop. */
     fun project(message: String, listener: StreamListener, control: RunControl, effort: String?): ChatResult {
         val started = System.currentTimeMillis()

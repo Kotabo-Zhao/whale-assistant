@@ -631,85 +631,18 @@ describe('project commands', () => {
     expect(screen.queryByLabelText('任务执行回执')).toBeNull()
   })
 
-  it('routes matched natural quick task in normal chat without history, command text, task cards, or technical progress', async () => {
-    window.localStorage.setItem(
-      'whale.nativeChatSessions.v2',
-      JSON.stringify([
-        {
-          id: 's-hist',
-          title: '日常',
-          updatedAt: Date.now(),
-          messages: [
-            { id: 'u-0', role: 'user', text: '你好', turnId: 't-0' },
-            { id: 'a-0', role: 'assistant', text: '你好呀', turnId: 't-0' },
-          ],
-        },
-      ]),
-    )
-    window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-hist')
-
-    let requestId = ''
-    let emit: ((event: { requestId: string; sessionId: string; type: string; text?: string; phase?: string; taskId?: string; step?: { tool: string; label: string; ok: boolean; durationMs: number } }) => void) | null = null
-    let resolveChat!: (val: Awaited<ReturnType<RuntimeBridge['whaleNativeChat']>>) => void
-    const chatSpy = vi.fn((req: Parameters<RuntimeBridge['whaleNativeChat']>[0]) => {
-      requestId = req.requestId || ''
-      return new Promise<Awaited<ReturnType<RuntimeBridge['whaleNativeChat']>>>(resolve => {
-        resolveChat = resolve
-      })
-    })
-    const bridge = {
-      ...mockBridge,
-      whaleNativeChat: chatSpy,
-      addWhaleChatListener: (listener: NonNullable<typeof emit>) => {
-        emit = listener
-        return Promise.resolve({ remove: () => { emit = null; return Promise.resolve() } })
-      },
-    } as unknown as RuntimeBridge
-
-    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
-
-    const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
-    fireEvent.change(input, { target: { value: '手机还剩多少电？' } })
-    const sendBtn = screen.getByRole('button', { name: '发送' })
-    fireEvent.click(sendBtn)
-    fireEvent.click(sendBtn)
-
-    await waitFor(() => expect(chatSpy).toHaveBeenCalledTimes(1))
-    expect(chatSpy.mock.calls[0]?.[0]?.message).toBe('/execute Daily ~quick:battery')
-    expect(chatSpy.mock.calls[0]?.[0]?.history).toBeUndefined()
-
-    expect(screen.getByText('手机还剩多少电？')).toBeTruthy()
-    expect(screen.queryByText(/~quick:/)).toBeNull()
-    expect(screen.queryByRole('status', { name: '任务阶段进展' })).toBeNull()
-
-    act(() => {
-      emit?.({ requestId, sessionId: 's-hist', type: 'progress', text: '执行 · 设备读数' })
-      emit?.({ requestId, sessionId: 's-hist', type: 'step', step: { tool: 'whale_device_status', label: '读取电量', ok: true, durationMs: 12 } })
-      emit?.({ requestId, sessionId: 's-hist', type: 'task_update', taskId: 'bg-1' })
-    })
-    expect(screen.queryByText('执行 · 设备读数')).toBeNull()
-    expect(screen.queryByText(/后台任务/)).toBeNull()
-
-    act(() => {
-      resolveChat({
-        reply: '已执行并验证\n\n当前电量 82%，未在充电。',
-        steps: [{ tool: 'whale_device_status', label: '读取电量', ok: true, durationMs: 18 }],
-        model: 'deepseek-chat',
-        elapsedMs: 95,
-        mode: 'native_direct_sse',
-      })
-    })
-
-    expect(await screen.findByText(/当前电量 82%/)).toBeTruthy()
-    expect(screen.queryByLabelText('任务执行回执')).toBeNull()
-    expect(screen.queryByText(/步操作/)).toBeNull()
-    expect(screen.queryByText(/\/execute Daily/)).toBeNull()
-
-    await waitFor(() => {
-      const stored = window.localStorage.getItem('whale.nativeChatSessions.v2') || ''
-      expect(stored).toContain('手机还剩多少电？')
-      expect(stored).not.toContain('~quick:')
-    })
+  it('passes free language unchanged and offers trusted local follow-ups', async () => {
+    mockChat.mockResolvedValue({ reply: '评审草稿', steps: [], model: 'test', elapsedMs: 10, mode: 'entrust',
+      suggestions: ['brief|0123abcd|查看材料'] })
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const text = '明天的评审你来操心吧'
+    fireEvent.change(screen.getByLabelText('输入消息'), { target: { value: text } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    const button = await screen.findByRole('button', { name: '查看材料' })
+    expect(mockChat.mock.calls[0][0].message).toBe(text)
+    fireEvent.click(button)
+    await waitFor(() => expect(mockChat.mock.calls[1][0].message).toBe('/entrust brief 0123abcd'))
+    expect(screen.queryByText(/0123abcd/)).toBeNull()
   })
 
   it('does not rewrite quick task intent when attachments exist, while steering, or for manual /execute commands', async () => {

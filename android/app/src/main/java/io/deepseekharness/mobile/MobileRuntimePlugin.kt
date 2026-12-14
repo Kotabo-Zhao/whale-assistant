@@ -5119,6 +5119,14 @@ class MobileRuntimePlugin : Plugin() {
                         call.resolve(JSObject.fromJSONObject(project.json()))
                         return@NativeChatTask
                     }
+                    if (!message.startsWith("/") || message.startsWith("/entrust ")) {
+                        val previous = history.lastOrNull { it.first == "user" }?.second.orEmpty()
+                        val result = engine.entrust(sessionId, message, previous, images, control)
+                        if (result != null) {
+                            call.resolve(JSObject.fromJSONObject(result.json()))
+                            return@NativeChatTask
+                        }
+                    }
                     val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
                     val result = if (offered != null) {
                         listener.onDelta(offered.reply)
