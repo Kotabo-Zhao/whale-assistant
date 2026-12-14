@@ -67,7 +67,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     internal fun captureScreenJpeg(annotateRefs: Boolean = false): WhaleFastPhoneController.ScreenCaptureResult = fastController.captureScreenJpeg(annotateRefs)
 
     internal fun fastControl(command: String, param: String): DeviceCommandResult {
-        val observed = command == "fastTree"
+        val observed = command == "fastTree" || command == "navigationRead" || command == "formRead"
         val result = io.deepseekharness.mobile.DeviceControlState.execute(
             this,
             observed,
@@ -643,7 +643,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     /**
      * 按显示编号取窗口根节点；找不到返回 null。
      *
-     * 只从 `getWindows()` 里挑 `displayId` 相等的窗口：拿不到就返回 null，**不会**退化成「当前主屏窗口」
+     * 只从系统对应显示器的窗口列表里挑 `displayId` 相等的窗口：拿不到就返回 null，**不会**退化成「当前主屏窗口」
      * （宁可让上层如实报「没有可读取的窗口」，也不能悄悄读到别的屏）。
      *
      * 同一显示编号上可能同时存在多个窗口（应用主窗口、弹窗、输入法）。优先级：非输入法且 `isActive` 的窗口
@@ -653,7 +653,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     private fun displayWindowRoot(displayId: Int): AccessibilityNodeInfo? {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return null
         val windows = try {
-            getWindows()
+            windowsOnAllDisplays[displayId]
         } catch (_: Throwable) {
             null
         } ?: return null

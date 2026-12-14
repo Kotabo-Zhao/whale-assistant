@@ -1,0 +1,285 @@
+package io.deepseekharness.mobile.companion
+
+import android.app.job.JobInfo
+import android.app.job.JobParameters
+import android.app.job.JobScheduler
+import android.app.job.JobService
+import android.content.ComponentName
+import android.content.Context
+import android.os.PersistableBundle
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.UUID
+import java.util.concurrent.ConcurrentHashMap
+
+/** Only the reference is passed to Android. A revised or closed item invalidates pending work. */
+internal object EntrustWork {
+    private val live = ConcurrentHashMap<String,WhaleNativeAgentEngine.RunControl>()
+    private fun records(context: Context) = context.getSharedPreferences("entrust_work",0)
+    private fun key(row: JSONObject) = row.getString("id") + ":" + (row.optJSONArray("updates")?.length() ?: 0)
+    private fun jobId(id: String) = 0x30000000 or (id.hashCode() and 0x0fffffff)
+
+    fun attach(context: Context, row: JSONObject) {
+        val id = row.getString("id")
+        val record = records(context).getString(id,null)?.let { JSONObject(it) } ?: return
+        if (record.has("materials") && !EntrustMaterials.enabled(context,record.getJSONArray("materials"))) return
+        record.remove("materials")
+        record.remove("evidence")
+        if (record.optString("version") == key(row)) row.put("work",record)
+    }
+
+    private fun current(context: Context, session: String, id: String): JSONObject? {
+        val rows = JSONArray(context.getSharedPreferences("whale_entrust_v1",0).getString(session,"[]"))
+        return (0 until rows.length()).map { rows.getJSONObject(it) }.singleOrNull {
+            it.optString("state") == "open" && it.optString("id") == id
+        }
+    }
+
+    @Synchronized fun schedule(context: Context, session: String, id: String, version: Int): JSONObject {
+        val row = requireNotNull(current(context,session,id))
+        require((row.optJSONArray("updates")?.length() ?: 0) == version)
+        val prefs = records(context)
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        val existing = prefs.getString(id,null)?.let { JSONObject(it) }
+        if (existing?.optString("version") == key(row) && (existing.optString("state") == "ready" ||
+            (existing.optString("state") == "pending" && scheduler.getPendingJob(jobId(id)) != null))) return existing
+        val token = UUID.randomUUID().toString()
+        val work = JSONObject().put("token",token).put("version",key(row)).put("state","pending")
+        row.optJSONArray("lookups")?.let { work.put("materials",it) }
+        val channel = row.optString("research")
+        if (channel in EntrustResearch.channels) work.put("research",channel)
+        if (channel == "web" && existing?.optString("version") == key(row) &&
+            existing.optString("state") in setOf("paused","failed","pending")) {
+            existing.optJSONArray("evidence")?.let { work.put("evidence",it) }
+        }
+        val at = EntrustTimeline.reviewAt(row)
+        val delay = (at - System.currentTimeMillis()).coerceAtLeast(0L)
+        if (delay > 0) work.put("scheduledAt",at)
+        check(prefs.edit().putString(id,work.toString()).commit())
+        return enqueue(context,row,session,work,delay)
+    }
+
+    private fun enqueue(context: Context,row: JSONObject,session: String,work: JSONObject,delay: Long): JSONObject {
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        val prefs = records(context)
+        val id = row.getString("id")
+        val token = work.getString("token")
+        val extras = PersistableBundle().apply {
+            putString("session",session)
+            putString("id",id)
+            putString("token",token)
+        }
+        val job = JobInfo.Builder(jobId(id),ComponentName(context,EntrustJobService::class.java))
+            .setMinimumLatency(delay.coerceAtLeast(500L)).setExtras(extras)
+            .setRequiresCharging(row.optBoolean("charging"))
+            .setRequiredNetworkType(if (row.optBoolean("unmetered")) JobInfo.NETWORK_TYPE_UNMETERED else JobInfo.NETWORK_TYPE_ANY)
+            .setBackoffCriteria(30000L,JobInfo.BACKOFF_POLICY_EXPONENTIAL).setPersisted(true).build()
+        if (scheduler.schedule(job) != JobScheduler.RESULT_SUCCESS) {
+            work.put("state","failed")
+            prefs.edit().putString(id,work.toString()).apply()
+        }
+        return work
+    }
+
+    fun conditions(context: Context) = EntrustQueue.Conditions(
+        context.getSystemService(android.os.BatteryManager::class.java)?.isCharging == true,
+        context.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == false)
+
+    fun attachProgress(context: Context,row: JSONObject) {
+        attach(context,row)
+        val run = row.optJSONObject("execution") ?: return
+        if (run.optString("state") == "approval" && run.has("formApproval") &&
+            WhaleApprovalGate.stateOf(context,run.getString("formApproval")) != "pending") run.put("state","waiting")
+    }
+
+    private fun queue(context: Context): List<EntrustQueue.Turn> {
+        val items = mutableListOf<JSONObject>()
+        for ((session,raw) in context.getSharedPreferences("whale_entrust_v1",0).all) {
+            val rows = runCatching { JSONArray(raw as String) }.getOrNull() ?: continue
+            for (i in 0 until rows.length()) {
+                val row = rows.getJSONObject(i).put("session",session)
+                attachProgress(context,row)
+                items.add(row)
+            }
+        }
+        runCatching { EntrustLinks.attach(context,items) }
+        return EntrustQueue.order(items,System.currentTimeMillis(),conditions(context))
+    }
+
+    fun available(context: Context,row: JSONObject): Boolean {
+        if (!row.has("requires") && !row.has("charging") && !row.has("unmetered")) return true
+        return queue(context).any { it.row.getString("id") == row.getString("id") && it.wait == null }
+    }
+
+    private fun candidate(context: Context, turns: List<EntrustQueue.Turn>, dispatched: String? = null): EntrustQueue.Turn? {
+        val scheduler = context.getSystemService(JobScheduler::class.java)!!
+        return turns.firstOrNull {
+            val row = it.row
+            val id = row.getString("id")
+            val work = row.optJSONObject("work")
+            it.wait == null && work?.optString("state") == "pending" && !EntrustExecution.running(id) &&
+                (id == dispatched || work.optBoolean("parked") || scheduler.getPendingJob(jobId(id))?.extras?.getString("token") == work.optString("token"))
+        }
+    }
+
+    // Persisted Android retries are the process-death fallback. On progress, bypass their backoff.
+    @Synchronized fun wake(context: Context) {
+        if (live.isNotEmpty() || records(context).all.values.none {
+            it is String && runCatching { JSONObject(it).optBoolean("parked") }.getOrDefault(false)
+        }) return
+        val row = candidate(context,queue(context))?.row ?: return
+        val id = row.getString("id")
+        val prefs = records(context)
+        val work = JSONObject(prefs.getString(id,null) ?: return)
+        if (!work.optBoolean("parked")) return
+        work.remove("parked")
+        check(prefs.edit().putString(id,work.toString()).commit())
+        enqueue(context,row,row.getString("session"),work,0)
+    }
+
+    @Synchronized fun acknowledge(context: Context, id: String, token: String): JSONObject {
+        val prefs = records(context)
+        val record = JSONObject(prefs.getString(id,null) ?: "{}")
+        require(record.optString("state") == "ready" && record.getString("token") == token)
+        return JSONObject().put("ok",prefs.edit().putString(id,record.put("unread",false).toString()).commit())
+    }
+
+    @Synchronized fun pause(context: Context, id: String, token: String): JSONObject {
+        val prefs = records(context)
+        val job = JSONObject(prefs.getString(id,null) ?: "{}")
+        require(job.optString("state") == "pending" && job.getString("token") == token)
+        check(prefs.edit().putString(id,job.put("state","paused").toString()).commit())
+        live.remove(token)?.cancel()
+        context.getSystemService(JobScheduler::class.java)?.cancel(jobId(id))
+        wake(context)
+        return job
+    }
+
+    @Synchronized fun clear(context: Context, id: String) {
+        records(context).getString(id,null)?.let { live.remove(JSONObject(it).optString("token"))?.cancel() }
+        records(context).edit().remove(id).apply()
+        context.getSystemService(JobScheduler::class.java)?.cancel(jobId(id))
+    }
+
+    /** A background refresh uses only the original goal and its own scope. Never pass linked facts to search. */
+    fun research(context: Context, row: JSONObject, token: String, control: WhaleNativeAgentEngine.RunControl,
+                 evidence: JSONArray? = null, progress: (EntrustResearch,Int,Int) -> Unit): String? {
+        lateinit var research: EntrustResearch
+        research = EntrustResearch(row.getString("research")) { calls,hits -> progress(research,calls,hits) }
+        check(research.enabled(context))
+        research.restore(evidence)
+        control.research = research
+        val request = JSONObject().put("goal",row.getString("source"))
+            .put("plan",row.getString("checklist")).put("changes",row.optJSONArray("updates") ?: JSONArray())
+        if (research.snapshot().length() > 0) request.put("previousEvidence",research.snapshot())
+        val result = WhaleNativeAgentEngine(context).send(request.toString(),sessionId="whale-worker-entrust-$token",
+            control=control,isInternalWakeup=true)
+        if (result.cancelled || result.hitRoundLimit || result.budgetPaused || !research.enabled(context)) return null
+        return research.delivery(result.reply)
+    }
+
+    fun run(context: Context, extras: PersistableBundle, control: WhaleNativeAgentEngine.RunControl): Boolean {
+        val session = requireNotNull(extras.getString("session"))
+        val id = requireNotNull(extras.getString("id"))
+        val prefs = records(context)
+        val row = current(context,session,id) ?: return false
+        val token = requireNotNull(extras.getString("token"))
+        fun pending(): JSONObject? = prefs.getString(id,null)?.let { JSONObject(it) }?.takeIf {
+            it.optString("token") == token && it.optString("version") == key(row) &&
+                it.optString("state") == "pending" && current(context,session,id)?.let(::key) == key(row)
+        }
+        val turn: EntrustQueue.Turn
+        val job = synchronized(this) {
+            val entry = pending() ?: return false
+            if (live.containsKey(token)) return false
+            val next = candidate(context,queue(context),id)
+            if (live.isNotEmpty() || next == null || next.row.getString("id") != id) {
+                prefs.edit().putString(id,entry.put("parked",true).toString()).apply()
+                return true
+            }
+            turn = next
+            live[token] = control
+            entry.remove("parked")
+            prefs.edit().putString(id,entry.toString()).apply()
+            entry
+        }
+        try {
+            if (EntrustExecution.running(id)) return true
+            val draft = runCatching {
+                if (!job.has("research")) {
+                    val review = JSONObject(row.toString())
+                    if (turn.inputs.length() > 0) review.put("dependencies",turn.inputs)
+                    val requests = row.optJSONArray("lookups")
+                    if (requests != null) {
+                        fun guard() {
+                            check(pending() != null && !control.cancelled.get() &&
+                                !EntrustExecution.running(id) && EntrustMaterials.enabled(context,requests))
+                        }
+                        val results = EntrustMaterials.collect(context,requests,EntrustExperience.forRow(context,row),::guard)
+                        guard()
+                        check(EntrustMaterials.values(results).isNotEmpty())
+                        review.put("collected",results)
+                    }
+                    WhaleNativeAgentEngine(context).prepareEntrust(review,control)
+                }
+                else research(context,row,token,control,job.optJSONArray("evidence")) { research,calls,hits ->
+                    synchronized(this) {
+                        val latest = checkNotNull(pending())
+                        latest.put("queries",calls).put("hits",hits)
+                        if (research.channel == "web") latest.put("evidence",research.snapshot())
+                        check(prefs.edit().putString(id,latest.toString()).commit())
+                    }
+                }
+            }.getOrNull()
+            return synchronized(this) {
+                if (control.cancelled.get()) return false
+                val latest = pending() ?: return false
+                if (EntrustExecution.running(id)) return true
+                if (row.has("requires")) {
+                    val check = queue(context).firstOrNull { it.row.getString("id") == id } ?: return false
+                    if (check.wait != null || turn.versions.toString() != check.versions.toString()) {
+                        prefs.edit().putString(id,latest.put("parked",true).toString()).apply()
+                        return true
+                    }
+                }
+                latest.remove("retryAt")
+                val attempts = latest.optInt("attempts")+1
+                latest.put("attempts",attempts)
+                if (draft != null) latest.remove("evidence")
+                if (draft != null) latest.put("state","ready").put("text",draft).put("unread",true)
+                    .put("finishedAt",System.currentTimeMillis())
+                else if (attempts >= 3 || (latest.has("research") && latest.has("queries"))) latest.put("state","failed")
+                if (latest.optString("state") == "pending") latest.put("retryAt",System.currentTimeMillis() + (30000L shl (attempts-1)))
+                check(prefs.edit().putString(id,latest.toString()).commit())
+                if (draft != null) runCatching { EntrustLinks.workReady(context,id) }
+                if (draft != null && latest.optString("research") == "web") {
+                    runCatching { EntrustLinks.signal(context,"result",listOf(id)) }
+                }
+                latest.optString("state") == "pending"
+            }
+        } finally { live.remove(token,control) }
+    }
+}
+
+class EntrustJobService : JobService() {
+    private val running = ConcurrentHashMap<Int,WhaleNativeAgentEngine.RunControl>()
+    override fun onStartJob(params: JobParameters): Boolean {
+        val control = WhaleNativeAgentEngine.RunControl()
+        running[params.jobId] = control
+        Thread {
+            val token = params.extras.getString("links")
+            val retry = runCatching {
+                if (params.extras.containsKey("replan")) EntrustReplan.run(applicationContext,params.extras,control)
+                else if (token != null) EntrustLinks.run(applicationContext,token) { control.cancelled.get() }
+                else EntrustWork.run(applicationContext,params.extras,control)
+            }.getOrDefault(false)
+            if (running.remove(params.jobId,control)) jobFinished(params,retry)
+            if (params.extras.containsKey("id")) runCatching { EntrustWork.wake(applicationContext) }
+        }.start()
+        return true
+    }
+    override fun onStopJob(params: JobParameters): Boolean {
+        running.remove(params.jobId)?.cancel()
+        return true
+    }
+}

@@ -451,6 +451,7 @@ class CompanionMemoryStore(context: Context) {
         }
         check(prefs.edit().putStringSet("memory_deleted_hashes", blocked).putStringSet("memory_deleted_events", blockedEvents).putStringSet("memory_deleted_signatures", signatures).commit()) { "无法保存删除记录" }
         check(prefs.edit().putBoolean("automatic_memory_suppressed_all", true).commit()) { "无法保存自动整理暂停状态" }
+        EntrustExperience.clear(app)
         write(JSONArray())
     }
     fun resumeAutomaticSources() = synchronized(lock) {
@@ -634,7 +635,9 @@ class CompanionMemoryStore(context: Context) {
     }
 
     private fun write(rows: JSONArray) {
-        if (SemanticControl(app).memoryEnabled) {
+        val track = PetContextFollowup.enabled(app) && enabled && CompanionStore(app).let { it.modelInitiative && it.bubbleMemoryAccess }
+        var delta: Set<String> = emptySet()
+        if (SemanticControl(app).memoryEnabled || track) {
             val old = load()
             fun signatures(items: JSONArray): Map<String, String> = (0 until items.length()).associate { index ->
                 val row = items.getJSONObject(index)
@@ -642,10 +645,17 @@ class CompanionMemoryStore(context: Context) {
             }
             val previous = signatures(old); val incoming = signatures(rows)
             val changed = (previous.keys + incoming.keys).filterTo(mutableSetOf()) { previous[it] != incoming[it] }
-            if (changed.isNotEmpty()) SemanticControl(app).memoryChanged(changed)
+            if (changed.isNotEmpty() && SemanticControl(app).memoryEnabled) SemanticControl(app).memoryChanged(changed)
+            if (track) delta = changed
+        }
+        fun signalChanges() {
+            if (delta.isNotEmpty()) runCatching {
+                EntrustLinks.invalidate(app,"memory",delta,notify=true)
+            }
         }
         if (!usesDatabase()) {
             writeLegacy(rows)
+            signalChanges()
             if (SemanticControl(app).memoryEnabled) runCatching { SemanticIndexJobs.schedule(app, 5_000L) }
             return
         }
@@ -654,6 +664,7 @@ class CompanionMemoryStore(context: Context) {
             check(path.isFile) { "memory database missing" }
             MemoryMigrationDatabase(path).use { it.applyIncremental(rows) }
         } catch (e: Exception) { throw RuntimeFailure("MEMORY_WRITE_FAILED", "记忆保存失败，原数据已保留", e) }
+        signalChanges()
         if (SemanticControl(app).memoryEnabled) runCatching { SemanticIndexJobs.schedule(app, 5_000L) }
     }
 

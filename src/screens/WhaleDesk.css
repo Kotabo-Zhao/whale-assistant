@@ -1,0 +1,27 @@
+.whale-desk {
+  width: min(100%, 510px);
+  text-align: left;
+  color: var(--ink);
+  border: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+  background: color-mix(in srgb, currentColor 4%, transparent);
+  border-radius: 18px;
+  padding: 4px 16px;
+  overflow-wrap: anywhere;
+  box-sizing: border-box;
+}
+.whale-desk summary { cursor: pointer; padding: 12px 0; line-height: 1.5; }
+.whale-desk > summary { display: grid; position: relative; padding-right: 42px; }
+.whale-desk b { position: absolute; right: 0; top: 35%; }
+.whale-desk[open] b { transform: rotate(90deg); }
+.whale-desk span { font-size: .86rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.whale-desk p { white-space: pre-wrap; user-select: text; line-height: 1.6; }
+.whale-desk input { width: 100%; background: transparent; color: inherit; padding: 10px; border: 1px solid currentColor; border-radius: 12px; }
+.whale-desk button { margin-bottom: 12px; }
+
+.whale-desk-inline { margin: 0 auto 6px; width: min(100%, 760px); flex: none; }
+.whale-desk-inline[open] { max-height: 42dvh; overflow-y: auto; overscroll-behavior: contain; }
+.whale-desk-inline > summary { display: flex; gap: 10px; align-items: center; padding-block: 5px; }
+.whale-desk-inline > summary small { flex: none; }
+.whale-desk-inline > summary strong { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-size: .9rem; }
+.whale-desk-inline > summary b { top: 5px; }
+.whale-desk button { margin-right: 6px; }

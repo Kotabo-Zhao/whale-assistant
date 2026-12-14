@@ -1,3 +1,4 @@
+import { WhaleDesk } from './WhaleDesk'
 import { entrustChip } from './entrust'
 import { ContextPicker } from '../components/ContextPicker'
 import { appendExcerpts } from '../chat/excerpts'
@@ -727,7 +728,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (!approvalId || resolvingApprovalId) return
     setResolvingApprovalId(approvalId)
     try {
-      const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept }) as { ok?: boolean; status?: string; executed?: boolean; already?: boolean; reply?: string } | undefined
+      const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept }) as { ok?: boolean; status?: string; executed?: boolean; already?: boolean; reply?: string; continuation?: string } | undefined
       const nextState = approvalStateFromResult(accept, res)
       const resultNote = typeof res?.reply === 'string' && res.reply.trim() ? res.reply.trim() : ''
       const stamp = (part: WhaleMsgPart): WhaleMsgPart => {
@@ -743,6 +744,11 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         if (item.id !== messageId || !item.parts) return item
         return { ...item, parts: item.parts.map(stamp) }
       }))
+      if (accept && res?.ok && res.continuation && /^[0-9a-f]{8} ap-[0-9a-f]{8}$/.test(res.continuation)
+        && activeSessionIdRef.current === currentSession.id && !activeRequestRef.current) {
+        void sendTextRef.current('继续完成已确认后的剩余事项', undefined,
+          { entrustAction: 'carry ' + res.continuation, skipAppendUser: true })
+      }
     } catch {
       // 请求失败时保持待确认，避免把没有执行的操作显示成已批准。
     } finally {
@@ -1118,7 +1124,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setRenameDraft('')
   }
 
-  const sendTextRef = useRef<(raw: string, overrideImages?: string[]) => Promise<void>>(async () => {})
+  const sendTextRef = useRef<(raw: string, overrideImages?: string[], options?: {entrustAction: string, skipAppendUser: boolean}) => Promise<void>>(async () => {})
   useEffect(() => {
     const winWithPending = window as Window & { __whalePendingAsk?: { prompt: string; image?: string } }
     const dispatchAskDetail = (detail: string | { prompt?: string; image?: string } | undefined) => {
@@ -1378,6 +1384,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     if (!baseText || projectRunning) return
     if (!sending && activeRequestRef.current) return
     const handoff = options?.entrustAction
+    if (handoff && options?.skipAppendUser && (sending || input.trim() || pendingImages.length || pendingFiles.length)) return
     if (handoff && (sending || attachedDocs.length || attachedImages.length > 1 || (options?.entrustAction && (input.trim() || attachedImages.length)))) {
       setUploadNotice(t('请先处理输入框里的草稿。托付支持一段文字和一张通知截图。'))
       return
@@ -2027,6 +2034,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 {t('功能工坊')}
               </button>
             </div>
+            <WhaleDesk bridge={bridge} sessionIds={JSON.stringify(sessions.map(s => s.id))} resume={setActiveId}
+              draft={text => setInput(prev => [prev, text].filter(Boolean).join('\n'))}>
             <div className="whale-starter-grid">
               {buildTimeAwareStarters().map(item => (
                 <button
@@ -2042,6 +2051,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 </button>
               ))}
             </div>
+            </WhaleDesk>
           </div>
         ) : (
           settledMessages.map(msg => {
@@ -2428,6 +2438,20 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       </div>
 
       <div className="whale-composer-dock">
+      {settledMessages.length > 0 && !sending && !projectAction && (
+        <WhaleDesk key={currentSession.id} active={currentSession.id} revision={messages.length}
+          bridge={bridge} sessionIds={JSON.stringify(sessions.map(s => s.id))} resume={setActiveId}
+          recover={!input.trim() && !pendingImages.length && !pendingFiles.length && !resolvingApprovalId && !projectRunning
+            ? (id, token) => void sendText('从上次核实的进度继续', undefined,
+              { entrustAction: 'recover ' + id + ' ' + token, skipAppendUser: true }) : undefined}
+          resolved={(id, token) => void sendText('我已处理未核实的填写，继续其他步骤', undefined,
+            { entrustAction: 'resolved ' + id + ' ' + token })}
+          proceed={id => void sendText('继续办理这件托付', undefined, { entrustAction: 'resume ' + id })}
+          recheck={(id, token) => void sendText(token ? '按新条件复查并更新材料' : '按原条件复查并更新材料', undefined,
+            { entrustAction: token ? 'follow ' + id + ' ' + token : 'refresh ' + id })}
+          finish={id => void sendText('已办完', undefined, { entrustAction: 'done ' + id })}
+          draft={text => { setInput(prev => [prev,text].filter(Boolean).join('\n')); inputRef.current?.focus() }} />
+      )}
       {projectAction && !sending && (
         <div className="whale-project-controls">
           <div role="group" aria-label={t('项目推演')}>

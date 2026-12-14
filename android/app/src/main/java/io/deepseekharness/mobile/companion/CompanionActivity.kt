@@ -688,7 +688,7 @@ class CompanionActivity : AppCompatActivity() {
         toggle("结合最近对话和资料主动跟进", store.contextFollowup) { enabled ->
             if (!enabled) { store.contextFollowup = false; render() }
             else androidx.appcompat.app.AlertDialog.Builder(this).setTitle("结合最近对话和资料主动跟进")
-                .setMessage("新对话结束或资料更新后，桌宠会匹配近 7 天的对话，将最多 4 条对话摘录、1 段相关资料及已提醒的相关事项名交给后台模型判断。只在空闲时提醒，同一件事会去重。需开启资料检索。可随时关闭。")
+                .setMessage("新对话结束或资料更新后，桌宠会匹配近 7 天的对话，将最多 4 条对话摘录、1 段相关资料及已提醒的相关事项名交给后台模型判断。也会关联最近 7 天的托付，备好更新稿，需要决定时在聊天中提示。若允许模型主动思考及使用长期记忆，还可按原频率参考一条已确认记忆。只在空闲时提醒，同一件事会去重。需开启资料检索。可随时关闭。")
                 .setNegativeButton("取消") { _, _ -> render() }
                 .setPositiveButton("开启") { _, _ -> store.contextFollowup = true; io.deepseekharness.mobile.OverlayBallService.checkInitiativeAfterOptIn(); render() }.show()
         }

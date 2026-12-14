@@ -4978,6 +4978,7 @@ class MobileRuntimePlugin : Plugin() {
         val resetSession = call.getBoolean("resetSession", false) == true
         if (message.isEmpty() && images.isEmpty()) {
             if (resetSession) {
+                io.deepseekharness.mobile.companion.EntrustTimeline.deleteSession(context,sessionId)
                 io.deepseekharness.mobile.companion.WhaleSessionTranscript.forContext(context).delete(sessionId)
                 io.deepseekharness.mobile.companion.WhaleKvPrefixCacheGuard.clearSession(sessionId)
                 call.resolve(JSObject().put("ok", true).put("reset", true))
@@ -5113,26 +5114,37 @@ class MobileRuntimePlugin : Plugin() {
                 val control = io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.RunControl()
                 activeNativeChats[requestId] = control
                 try {
+                    fun executeTurn(run: io.deepseekharness.mobile.companion.EntrustExecution? = null) = engine.send(
+                        if (run != null && (message.startsWith("/entrust resume ") || message.startsWith("/entrust carry ") || message.startsWith("/entrust recover ") || message.startsWith("/entrust resolved "))) "继续办理这件托付，先核实已有进度。" else message,
+                        history,sessionId,listener,control = control,images = images,
+                        clientTurnIndex = clientTurnIndex,lastAssistantTurnId = lastAssistantTurnId,
+                        resetSession = resetSession,assistantTurnId = requestId,thinkingEffort = thinkingEffort,
+                        execution = run,
+                    )
                     if (io.deepseekharness.mobile.companion.ProjectMission.accepts(message)) {
                         require(images.isEmpty()) { "项目推演仅支持文字" }
                         val project = engine.project(message, listener, control, thinkingEffort)
                         call.resolve(JSObject.fromJSONObject(project.json()))
                         return@NativeChatTask
                     }
-                    if (!message.startsWith("/") || message.startsWith("/entrust ")) {
+                    val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
+                    val localButton = message.startsWith("/entrust ")
+                    val online = io.deepseekharness.mobile.companion.DeviceConditions.isOnline(context)
+                    if (offered == null && (localButton || (online && !message.startsWith("/")))) {
                         val previous = history.lastOrNull { it.first == "user" }?.second.orEmpty()
-                        val result = engine.entrust(sessionId, message, previous, images, control)
+                        val result = engine.entrust(sessionId, message, previous, images, control) { run ->
+                            executeTurn(run)
+                        }
                         if (result != null) {
                             call.resolve(JSObject.fromJSONObject(result.json()))
                             return@NativeChatTask
                         }
                     }
-                    val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
                     val result = if (offered != null) {
                         listener.onDelta(offered.reply)
                         offered
                     } else if (io.deepseekharness.mobile.companion.OfflineQueuePolicy.shouldQueue(
-                            io.deepseekharness.mobile.companion.DeviceConditions.isOnline(context),
+                            online,
                             message,
                         )
                     ) {
@@ -5147,19 +5159,7 @@ class MobileRuntimePlugin : Plugin() {
                         listener.onDelta(queued.reply)
                         queued
                     } else {
-                        val sent = engine.send(
-                            message,
-                            history,
-                            sessionId,
-                            listener,
-                            control = control,
-                            images = images,
-                            clientTurnIndex = clientTurnIndex,
-                            lastAssistantTurnId = lastAssistantTurnId,
-                            resetSession = resetSession,
-                            assistantTurnId = requestId,
-                            thinkingEffort = thinkingEffort,
-                        )
+                        val sent = executeTurn()
                         io.deepseekharness.mobile.companion.OfferRoutineStore.observe(context, message, sent)
                     }
                     if (!result.cancelled && result.reply.isNotBlank()) {

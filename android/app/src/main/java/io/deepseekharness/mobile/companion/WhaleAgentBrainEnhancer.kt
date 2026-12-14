@@ -24,6 +24,7 @@ internal object WhaleAgentBrainEnhancer {
 
     object ReflexionLessonStore {
         private const val PREFS = "whale_reflexion_lessons_v1"
+        internal fun preferences(context: Context) = context.applicationContext.getSharedPreferences(PREFS,Context.MODE_PRIVATE)
         private const val KEY_LIST = "lessons_json"
         private const val MAX_LESSONS = 32
 

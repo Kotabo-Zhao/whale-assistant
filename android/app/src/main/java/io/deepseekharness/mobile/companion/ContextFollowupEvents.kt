@@ -29,7 +29,12 @@ internal object ContextFollowupEvents {
         return listOfNotNull(legacy) + saved + staged(ctx)
     }
 
-    fun notes(ctx: Context, ids: List<String>) = signal(ctx, ids.map { "note:$it" })
+    fun notes(ctx: Context, ids: List<String>) {
+        signal(ctx, ids.map { "note:$it" })
+        runCatching {
+            EntrustLinks.invalidate(ctx,"note",ids,notify=true)
+        }
+    }
     fun chat(ctx: Context, key: String) = signal(ctx, listOf(key))
 
     @Synchronized private fun signal(ctx: Context, keys: List<String>) {
@@ -56,6 +61,7 @@ internal object ContextFollowupEvents {
     }
 
     @Synchronized fun cancel(ctx: Context) {
+        runCatching { EntrustLinks.clear(ctx) }
         val prefs = prefs(ctx)
         prefs.edit().remove("changes").remove("context_proposals").remove("matter_events").remove("last_matter_reply").putLong("context_epoch", prefs.getLong("context_epoch", 0) + 1).apply()
     }

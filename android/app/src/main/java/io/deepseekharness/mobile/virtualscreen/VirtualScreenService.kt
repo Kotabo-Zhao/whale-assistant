@@ -73,6 +73,38 @@ class VirtualScreenService : Service() {
     private val audit by lazy { PrivateAuditLog(this) }
     private var acquiredRuntime = false
     private val actionSlot = java.util.concurrent.Semaphore(1)
+    private val inputRevision = java.util.concurrent.atomic.AtomicLong()
+    private val navigationOwner = java.util.concurrent.atomic.AtomicBoolean()
+
+    internal fun <T> navigationRoute(block: (Long) -> T): T {
+        if (!navigationOwner.compareAndSet(false,true)) throw RuntimeFailure("VIRTUAL_SCREEN_BUSY","副屏正在处理另一项导航")
+        return try {
+            requireAccess()
+            block(inputRevision.get())
+        } finally { navigationOwner.set(false) }
+    }
+
+    internal fun <T> navigationStep(id: String, display: Int, pkg: String, revision: Long, block: (() -> Boolean, () -> Boolean) -> T): T {
+        if (!actionSlot.tryAcquire(600,java.util.concurrent.TimeUnit.MILLISECONDS)) throw RuntimeFailure("VIRTUAL_SCREEN_BUSY","副屏正在使用中")
+        return try {
+            requireAccess()
+            requireSession(id)
+            val currentTarget = {
+                navigationOwner.get() && inputRevision.get() == revision && session == id && canObserve() &&
+                    display > 0 && snapshot.optInt("displayId") == display && snapshot.optBoolean("active") &&
+                    snapshot.optString("packageName") == pkg
+            }
+            if (!currentTarget()) throw RuntimeFailure("VIRTUAL_SCREEN_STOPPED","副屏会话、操作人或目标已变化")
+            block(currentTarget) {
+                requireAccess()
+                if (!currentTarget()) false else {
+                    checkNotNull(shizuku).virtualScreenAction(JSONObject().put("sessionId",id).put("action","back").toString())
+                    audit.record(AuditEvent.VIRTUAL_SCREEN_ACTION, AuditResult.SUCCEEDED)
+                    true
+                }
+            }
+        } finally { actionSlot.release() }
+    }
     private var shizuku: ShizukuRuntime? = null
     @Volatile private var session = ""
     /**
@@ -184,8 +216,8 @@ class VirtualScreenService : Service() {
                 try {
                     check(DeviceShellAccess.enabled(this@VirtualScreenService))
                     if (session.isNotEmpty()) {
-                        if (canObserve() && actionSlot.tryAcquire()) {
-                            try { shizuku?.virtualScreenAction(JSONObject().put("sessionId", session).put("action", "autoFollowTick").put("selfPackage", packageName).toString()) }
+                        if (!navigationOwner.get() && canObserve() && actionSlot.tryAcquire()) {
+                            try { if (!navigationOwner.get()) shizuku?.virtualScreenAction(JSONObject().put("sessionId", session).put("action", "autoFollowTick").put("selfPackage", packageName).toString()) }
                             finally { actionSlot.release() }
                         }
                         val live = checkNotNull(shizuku).virtualScreenState()
@@ -368,6 +400,7 @@ class VirtualScreenService : Service() {
     fun action(parameters: JSONObject): JSONObject {
         requireSession(parameters.getString("sessionId"))
         val verb = parameters.getString("action")
+        if (verb != "tree") inputRevision.incrementAndGet()
         // 跟随要排除「本应用自己」（副屏预览界面就跑在本应用里，把自己拉到副屏等于盖掉会话），
         // 而 Shizuku 用户服务进程里拿不到宿主包名：统一在这里注入一次；调用方显式传值时以调用方为准。
         if (verb == "follow" && !parameters.has(VirtualScreenPolicy.SELF_PACKAGE_FIELD)) {

@@ -131,6 +131,10 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
 
     fun execute(command: String, param: String): DeviceCommandResult {
         return when (command) {
+            "formRead", "formWrite", "formApprovedClick" -> FormSurface.access(service,command,JSONObject(param))
+            "navigationRead", "navigationSelect" -> NavigationSurface.access(service,JSONObject(param).also {
+                require(it.has("ref") == (command == "navigationSelect"))
+            })
             "fastTree" -> captureFastTree()
             "fastAct" -> executeSingleAction(runCatching { JSONObject(param.ifBlank { "{}" }) }.getOrElse { JSONObject() })
             "fastBatch" -> executeBatch(param)

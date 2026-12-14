@@ -163,7 +163,7 @@ internal object WhaleConversationExperience {
      * 安装类可以在同一指纹上记住 12 小时。本地记忆删除不走批准。
      */
     fun approvalRetention(tool: String, argsJson: String = "{}"): ApprovalRetention {
-        if (isUserRequestedMemoryForget(tool, argsJson)) return ApprovalRetention.NEVER
+        if (tool == EntrustForms.TOOL || isUserRequestedMemoryForget(tool, argsJson)) return ApprovalRetention.NEVER
         val tier = riskTier(tool, argsJson)
         val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
         if (tier == RiskTier.PAYMENT || tier == RiskTier.DESTRUCTIVE) return ApprovalRetention.NEVER

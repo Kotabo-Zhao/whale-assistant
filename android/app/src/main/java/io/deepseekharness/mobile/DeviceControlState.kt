@@ -24,7 +24,25 @@ internal object DeviceControlState {
     @Volatile var current = Snapshot()
         private set
     private var cancel: (() -> Unit)? = null
-    private val execution = java.util.concurrent.locks.ReentrantLock()
+    private val execution = ScreenExecutionGate()
+
+    @Synchronized fun checkRoute(version: Long) {
+        checkAdmission(version)
+        if (holder != null) throw RuntimeFailure("DEVICE_CONTROL_BUSY","后台任务正在使用手机，未抢占屏幕。")
+    }
+
+    fun <T> foregroundRoute(version: Long, block: () -> T): T = execution.route {
+        checkRoute(version)
+        block()
+    }
+
+    fun <T> nativeScreenAction(block: () -> T): T {
+        val before = admissionVersion()
+        return execution.action {
+            checkAdmission(before)
+            block()
+        }
+    }
     private var halted = false
     fun refreshIndicator(context: Context) {
         OverlayBallService.refreshDeviceControl(context.applicationContext)
@@ -113,7 +131,7 @@ internal object DeviceControlState {
                 block: () -> DeviceCommandResult): DeviceCommandResult {
         if(activeTicket.get()!=null) {checkCurrent();return block().also{checkCurrent()}}
         val admission=synchronized(this){revocation}
-        execution.lock()
+        execution.enter()
         try {
         val ticket = synchronized(this) {
             if (halted || admission!=revocation)
@@ -146,6 +164,6 @@ internal object DeviceControlState {
                 }
             }, if (observing) 3000 else 30_000)
         }
-        } finally { activeTicket.remove();execution.unlock() }
+        } finally { activeTicket.remove();execution.leave() }
     }
 }

@@ -13,6 +13,7 @@ internal class ExecutionRun(
     private val remember: (Boolean) -> Unit = {},
     private val returnHome: () -> Boolean = { false },
     private val delay: (Long) -> Unit = { Thread.sleep(it) },
+    private val screenRoute: (() -> String) -> String = { it() },
 ) {
     private class Blocked(val reason: String) : Exception()
 
@@ -271,7 +272,7 @@ internal class ExecutionRun(
                     required.remove(action)
                     try {
                         when (action) {
-                            "clock" -> verified[action] = clock(checkNotNull(target))
+                            "clock" -> verified[action] = screenRoute { clock(checkNotNull(target)) }
                             "save" -> draft = archive(effectiveBody, effectiveFacts)
                             else -> verified[action] = observe(action)
                         }

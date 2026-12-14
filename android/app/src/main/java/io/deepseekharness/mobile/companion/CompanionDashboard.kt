@@ -241,6 +241,15 @@ internal class CompanionDashboard(private val context: Context) {
                 text("id"),
                 text("message"),
             )
+            "entrustDismiss" -> EntrustLinks.dismiss(context,text("id"),text("token")).also {
+                runCatching { EntrustWork.wake(context) }
+            }
+            "entrustLinkAck" -> EntrustLinks.ack(context,text("id"),text("token"))
+            "entrustPause" -> EntrustWork.pause(context,text("id"),text("token"))
+            "entrustAck" -> EntrustWork.acknowledge(context,text("id"),text("token"))
+            "entrustPrepare" -> EntrustWork.schedule(context,text("session"),text("id"),request.getInt("version"))
+            "entrustExport" -> EntrustTimeline.export(context, request)
+            "entrustDesk" -> EntrustTimeline.desk(context, request.getJSONArray("sessions"))
             "sharedChatRead" -> {
                 val sinceMs = request.optLong("sinceMs", 0L)
                 JSONObject().put("messages", WhaleSharedChatStore.list(context, sinceMs))
@@ -655,9 +664,11 @@ internal class CompanionDashboard(private val context: Context) {
                             .put("executed", false)
                             .put("accepted", false)
                     WhaleApprovalGate.markApproved(context, pending)
-                    val outcome = WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
+                    val outcome = if (pending.tool == EntrustForms.TOOL) EntrustForms.approve(context,pending)
+                        else WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
+                    val formResult = if (pending.tool == EntrustForms.TOOL) JSONObject(outcome.payload) else null
                     WhaleApprovalGate.close(context, id, "accepted")
-                    val reply = if (outcome.ok) {
+                    val reply = if (pending.tool == EntrustForms.TOOL) outcome.label else if (outcome.ok) {
                         "已按你的确认完成：${outcome.label}"
                     } else {
                         WhaleConversationExperience.friendlyFailure(outcome.label)
@@ -672,7 +683,8 @@ internal class CompanionDashboard(private val context: Context) {
                     JSONObject()
                         .put("ok", outcome.ok)
                         .put("status", "accepted")
-                        .put("executed", true)
+                        .put("executed", formResult?.optBoolean("dispatched") ?: true)
+                        .put("continuation",formResult?.opt("continuation"))
                         .put("accepted", true)
                         .put("label", outcome.label)
                         .put("reply", reply)
