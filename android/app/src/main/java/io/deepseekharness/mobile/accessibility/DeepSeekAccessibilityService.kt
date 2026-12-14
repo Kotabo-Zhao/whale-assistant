@@ -128,6 +128,8 @@ class DeepSeekAccessibilityService : AccessibilityService() {
      * （[AndroidAutomationNodeBackend]），因为它执行的是规则，不是外部请求。
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
+        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+            event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) lastWindowEvent = System.nanoTime()
         if (event != null && io.deepseekharness.mobile.companion.WhaleMacroEngine.isRecording()) {
             runCatching { io.deepseekharness.mobile.companion.WhaleMacroEngine.onAccessibilityClick(applicationContext, event) }
         }
@@ -141,6 +143,20 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             io.deepseekharness.mobile.companion.WhaleAutoMemoryObserver.onAccessibilityEvent(this, event)
         } catch (_: Throwable) {
             // 任何异常都当作"这次不动作"。
+        }
+    }
+
+    @Volatile private var lastWindowEvent = 0L
+
+    /** Wait locally for the transition, without repeated model calls or screen captures. */
+    internal fun awaitWindowSettled(dispatchedAt: Long,cancelled: () -> Boolean) {
+        val clock = java.util.concurrent.TimeUnit.NANOSECONDS
+        while (!cancelled()) {
+            val now = System.nanoTime()
+            val elapsed = clock.toMillis(now - dispatchedAt)
+            val event = lastWindowEvent
+            if (elapsed >= 2400 || (event > dispatchedAt && elapsed >= 600 && clock.toMillis(now - event) >= 300)) return
+            Thread.sleep(60)
         }
     }
 
@@ -573,32 +589,30 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         return text
     }
 
-    internal fun containsSensitiveWindow(root: AccessibilityNodeInfo): Boolean {
-        var found = false
+    internal fun containsSensitiveWindow(root: AccessibilityNodeInfo, extendedRead: Boolean = false): Boolean {
+        // A large read can inspect more nodes than the compact output. Never return a partial safety verdict.
+        val limit = if (extendedRead) MAX_READ_SCAN_NODES else MAX_SENSITIVE_SCAN_NODES
+        val deadline = if (extendedRead) SystemClock.elapsedRealtime() + READ_SCAN_TIMEOUT_MS else Long.MAX_VALUE
         var scanned = 0
-        fun visit(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || found) return
-            if (depth > MAX_TREE_DEPTH) {
-                found = true
-                return
-            }
-            if (++scanned > MAX_SENSITIVE_SCAN_NODES) {
-                // 无法在有界时间内确认窗口安全时按敏感窗口拒绝。
-                found = true
-                return
-            }
+        fun unsafe(node: AccessibilityNodeInfo, depth: Int): Boolean {
+            if (depth > MAX_TREE_DEPTH || ++scanned > limit || SystemClock.elapsedRealtime() > deadline) return true
             if (node.isPassword || AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName) ||
                 AccessibilityAutomationPolicy.containsSensitiveText(node.text) ||
                 AccessibilityAutomationPolicy.containsSensitiveText(node.hintText) ||
-                AccessibilityAutomationPolicy.containsSensitiveText(node.contentDescription)
-            ) {
-                found = true
-                return
+                AccessibilityAutomationPolicy.containsSensitiveText(node.contentDescription)) return true
+            val children = node.childCount
+            if (children > limit - scanned) return true
+            for (index in 0 until children) {
+                val child = node.getChild(index)
+                if (child == null) {
+                    if (extendedRead) return true
+                    continue
+                }
+                try { if (unsafe(child,depth + 1)) return true } finally { child.recycle() }
             }
-            for (index in 0 until node.childCount) visit(node.getChild(index), depth + 1)
+            return false
         }
-        visit(root, 0)
-        return found
+        return unsafe(root,0) || SystemClock.elapsedRealtime() > deadline
     }
 
     internal fun isLockedOrScreenOff(): Boolean {
@@ -1982,6 +1996,8 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         private const val MAX_TREE_NODES = 120
         private const val MAX_TREE_DEPTH = 24
         private const val MAX_SENSITIVE_SCAN_NODES = 320
+        private const val MAX_READ_SCAN_NODES = 2048
+        private const val READ_SCAN_TIMEOUT_MS = 1800L
         private const val MAX_TEXT_CHARS = 80
         private const val CONFIRMATION_TIMEOUT_MS = 30L
         private val CONFIRMATION_CANCEL_CODES = setOf(

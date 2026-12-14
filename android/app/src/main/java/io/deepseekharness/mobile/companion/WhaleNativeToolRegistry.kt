@@ -67,7 +67,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
 
     /**
      * 按本轮用户输入与按需展开状态动态装配精简工具集：
-     * - 实际下发的是 [staticKvLockedSchemas]（固定 18 项）；其余专域工具经目录检索后由 whale_call 调用；
+     * - 实际下发的是 [staticKvLockedSchemas]（通用工具集）；其余专域工具经目录检索后由 whale_call 调用；
      * - 自造 `custom_*` 与外部 `mcp__*` 工具按词法相关度仅自动注入 Top-3，其余生成极短单行索引，彻底防止工具增多导致每轮 Token 爆炸；
      * - 最终统一经 [WhaleContextBudgeter.minifyToolSchemas] 瘦身并按工具名确定性排序，最大化 KV Prefix Cache 命中率。
      */
@@ -79,6 +79,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
      * - 位于 KV Prefix Cache 最前端，确保跨轮与多轮工具调用保持字节级完全一致，最大化 DeepSeek/OpenAI 50× 缓存命中；
      * - 其余专域工具（注册表共 127 项）、自造 `custom_*` 与外部 `mcp__*` 工具均通过 `whale_tool_catalog` 查参数并用 `whale_call` 直接执行，零功能损失。
      */
+    private fun openUrlSchema() = schema("whale_open_url", "用手机系统默认浏览器打开指定网页链接。", mapOf("url" to "完整 http:// 或 https:// 网址"), listOf("url"))
+
     fun staticKvLockedSchemas(): JSONArray {
         cachedStaticSchemas?.let { return it }
         val arr = JSONArray()
@@ -109,6 +111,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         arr.put(schema("whale_code_read", "读取本地代码工程中的文件内容（支持行号范围）。", mapOf("project" to "项目名", "path" to "相对路径", "startLine" to "可选起始行", "endLine" to "可选结束行"), listOf("project", "path")))
         arr.put(schema("whale_code_write", "向本地代码工程写入或新建文件。", mapOf("project" to "项目名", "path" to "相对路径", "content" to "文件全文"), listOf("project", "path", "content")))
         arr.put(schema("whale_code_patch", "对本地代码工程文件做精准查找替换补丁。", mapOf("project" to "项目名", "path" to "相对路径", "oldText" to "原片段（也兼容 find）", "newText" to "替换内容（也兼容 replace）"), listOf("project", "path", "oldText", "newText")))
+        arr.put(openUrlSchema())
         arr.put(schema("whale_phone_ui_tree", "获取当前手机屏幕语义剪枝控件树（带 #ref 短编号与坐标）。", mapOf("maxElements" to "可选最大元素数(默认80)"), emptyList()))
         arr.put(schema("whale_phone_action", "执行单步手机无障碍控屏操作（点击/输入/滑动）。", mapOf("action" to "click/setText/swipe/scroll_forward/scroll_backward/back/home", "ref" to "可选 #ref 编号", "text" to "可选文本或输入内容", "viewId" to "可选 viewId"), listOf("action")))
         arr.put(schema("whale_worker_submit", "派发独立后台 Worker 队员异步协作执行长耗时任务（支持军师/学者/工匠/圣骑分工与共享黑板交接）。", mapOf("task" to "完整任务说明", "title" to "可选简短标题", "mode" to "create/read/device", "role" to "可选小队角色：planner/researcher/operator/verifier/general", "handoffKey" to "可选共享黑板交接键"), listOf("task")))
@@ -277,12 +280,28 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         )
     }
 
+    // Construct the index from registered built-ins only. No user string is used for matching.
+    internal val routeSchemas by lazy {
+        val all = buildDynamicBaselineSchemas("",setOf("all"),builtInsOnly = true).schemas
+        val index = linkedMapOf<String,JSONObject>()
+        for (array in listOf(all,staticKvLockedSchemas())) {
+            for (i in 0 until array.length()) {
+                val schema = array.getJSONObject(i)
+                val name = schema.getJSONObject("function").getString("name")
+                if (name.startsWith("whale_") && name != "whale_call" && name != "whale_tool_catalog")
+                    index[name] = schema
+            }
+        }
+        index.toMap()
+    }
+
     private fun buildDynamicBaselineSchemas(
         userText: String,
         expandedCategories: Set<String> = emptySet(),
         isWorker: Boolean = false,
         explicitDynamicNames: Set<String> = emptySet(),
         includeAllDynamic: Boolean = false,
+        builtInsOnly: Boolean = false,
     ): ToolSchemaBundle {
         val text = userText.trim()
         val q = text.lowercase()
@@ -828,7 +847,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             array.put(schema("whale_schedule_list", "列出全部尚未触发或每日循环的定时任务。", emptyMap(), emptyList()))
             array.put(schema("whale_schedule_cancel", "按 ID 取消一个定时任务。", mapOf("id" to "定时任务 ID"), listOf("id")))
             array.put(schema("whale_device_status", "一键查询手机综合状态：电量、充电、音量、网络、无障碍、桌宠、活跃 Worker 及今日 Token 与估算费用。", emptyMap(), emptyList()))
-            array.put(schema("whale_open_url", "用手机系统默认浏览器打开指定网页链接。", mapOf("url" to "完整 http:// 或 https:// 网址"), listOf("url")))
+            array.put(openUrlSchema())
             array.put(schema("whale_share_text", "唤起安卓系统原生分享面板，将文案或摘要直接分享到微信、备忘录等任意应用。", mapOf("text" to "要分享的正文内容", "title" to "可选分享标题"), listOf("text")))
         }
         array.put(schema(
@@ -939,6 +958,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 mapOf("action" to "refresh / enable / disable / remove", "id" to "服务器 id 或名"),
                 listOf("action", "id"),
             ))
+        }
+        if (builtInsOnly) {
+            val compact = WhaleContextBudgeter.minifyToolSchemas(array)
+            return ToolSchemaBundle(compact,array.toString().length,compact.toString().length,0,0,emptyList(),emptyList())
         }
         val allCustom = WhaleCustomToolEngine.customToolSchemas(app)
         val customSel = WhaleContextBudgeter.selectRelevantDynamicTools(
@@ -3419,6 +3442,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             if (error is InterruptedException) {
                 Thread.currentThread().interrupt()
                 throw error
+            }
+            if (app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0) {
+                android.util.Log.d("WhaleToolFailure", "$name ${error.javaClass.simpleName} ${error.stackTrace.firstOrNull()}")
             }
             ToolOutcome(
                 name,

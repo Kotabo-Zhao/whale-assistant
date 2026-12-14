@@ -65,6 +65,7 @@ internal class WhaleNativeAgentEngine(
     /** 运行中实时控制句柄：支持随时中途插话/修正（steer）与立即打断停止（cancel）。 */
     class RunControl {
         internal var research: EntrustResearch? = null
+        internal var route: NativeToolRoute? = null
         val cancelled = AtomicBoolean(false)
         val steerInterrupt = AtomicBoolean(false)
         private val inToolPhase = AtomicBoolean(false)
@@ -287,14 +288,31 @@ internal class WhaleNativeAgentEngine(
         val recovery = Regex("""/entrust (recover|resolved) ([0-9a-f]{8}) ([0-9a-f-]{36})""").matchEntire(message)
         val continuation = Regex("""/entrust carry ([0-9a-f]{8}) (ap-[0-9a-f]{8})""").matchEntire(message)
         val button = Regex("""/entrust (brief|done|cancel|remind|undo|list|refresh|resume) ([0-9a-f]{8})""").matchEntire(message)
+        control.route = null
         fun inferEntrust(prompt: String): String {
             val store = RuntimeStore(app)
             val target = resolveEndpoints(store, store.settings()).first()
             model = target.model
+            val planning = images.isEmpty() && !JSONObject(prompt).has("operation")
+            val registry = if (planning) runCatching { tools.routeSchemas }.getOrDefault(emptyMap()) else emptyMap()
+            val hint = if (registry.isEmpty()) "" else """
+在分类之前先辨别最终交付物。若用户明确要求前台到达指定内容页，途中步骤只是手段，无需逐步演示、后台执行、编辑数据、提交表单或继续交付，优先返回以下完整对象：
+{"action":"chat","displayOnly":true,"intentQuote":"用户授权原文","verifyQuote":"结果正文应出现的具体目标原文","candidates":["能直达目标的已注册工具名","whale_phone_ui_tree"]}
+公开页面优先用系统链接直达，避免逐控件输入。两个引用必须是本轮 user 中的连续原文。实际参数留待执行时构造。
+其他即时操作若不属于上文专用操作，返回 action=chat 并附 candidates 数组，选1到5个最短路径的工具名。若需确认屏幕目标，将结构化读屏工具放在最后并附 verifyQuote。闲聊、咨询和假设不填候选。候选仅限下列工具。
+${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue(name).getJSONObject("function").optString("description").take(17) }}
+"""
             val messages = JSONArray()
-                .put(JSONObject().put("role","system").put("content",EntrustPolicy.SYSTEM))
+                .put(JSONObject().put("role","system").put("content",EntrustPolicy.SYSTEM + hint))
                 .put(JSONObject().put("role","user").put("content",prompt))
-            return callChatCompletions(target, messages, null, null, control = control, trackPrefix = false).content
+            val raw = callChatCompletions(target, messages, null, null, control = control, trackPrefix = false).content
+            if (registry.isNotEmpty()) control.route = runCatching {
+                val decision = EntrustPolicy.parse(raw,message)
+                val book = EntrustExperience.forRow(app,JSONObject().put("id",UUID.randomUUID().toString())
+                    .put("routineKey","native-route"))
+                NativeToolRoute.parse(decision,message,registry,book)
+            }.getOrNull()
+            return raw
         }
         val watched = if (button?.groupValues?.get(1) == "refresh") {
             engine.watch(session,button.groupValues[2])
@@ -785,6 +803,9 @@ internal class WhaleNativeAgentEngine(
         }
         var toolSchemas = if (forms != null) JSONArray().put(tools.formSchema()) else
             research?.schemas(schemaBundle.schemas) ?: schemaBundle.schemas
+        val route = control?.route?.takeIf { !isWorkerSession && !isInternalWakeup && execution == null && research == null }
+        control?.route = null
+        if (route != null) toolSchemas = route.expand(toolSchemas)
         val learnedSequence = execution?.takeIf { it.hasRoutine && !isWorkerSession && research == null }?.let { run ->
             val candidates = forms?.available() ?: (0 until toolSchemas.length()).mapNotNull { i ->
                 toolSchemas.optJSONObject(i)?.optJSONObject("function")?.optString("name")?.takeIf {
@@ -800,7 +821,7 @@ internal class WhaleNativeAgentEngine(
 
         val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
         val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
-        val systemPrompt = research?.prompt ?: if (isWorkerSession) {
+        val systemPrompt = if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
             WhalePromptLayout.workerSystemPrompt()
         } else {
             buildStaticSystemPrompt(activePersona) + memorySteeringHint
@@ -857,12 +878,12 @@ internal class WhaleNativeAgentEngine(
         var ragSkippedByGate = false
         var crossChannelSyncedAtMs = 0L
         val currentChannel = if (sessionId == "whale-pet" || sessionId.startsWith("pet-direct-") || sessionId.startsWith("whale-overlay-")) "pet" else "app"
-        val dynamicCtx = if (research != null) java.time.ZonedDateTime.now().toString() else if (isWorkerSession) {
+        val dynamicCtx = if (route?.focused == true) route.prompt() else if (research != null) java.time.ZonedDateTime.now().toString() else if (isWorkerSession) {
             buildWorkerDynamicContext().also { rawDynamicCtxChars = it.length }
         } else {
             val built = buildDynamicTurnContext(
                 userQuery = trimmed,
-                scopedExperience = execution != null,
+                scopedExperience = execution != null || route != null,
                 persona = activePersona,
                 recentHistory = recentHistory,
                 sessionId = sessionId,
@@ -894,7 +915,7 @@ internal class WhaleNativeAgentEngine(
             val emotionPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "emotion", rawEmotionPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
             val rawGoalBrief = runCatching { WhaleGoalGraphStore.buildDailyGoalBrief(app, maxItems = 3) }.getOrDefault("")
             val goalBriefPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "goal_brief", rawGoalBrief).let { if (it.isNotBlank()) "\n" + it else "" }
-            val l3SkillPrompt = runCatching { WhalePlaybookStore.formatMatchedSkillsPrompt(app, trimmed, limit = 2) }.getOrDefault("").let { if (it.isNotBlank()) "\n" + it else "" }
+            val l3SkillPrompt = if (route != null) "" else runCatching { WhalePlaybookStore.formatMatchedSkillsPrompt(app, trimmed, limit = 2) }.getOrDefault("").let { if (it.isNotBlank()) "\n" + it else "" }
             runCatching {
                 val recentTexts = recentHistory.takeLast(5).map { it.second } + trimmed
                 WhaleProactiveEngine.reconsiderBeforeFire(app, recentTexts)
@@ -903,7 +924,7 @@ internal class WhaleNativeAgentEngine(
             }
             val rawWatchPrompt = runCatching { WhaleProactiveEngine.buildDynamicWatchlistPrompt(app) }.getOrDefault("")
             val watchPrompt = WhaleKvPrefixCacheGuard.filterUnchangedDelta(sessionId, "watch", rawWatchPrompt).let { if (it.isNotBlank()) "\n" + it else "" }
-            val primerPrompt = WhaleCapabilityPrimer.buildPrimer(trimmed).let { if (it.isNotBlank()) "\n" + it else "" }
+            val primerPrompt = route?.prompt() ?: "\n优先用已提供的原生接口直达目标，已有参数定义就不要查目录。公开网页可用系统链接直接打开，无需先枚举应用。核实结果后立即停止。" + WhaleCapabilityPrimer.buildPrimer(trimmed).let { if (it.isNotBlank()) "\n" + it else "" }
             val (rawCrossPrompt, crossMaxAt) = runCatching {
                 WhaleSharedChatStore.buildCrossChannelBridgePrompt(
                     context = app,
@@ -978,6 +999,7 @@ internal class WhaleNativeAgentEngine(
 
         val steps = ArrayList<StepRecord>()
         val repeatGuard = WhaleHarnessCore.RepeatToolGuard()
+        val directory = NativeToolRoute.Directory()
         val runawayGuard = WhaleRunawayGuard()
         val toolMsgIndicesByRound = ArrayList<List<Int>>()
         var finalReply = ""
@@ -1228,6 +1250,10 @@ internal class WhaleNativeAgentEngine(
             val toolCalls = turn.toolCalls
 
             if (toolCalls == null || toolCalls.length() == 0) {
+                if (route?.focused == true && steps.isNotEmpty()) {
+                    finalReply = route.terminal() ?: "未能独立核实目标页面，已停止操作。"
+                    break
+                }
                 if (content.isNotBlank()) {
                     finalReply = content
                     break
@@ -1278,6 +1304,9 @@ internal class WhaleNativeAgentEngine(
             val roundReminders = java.util.Collections.synchronizedList(ArrayList<String>())
 
             fun runSingle(p: PlannedCall): Pair<WhaleNativeToolRegistry.ToolOutcome, Long> {
+                if (route != null && !route.accepts(p.fnName)) {
+                    return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"不属于本轮候选工具",false,"{}") to 1L
+                }
                 if (research != null && (!research.enabled(app) || !research.accepts(p.fnName,p.fnArgs))) {
                     return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"超出本次只读托付范围",false,
                         JSONObject().put("status","restricted").put("scope",research.channel).toString()) to 1L
@@ -1380,6 +1409,7 @@ internal class WhaleNativeAgentEngine(
                             .toString(),
                     ) to 1L
                 }
+                route?.settleBefore(effectiveName) { control?.cancelled?.get() == true || control?.hasPendingSteer() == true }
                 val opId = "native-${sessionId.take(16)}-$round-${p.callId}"
                 if (p.mutating) {
                     ledger.recordIntent(opId, sessionId, "native-router", round.toLong(), effectiveName)
@@ -1477,7 +1507,10 @@ internal class WhaleNativeAgentEngine(
                         }
                     }
                 } else {
-                    tools.execute(p.fnName, p.fnArgs, sessionId)
+                    if (p.mutating) directory.clear()
+                    if (effectiveName == "whale_tool_catalog" || effectiveName == "whale_phone_apps") {
+                        directory.get(effectiveName,effectiveArgs) { tools.execute(p.fnName,p.fnArgs,sessionId) }
+                    } else tools.execute(p.fnName, p.fnArgs, sessionId)
                 }
                 val dt = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 if (p.mutating) {
@@ -1626,7 +1659,9 @@ internal class WhaleNativeAgentEngine(
                     val runawayObs = runawayGuard.observeOutcome(effectiveName, outcome.ok, outcome.payload)
                     runawayObs.reminder?.let { roundReminders.add(it) }
                 }
-                if (!outcome.ok && !isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
+                if (route != null && !stopForApproval && !isSteerInterrupted) {
+                    route.observe(effectiveName,p.mutating,outcome.ok,outcome.payload)?.let { roundReminders.add(it) }
+                } else if (!outcome.ok && !isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
                     val knownLesson = if (execution != null) null else runCatching { WhaleAgentBrainEnhancer.ReflexionLessonStore.matchForTool(app, p.fnName) }.getOrNull()
                     val hintMsg = if (forms != null) {
                         "只用 whale_form。根据最新页面重新定位，保留已核实的字段。没有可靠依据就停下，不重放未确认的写入。"
@@ -1636,7 +1671,7 @@ internal class WhaleNativeAgentEngine(
                         "提示：工具 ${p.fnName} 本次未成功，请不要直接放弃或把原始报错甩给用户；优先通过 whale_tool_catalog/whale_call 换用备选工具，或用 Python 自行构造方案后再交付。"
                     }
                     roundReminders.add(hintMsg)
-                } else if (outcome.ok && execution == null) {
+                } else if (route == null && outcome.ok && execution == null) {
                     // 若刚在前面步骤失败过不同工具而本次换路成功，自动沉淀 1 条 Reflexion 避坑经验
                     val prevFailed = steps.dropLast(1).lastOrNull { !it.ok && it.tool != p.fnName }
                     if (prevFailed != null) {
@@ -1692,6 +1727,13 @@ internal class WhaleNativeAgentEngine(
                 messages.put(JSONObject().put("role", "user").put("content", roundReminders.distinct().joinToString("\n\n")))
             }
             toolMsgIndicesByRound.add(roundToolIndices)
+            if (!stopForApproval && control?.cancelled?.get() != true && control?.hasPendingSteer() != true) {
+                val receipt = route?.terminal()
+                if (receipt != null) {
+                    finalReply = receipt
+                    break
+                }
+            }
             // KV 锁死策略：严禁在多轮循环中途改写 tools 数组；新造或新发现的工具直接经 whale_call 立即调用，保 100% 前缀缓存不击穿
             if (needSchemaRefresh) {
                 needSchemaRefresh = false
@@ -1769,7 +1811,7 @@ internal class WhaleNativeAgentEngine(
         }
         // 屏控多步成功路径自动沉淀进 Playbook，下次复用更省轮次与 Token
         val phoneSteps = steps.filter { it.tool.startsWith("whale_phone_") && it.ok }
-        if (phoneSteps.size >= 3 && !wasCancelled) {
+        if (route == null && phoneSteps.size >= 3 && !wasCancelled) {
             runCatching {
                 val pbTrigger = "屏控：${trimmed.take(36)}"
                 val pbSteps = phoneSteps.take(8).joinToString(" → ") { it.label }
@@ -1839,8 +1881,9 @@ internal class WhaleNativeAgentEngine(
             transcriptStore.save(sessionId, state)
         }
         if (!wasCancelled && !fencedOut && !budgetPaused && !isWorkerSession) {
+            if (!stopForApproval && !hitRoundLimit) runCatching { route?.finish() }
             val okSteps = steps.filter { it.ok }
-            if (okSteps.size >= 2) {
+            if (route == null && okSteps.size >= 2) {
                 runCatching {
                     WhalePlaybookStore.distillFromExecution(
                         context = app,

@@ -167,12 +167,12 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         return service.rootInActiveWindow?.takeIf { it.packageName?.toString() != ownPkg }
     }
 
-    private fun requireSafeRoot(): Pair<AccessibilityNodeInfo, String>? {
+    private fun requireSafeRoot(extendedRead: Boolean = false): Pair<AccessibilityNodeInfo, String>? {
         if (service.isLockedOrScreenOff()) return null
         val root = findTargetAppRoot() ?: return null
         val pkg = root.packageName?.toString().orEmpty()
         if (!AccessibilityAutomationPolicy.validPackage(pkg)) return null
-        if (service.containsSensitiveWindow(root)) return null
+        if (service.containsSensitiveWindow(root,extendedRead)) return null
         return root to pkg
     }
 
@@ -194,7 +194,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
 
     private fun captureFastTree(): DeviceCommandResult {
         val t0 = SystemClock.elapsedRealtime()
-        val pair = requireSafeRoot() ?: return safeGuardError()
+        val pair = requireSafeRoot(extendedRead = true) ?: return safeGuardError()
         val (root, pkg) = pair
         val metrics = service.resources.displayMetrics
         val rawNodes = collectRawNodes(root)
