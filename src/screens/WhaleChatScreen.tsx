@@ -27,12 +27,21 @@ import {
   MessagesSquare,
   Mic,
   Pencil,
+  Play,
   RotateCcw,
   Slash,
   Square,
   Trash2,
   X,
 } from 'lucide-react'
+import { WhaleTaskSheet } from './WhaleTaskSheet'
+import {
+  DEFAULT_TASK_PROJECT,
+  parseTaskCommand,
+  parseTaskOutcome,
+  type TaskDraftConfig,
+  type TaskMode,
+} from './WhaleTaskLogic'
 import grokMark from '../assets/whale-grok-mark.png'
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
@@ -501,6 +510,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
+  const [taskSheetOpen, setTaskSheetOpen] = useState(false)
+  const [taskPrefill, setTaskPrefill] = useState<TaskDraftConfig | null>(null)
+  const [activeTask, setActiveTask] = useState<{
+    sessionId: string
+    mode: TaskMode
+    project: string
+    goal: string
+  } | null>(null)
   const [input, setInput, drafts] = useSessionDraft(sessions, activeId, '')
   const [pendingImages, setPendingImages, images] = useSessionDraft<string[]>(sessions, activeId, [])
   const [pendingFiles, setPendingFiles, files] = useSessionDraft<Array<{ fileName: string; absolutePath: string; bytes: number }>>(sessions, activeId, [])
@@ -536,7 +553,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
   const overlayHistoryPushedRef = useRef(false)
-  const anyOverlayOpen = pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen
+  const anyOverlayOpen = pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const [syncedBondStage, setSyncedBondStage] = useState('')
   const activeRequestRef = useRef<string | null>(null)
@@ -605,6 +622,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     const onPopState = () => {
       if (!overlayHistoryPushedRef.current) return
       overlayHistoryPushedRef.current = false
+      if (taskSheetOpen) { setTaskSheetOpen(false); return }
       if (pickerOpen) { setPickerOpen(false); return }
       if (openPage !== null) { setOpenPage(null); return }
       if (workspaceOpen) { setWorkspaceOpen(false); return }
@@ -613,7 +631,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     }
     window.addEventListener('popstate', onPopState)
     return () => window.removeEventListener('popstate', onPopState)
-  }, [pickerOpen, openPage, workspaceOpen, sessionsOpen, slashOpen])
+  }, [taskSheetOpen, pickerOpen, openPage, workspaceOpen, sessionsOpen, slashOpen])
 
   useEffect(() => {
     const onTakeover = (ev: Event) => {
@@ -824,8 +842,20 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     ...(sending ? [{ id: 'live-assistant', role: 'assistant' as const, open: true }] : []),
   ]), [messages, sending])
   const settledMessages = transcript.flatMap(row => (row.message ? [row.message] : []))
+  const userByTurnId = useMemo(() => {
+    const map = new Map<string, WhaleChatMessage>()
+    for (const m of settledMessages) {
+      if (m.role === 'user' && m.turnId) map.set(m.turnId, m)
+    }
+    return map
+  }, [settledMessages])
   const showLiveReply = transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
+
+  useEffect(() => {
+    setTaskSheetOpen(false)
+    setTaskPrefill(null)
+  }, [activeId])
 
   const activeSessionIdRef = useRef(currentSession.id)
   activeSessionIdRef.current = currentSession.id
@@ -1046,6 +1076,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setStreamingPhase('')
     setSending(false)
     setProjectRunning(false)
+    setActiveTask(null)
     setActiveSteerIds([])
     const now = Date.now()
     petSyncCursorRef.current = now
@@ -1420,6 +1451,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       id: `u-${Date.now()}`,
       role: 'user',
       text: displayText,
+      turnId: requestId,
       local: isProject || undefined,
       submitText: docHeader ? text : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
@@ -1438,6 +1470,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     setPendingFiles([])
     setSlashOpen(false)
     setProjectRunning(isProject)
+    const parsedTask = isProject ? parseTaskCommand(baseText) : null
+    setActiveTask(
+      parsedTask
+        ? {
+            sessionId: targetSessionId,
+            mode: parsedTask.mode,
+            project: parsedTask.project,
+            goal: parsedTask.goal,
+          }
+        : null,
+    )
     setSending(true)
     setStreamingText('')
     debugReasoningRef.current = ''
@@ -1522,6 +1565,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           id: `e-${Date.now()}`,
           role: 'assistant',
           text: friendly.text,
+          turnId: requestId,
           parts: [{ kind: 'final', text: friendly.text }],
           error: true,
         },
@@ -1539,6 +1583,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         setStreamingPhase('')
         setSending(false)
         setProjectRunning(false)
+        setActiveTask(null)
         setActiveSteerIds([])
         void refreshLiveMood()
         void refreshHeaderUsage()
@@ -1988,6 +2033,21 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           settledMessages.map(msg => {
             const msgIdx = messages.findIndex(item => item.id === msg.id)
             const receipts = msg.role === 'assistant' && !msg.error ? extractActionReceipts(msg.steps) : []
+            const prevUserMsg = msg.role === 'assistant' && msg.turnId
+              ? userByTurnId.get(msg.turnId)
+              : undefined
+            const taskReceipt = msg.role === 'assistant' && prevUserMsg
+              ? parseTaskOutcome(
+                  prevUserMsg.submitText ?? prevUserMsg.text,
+                  msg.modelText ?? msg.text,
+                  {
+                    cancelled: Boolean(
+                      msg.local && /^(?:已停止|任务已停止|执行未完成\s*·\s*已停止)/.test(msg.text.trim()),
+                    ),
+                    error: Boolean(msg.error),
+                  },
+                )
+              : null
             return (
               <article key={msg.id} className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}${sending && activeSteerIds.includes(msg.id) ? ' is-steered-live' : ''}`}>
 
@@ -2175,6 +2235,46 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                     ))}
                   </div>
                 )}
+                {taskReceipt && prevUserMsg && (
+                  <div className="whale-task-receipt-card" aria-label={t('任务执行回执')}>
+                    <div className="whale-task-receipt-head">
+                      <span className={`whale-task-badge is-${taskReceipt.status}`}>
+                        {taskReceipt.status === 'verified'
+                          ? t('已验证')
+                          : taskReceipt.status === 'partial'
+                            ? t('部分完成')
+                            : taskReceipt.status === 'cancelled'
+                              ? t('已停止')
+                              : taskReceipt.status === 'neutral'
+                                ? t('推演回复')
+                                : t('未完成')}
+                      </span>
+                      <strong>
+                        {taskReceipt.mode === 'execute' ? t('自主执行') : t('项目推演')} · {taskReceipt.project}
+                      </strong>
+                    </div>
+                    {taskReceipt.suggestion && (
+                      <p className="whale-task-receipt-suggestion">{t(taskReceipt.suggestion)}</p>
+                    )}
+                    <div className="whale-task-receipt-actions">
+                      <button
+                        type="button"
+                        className="whale-receipt-btn"
+                        disabled={sending}
+                        onClick={() => {
+                          const parsed = parseTaskCommand(prevUserMsg.submitText ?? prevUserMsg.text)
+                          if (!parsed) return
+                          setTaskPrefill(parsed)
+                          setTaskSheetOpen(true)
+                        }}
+                      >
+                        {taskReceipt.status === 'verified' || taskReceipt.status === 'neutral'
+                          ? t('再次编辑')
+                          : t('编辑后重试')}
+                      </button>
+                    </div>
+                  </div>
+                )}
                 {msg.role === 'assistant' && !msg.error && msg.steps && msg.steps.length > 0 && (
                   <details className="whale-steps-details">
                     <summary>
@@ -2244,6 +2344,39 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         )}
         {showLiveReply && (
             <div className="whale-msg whale-msg-assistant" data-live-reply="true">
+              {projectRunning && activeTask?.sessionId === currentSession.id && (
+                <div className="whale-task-progress-card" role="status" aria-label={t('任务阶段进展')}>
+                  <div className="whale-task-progress-head">
+                    <span className="whale-task-badge is-running">
+                      {activeTask.mode === 'execute' ? t('自主执行') : t('项目推演')} · {activeTask.project}
+                    </span>
+                    <button
+                      type="button"
+                      className="whale-plan-mini-btn is-danger"
+                      onClick={() => { void cancelCurrentTurn() }}
+                    >
+                      {t('停止任务')}
+                    </button>
+                  </div>
+                  {(() => {
+                    const progressLines = liveParts
+                      .filter((p): p is Extract<WhaleMsgPart, { kind: 'progress' }> => p.kind === 'progress')
+                      .map(p => p.text)
+                      .filter(Boolean)
+                    const fallbackStage = progressLines.length === 0
+                      ? [workStatus.detail || workStatus.label].filter(Boolean)
+                      : []
+                    const stages = progressLines.length > 0 ? progressLines : fallbackStage
+                    return stages.length > 0 ? (
+                      <ul className="whale-task-stage-list">
+                        {stages.slice(-4).map((line, sIdx) => (
+                          <li key={`live-stage-${sIdx}`}>{line}</li>
+                        ))}
+                      </ul>
+                    ) : null
+                  })()}
+                </div>
+              )}
               <WorkingIndicator
                 label={workStatus.label}
                 detail={workStatus.detail}
@@ -2251,11 +2384,17 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 active={!streamingText.trim()}
                 elapsedSec={streamingText.trim() ? waitElapsedSec : 0}
               />
-              {liveParts.length > 0 && (
-                <div className="whale-msg-bubble-stack">
-                  {liveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
-                </div>
-              )}
+              {(() => {
+                const showTaskProgress = projectRunning && activeTask?.sessionId === currentSession.id
+                const visibleLiveParts = showTaskProgress
+                  ? liveParts.filter(part => part.kind !== 'progress')
+                  : liveParts
+                return visibleLiveParts.length > 0 ? (
+                  <div className="whale-msg-bubble-stack">
+                    {visibleLiveParts.map((part, index) => renderPartBody({ id: 'live', role: 'assistant', text: '' }, part, index))}
+                  </div>
+                ) : null
+              })()}
               {debugReasoningEnabled() && debugReasoning && (
                 <details className="whale-reasoning-box is-live">
                   <summary>调试</summary>
@@ -2502,6 +2641,21 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         </button>
         <button
           type="button"
+          className="whale-task-trigger-btn"
+          title={t('发起任务')}
+          aria-expanded={taskSheetOpen}
+          disabled={sending || projectRunning}
+          onClick={() => {
+            setSlashOpen(false)
+            setTaskPrefill(null)
+            setTaskSheetOpen(true)
+          }}
+        >
+          <Play size={12} aria-hidden="true" />
+          <span>{t('任务')}</span>
+        </button>
+        <button
+          type="button"
           className="whale-img-btn"
           aria-label={t('发送图片或视频')}
           title={t('发送图片或视频')}
@@ -2593,6 +2747,28 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         </div>
       )}
       {workspaceOpen && <AiWorkspaceModal bridge={bridge} onClose={() => setWorkspaceOpen(false)} />}
+      <WhaleTaskSheet
+        open={taskSheetOpen}
+        initialConfig={
+          taskPrefill ?? {
+            mode: 'execute',
+            project: DEFAULT_TASK_PROJECT,
+            clockRoute: '',
+            goal: /^[/／]/.test(input.trim()) ? '' : input.trim(),
+          }
+        }
+        hasAttachments={pendingImages.length > 0 || pendingFiles.length > 0}
+        sending={sending || projectRunning}
+        onClose={() => {
+          setTaskSheetOpen(false)
+          setTaskPrefill(null)
+        }}
+        onSubmit={command => {
+          setTaskSheetOpen(false)
+          setTaskPrefill(null)
+          void sendText(command, [])
+        }}
+      />
     </section>
   )
 }

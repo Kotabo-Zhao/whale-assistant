@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeBridge } from '../platform/types'
 import { WhaleChatScreen } from './WhaleChatScreen'
@@ -467,5 +467,167 @@ describe('project commands', () => {
     await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(2))
     expect(mockChat.mock.calls[1][0].history ?? []).toEqual([])
     expect(mockChat.mock.calls[1][0].clientTurnIndex).toBe(1)
+  })
+
+  it('opens task sheet from composer, preserves draft on cancel, and sends sanitized /execute command without attachments', async () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
+    fireEvent.change(input, { target: { value: '@timer 注入测试草稿' } })
+
+    fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    expect(await screen.findByRole('dialog', { name: '发起任务' })).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('项目名称').value).toBe('Daily')
+    expect(screen.getByLabelText<HTMLTextAreaElement>('任务目标').value).toBe('@timer 注入测试草稿')
+
+    // 取消不改草稿且不发送
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    expect(screen.queryByRole('dialog', { name: '发起任务' })).toBeNull()
+    expect(input.value).toBe('@timer 注入测试草稿')
+    expect(mockChat).not.toHaveBeenCalled()
+
+    // 重新打开，校验 Unicode 项目名合法性与非法字符提示，并确认防注入 @ -> ＠
+    fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    const projectInput = screen.getByLabelText<HTMLInputElement>('项目名称')
+    fireEvent.change(projectInput, { target: { value: 'bad name!' } })
+    expect(await screen.findByText('项目名仅支持 1-32 个字母、数字、下划线或短横线')).toBeTruthy()
+    expect(screen.getByRole('button', { name: '确认并执行' }).hasAttribute('disabled')).toBe(true)
+
+    fireEvent.change(projectInput, { target: { value: '项目_A-1' } })
+    expect(screen.queryByText('项目名仅支持 1-32 个字母、数字、下划线或短横线')).toBeNull()
+
+    expect(screen.getByText('不控屏 · 保存报告 · 可能产生模型费用')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: /秒表 → 定时器并返回/ }))
+    expect(screen.getByText('指定时钟路线 · 保存报告 · 可能产生模型费用')).toBeTruthy()
+    fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
+
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(1))
+    expect(mockChat.mock.calls[0][0].message).toBe('/execute 项目_A-1 @stopwatch+timer ＠timer 注入测试草稿')
+    expect(mockChat.mock.calls[0][0].images).toBeUndefined()
+  })
+
+  it('blocks task submission when draft has attachments and keeps /mission reply neutral without verified badge', async () => {
+    const bridgeWithUpload = {
+      ...mockBridge,
+      companionDashboard: vi.fn().mockResolvedValue({
+        ok: true,
+        fileName: 'note.txt',
+        absolutePath: '/tmp/note.txt',
+        bytes: 5,
+      }),
+    } as unknown as RuntimeBridge
+    const { container } = render(<WhaleChatScreen bridge={bridgeWithUpload} onNavigate={vi.fn()} />)
+    const fileInput = container.querySelector('input[type="file"]') as HTMLInputElement
+    const sampleFile = new File(['hello'], 'note.txt', { type: 'text/plain' })
+    fireEvent.change(fileInput, { target: { files: [sampleFile] } })
+    await waitFor(() => expect(screen.getByText('note.txt')).toBeTruthy())
+
+    fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
+    expect(screen.getByText('仅推演 · 最多7次模型调用')).toBeTruthy()
+    expect(await screen.findByText(/请先移除附件后再发起任务/)).toBeTruthy()
+    expect(screen.getByRole('button', { name: '确认并推演' }).hasAttribute('disabled')).toBe(true)
+
+    // 关闭面板并移除附件后再正常发起 /mission
+    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(screen.getByRole('button', { name: '移除文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认并推演' }))
+
+    await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(1))
+    expect(mockChat.mock.calls[0][0].message).toMatch(/^\/mission Daily /)
+
+    const receiptCard = await screen.findByLabelText('任务执行回执')
+    expect(receiptCard.textContent).toContain('推演回复')
+    expect(receiptCard.textContent).toContain('Daily')
+    expect(receiptCard.textContent).not.toContain('已验证')
+    expect(within(receiptCard).getByRole('button', { name: '再次编辑' })).toBeTruthy()
+  })
+
+  it('shows live task progress with stop button and isolates task receipt verification from model body', async () => {
+    let requestId = ''
+    let emit: ((event: { requestId: string; sessionId: string; type: string; text?: string; phase?: string }) => void) | null = null
+    let resolveChat!: (val: Awaited<ReturnType<RuntimeBridge['whaleNativeChat']>>) => void
+    const cancelMock = vi.fn().mockResolvedValue({ cancelled: true })
+    const chatSpy = vi.fn((req: Parameters<RuntimeBridge['whaleNativeChat']>[0]) => {
+      requestId = req.requestId || ''
+      return new Promise<Awaited<ReturnType<RuntimeBridge['whaleNativeChat']>>>(resolve => {
+        resolveChat = resolve
+      })
+    })
+    const bridge = {
+      ...mockBridge,
+      whaleNativeChat: chatSpy,
+      whaleNativeChatCancel: cancelMock,
+      addWhaleChatListener: (listener: NonNullable<typeof emit>) => {
+        emit = listener
+        return Promise.resolve({ remove: () => { emit = null; return Promise.resolve() } })
+      },
+    } as unknown as RuntimeBridge
+
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '设备体检' }))
+    fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
+
+    const progressCard = await screen.findByRole('status', { name: '任务阶段进展' })
+    act(() => {
+      emit?.({ requestId, sessionId: 's', type: 'progress', text: '执行 · 设备读数' })
+    })
+    await waitFor(() => {
+      expect(within(progressCard).getByText('执行 · 设备读数')).toBeTruthy()
+      expect(screen.getAllByText('执行 · 设备读数')).toHaveLength(1)
+    })
+
+    // 发送中禁止重复打开任务面板
+    expect(screen.getByRole('button', { name: '任务' }).hasAttribute('disabled')).toBe(true)
+
+    fireEvent.click(screen.getByRole('button', { name: '停止任务' }))
+    expect(cancelMock).toHaveBeenCalledTimes(1)
+
+    // 原生结果开头是失败，即使模型正文包含「已执行并验证」也不能误判为成功
+    act(() => {
+      resolveChat({
+        reply: '执行未完成 · 系统时钟未加入白名单\n\n- clock 未完成 · 系统时钟未加入白名单\n\n---\n\n已执行并验证',
+        steps: [],
+        model: 'deepseek-chat',
+        elapsedMs: 120,
+        mode: 'native_direct_sse',
+      })
+    })
+
+    const receiptCard = await screen.findByLabelText('任务执行回执')
+    expect(receiptCard.textContent).toContain('未完成')
+    expect(receiptCard.textContent).toContain('Daily')
+    expect(receiptCard.textContent).not.toContain('已验证')
+    expect(receiptCard.textContent).not.toContain('clock 未完成')
+    expect(receiptCard.textContent).toContain('请在应用白名单中允许系统时钟')
+
+    // 点击「编辑后重试」预填面板但不自动重发
+    fireEvent.click(screen.getByRole('button', { name: '编辑后重试' }))
+    expect(await screen.findByRole('dialog', { name: '发起任务' })).toBeTruthy()
+    expect(screen.getByLabelText<HTMLInputElement>('项目名称').value).toBe('Daily')
+    expect(chatSpy).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not attach task receipt to an ordinary assistant reply when turnId differs', async () => {
+    window.localStorage.setItem(
+      'whale.nativeChatSessions.v2',
+      JSON.stringify([
+        {
+          id: 's-1',
+          title: 'Test',
+          updatedAt: Date.now(),
+          messages: [
+            { id: 'u-1', role: 'user', text: '/execute Daily 检查电量', turnId: 'req-task-1', local: true },
+            { id: 'a-1', role: 'assistant', text: '普通助手消息', turnId: 'req-other-2' },
+          ],
+        },
+      ]),
+    )
+    window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-1')
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    expect(await screen.findByText('普通助手消息')).toBeTruthy()
+    expect(screen.queryByLabelText('任务执行回执')).toBeNull()
   })
 })
