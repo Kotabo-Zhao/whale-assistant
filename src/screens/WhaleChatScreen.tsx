@@ -35,6 +35,7 @@ import {
   X,
 } from 'lucide-react'
 import { WhaleTaskSheet } from './WhaleTaskSheet'
+import { matchQuickTaskIntent } from './WhaleTaskIntent'
 import {
   DEFAULT_TASK_PROJECT,
   parseTaskCommand,
@@ -557,6 +558,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const [syncedBondStage, setSyncedBondStage] = useState('')
   const activeRequestRef = useRef<string | null>(null)
+  const quickTaskActiveRef = useRef(false)
   const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
   const pendingFollowUpRef = useRef<string[]>([])
@@ -959,12 +961,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         reasoningDirty = true
         scheduleStreamFlush()
       } else if (event.type === 'step' && event.step) {
+        if (quickTaskActiveRef.current) return
         if (flushRaf !== null) {
           window.cancelAnimationFrame(flushRaf)
           flushStreamFrame()
         }
         setStreamingSteps(prev => [...prev, event.step!])
       } else if (event.type === 'ack' || event.type === 'interim' || event.type === 'progress' || event.type === 'approval' || event.type === 'task_update') {
+        if (quickTaskActiveRef.current && (event.type === 'progress' || event.type === 'task_update')) return
         if (event.type === 'ack' && awaitingAckAtRef.current > 0) {
           const latencyMs = Date.now() - awaitingAckAtRef.current
           awaitingAckAtRef.current = 0
@@ -1372,6 +1376,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         : (attachedImages.length > 0 ? t('请帮我看看这张图并给出实用建议。') : '')
     )
     if (!baseText || projectRunning) return
+    if (!sending && activeRequestRef.current) return
     const isProject = projectCommand.test(baseText)
     if (isProject && (sending || attachedImages.length || attachedDocs.length)) {
       setUploadNotice(t('项目指令仅支持文字，请先移除附件并等待当前任务结束。'))
@@ -1445,6 +1450,9 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       return
     }
 
+    const quickTaskIntent = !sending && !isProject && attachedImages.length === 0 && attachedDocs.length === 0
+      ? matchQuickTaskIntent(baseText)
+      : null
     const requestId = `req-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`
     awaitingAckAtRef.current = Date.now()
     const userMsg: WhaleChatMessage = {
@@ -1452,7 +1460,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       role: 'user',
       text: displayText,
       turnId: requestId,
-      local: isProject || undefined,
+      local: isProject || Boolean(quickTaskIntent) || undefined,
       submitText: docHeader ? text : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
     }
@@ -1490,13 +1498,14 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
     livePartsRef.current = []
     setLiveParts([])
     activeRequestRef.current = requestId
+    quickTaskActiveRef.current = Boolean(quickTaskIntent)
     try {
       const previousTurn = turnIndexRef.current[targetSessionId] ?? currentSession.modelTurn ?? null
       const nativeHistory = buildNativeHistoryRequest(messages, previousTurn)
       const thinkingEffort = explicitThinkingEffort()
       const result = await bridge.whaleNativeChat({
-        message: text,
-        history: !isProject && nativeHistory.sendHistory ? nativeHistory.history : undefined,
+        message: quickTaskIntent ? quickTaskIntent.command : text,
+        history: !isProject && !quickTaskIntent && nativeHistory.sendHistory ? nativeHistory.history : undefined,
         sessionId: targetSessionId,
         requestId,
         images: attachedImages.length > 0 ? attachedImages : undefined,
@@ -1505,7 +1514,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
       if (activeRequestRef.current !== requestId && activeRequestRef.current !== null) return
-      if (!isProject && !result.cancelled) {
+      if (!isProject && !quickTaskIntent && !result.cancelled) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
       }
       const replyId = `a-${Date.now()}`
@@ -1533,10 +1542,10 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           role: 'assistant',
           text: messagePlainText(parts) || result.reply,
           modelText: result.reply,
-          local: isProject || result.cancelled || undefined,
+          local: isProject || Boolean(quickTaskIntent) || result.cancelled || undefined,
           turnId: requestId,
           parts,
-          steps: result.steps,
+          steps: quickTaskIntent ? undefined : result.steps,
           model: result.model,
           elapsedMs: result.elapsedMs,
           compressionRatio: result.compressionRatio,
@@ -1545,8 +1554,8 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
           prefixFresh: result.prefixFresh,
           suggestions: chipsOnDemand(result.suggestions, result.reply),
         },
-      ], undefined, isProject || result.cancelled ? undefined : nativeHistory.clientTurnIndex)
-      if (!isProject && !result.cancelled && result.reply.trim()) {
+      ], undefined, isProject || Boolean(quickTaskIntent) || result.cancelled ? undefined : nativeHistory.clientTurnIndex)
+      if (!isProject && !quickTaskIntent && !result.cancelled && result.reply.trim()) {
         void bridge.companionDashboard?.({
           operation: 'sharedChatAppend',
           userText: displayText,
@@ -1574,6 +1583,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
       if (activeRequestRef.current === requestId) {
         resetStreamFrameRef.current?.()
         activeRequestRef.current = null
+        quickTaskActiveRef.current = false
         livePartsRef.current = []
         setLiveParts([])
         setStreamingText('')

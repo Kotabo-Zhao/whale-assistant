@@ -15,6 +15,17 @@ internal class ExecutionRun(
     private val delay: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     private class Blocked(val reason: String) : Exception()
+
+    private enum class QuickMode { QUICK, REPORT }
+
+    private enum class QuickScope(val actions: List<String>, val reportGoal: String) {
+        STATUS(listOf("status"), "检查手机电量、充电状态和媒体音量，并生成报告"),
+        BATTERY(listOf("status"), ""),
+        VOLUME(listOf("status"), ""),
+        SETTINGS(listOf("settings"), "检查当前应用风格、主题和语言设置，并生成报告"),
+        BOTH(listOf("status", "settings"), "检查手机电量、充电状态、媒体音量以及当前应用风格、主题和语言设置，并生成报告"),
+    }
+
     private val verified = linkedMapOf<String, String>()
     private val failures = linkedMapOf<String, String>()
     private var destination = ""
@@ -49,10 +60,10 @@ internal class ExecutionRun(
         return runCatching { JSONObject(result.payload) }.getOrNull()
     }
 
-    private fun observe(action: String): String {
+    private fun observe(action: String, silent: Boolean = false): String {
         repeat(2) { attempt ->
             if (attempt > 0) {
-                progress("读数无效，重试一次 · $action")
+                if (!silent) progress("读数无效，重试一次 · $action")
                 delay(250)
             }
             if (action == "status") {
@@ -135,20 +146,102 @@ internal class ExecutionRun(
         failures.forEach { (key, value) -> appendLine("- $key 未完成 · $value") }
     }.trimEnd()
 
-    fun run(body: String, facts: String): String {
-        val selector = body.substringBefore(' ')
-        val target = selector.removePrefix("@").takeIf { path ->
-            val steps = path.split("+")
-            selector.startsWith("@") && steps.size in 1..3 &&
-                steps.all { it == "timer" || it == "stopwatch" } && steps.zipWithNext().none { it.first == it.second }
+    private fun parseQuickDirective(raw: String): Pair<QuickMode, QuickScope>? = when (raw.trim()) {
+        "~quick:status" -> QuickMode.QUICK to QuickScope.STATUS
+        "~quick:battery" -> QuickMode.QUICK to QuickScope.BATTERY
+        "~quick:volume" -> QuickMode.QUICK to QuickScope.VOLUME
+        "~quick:settings" -> QuickMode.QUICK to QuickScope.SETTINGS
+        "~quick:both" -> QuickMode.QUICK to QuickScope.BOTH
+        "~report:status" -> QuickMode.REPORT to QuickScope.STATUS
+        "~report:settings" -> QuickMode.REPORT to QuickScope.SETTINGS
+        "~report:both" -> QuickMode.REPORT to QuickScope.BOTH
+        else -> null
+    }
+
+    private fun formatQuickStatus(scope: QuickScope, raw: String): String {
+        val match = Regex("""电量 (\d+)% · (充电中|未充电) · 媒体音量 (\d+)%""").find(raw)
+        return when (scope) {
+            QuickScope.BATTERY -> if (match != null) {
+                val pct = match.groupValues[1]
+                val state = if (match.groupValues[2] == "充电中") "正在充电" else "未充电"
+                "还剩 $pct% 电量，$state。"
+            } else {
+                "当前手机：${raw.removePrefix("设备 · ").replace(" · ", "，")}。"
+            }
+            QuickScope.VOLUME -> if (match != null) {
+                "媒体音量为 ${match.groupValues[3]}%。"
+            } else {
+                "当前手机：${raw.removePrefix("设备 · ").replace(" · ", "，")}。"
+            }
+            else -> "当前手机：${raw.removePrefix("设备 · ").replace(" · ", "，")}。"
         }
-        if (body.isBlank() || body.length > 4000 || (selector.startsWith("@") && (target == null || selector == body))) {
+    }
+
+    private fun runQuick(scope: QuickScope): String {
+        try {
+            for (action in scope.actions) {
+                try {
+                    verified[action] = observe(action, silent = true)
+                } catch (e: Blocked) {
+                    failures[action] = e.reason
+                }
+            }
+        } catch (_: InterruptedException) {
+            return "已停止。"
+        } catch (_: Exception) {
+            return "暂时无法读取本机信息，请稍后再试。"
+        }
+        val lines = mutableListOf<String>()
+        if ("status" in scope.actions) {
+            val ok = verified["status"]
+            if (ok != null) {
+                lines.add(formatQuickStatus(scope, ok))
+            } else {
+                lines.add("设备状态暂时没读到有效数据（${failures["status"] ?: "读取失败"}）。")
+            }
+        }
+        if ("settings" in scope.actions) {
+            val ok = verified["settings"]
+            if (ok != null) {
+                lines.add("当前应用设置：${ok.removePrefix("应用 · ").replace(" · ", "，")}。")
+            } else {
+                lines.add("应用设置暂时没读到有效数据（${failures["settings"] ?: "读取失败"}）。")
+            }
+        }
+        return lines.joinToString("\n")
+    }
+
+    fun run(body: String, facts: String): String {
+        val directive = parseQuickDirective(body)
+        if (directive?.first == QuickMode.QUICK) {
+            return runQuick(directive.second)
+        }
+        val reportScope = directive?.takeIf { it.first == QuickMode.REPORT }?.second
+        val effectiveBody = reportScope?.reportGoal ?: body
+        val effectiveFacts = if (reportScope != null) "" else facts
+        val selector = if (reportScope == null) body.substringBefore(' ') else ""
+        val target = if (reportScope == null) {
+            selector.removePrefix("@").takeIf { path ->
+                val steps = path.split("+")
+                selector.startsWith("@") && steps.size in 1..3 &&
+                    steps.all { it == "timer" || it == "stopwatch" } && steps.zipWithNext().none { it.first == it.second }
+            }
+        } else {
+            null
+        }
+        if (reportScope == null && (body.isBlank() || body.length > 4000 || (selector.startsWith("@") && (target == null || selector == body)))) {
             return "用法：/execute 项目名 [@timer 或 @stopwatch] 设备或设置检查目标"
         }
-        val allowed = linkedSetOf("status", "settings", "save")
-        if (target != null) allowed.add("clock")
-        val required = linkedSetOf("save")
-        if (target != null) required.add("clock")
+        val allowed = if (reportScope != null) {
+            linkedSetOf<String>().apply { addAll(reportScope.actions); add("save") }
+        } else {
+            linkedSetOf("status", "settings", "save").apply { if (target != null) add("clock") }
+        }
+        val required = if (reportScope != null) {
+            linkedSetOf<String>().apply { addAll(reportScope.actions); add("save") }
+        } else {
+            linkedSetOf("save").apply { if (target != null) add("clock") }
+        }
         var reason = ""
         var draft = ""
         try {
@@ -156,7 +249,7 @@ internal class ExecutionRun(
                 checkActive()
                 progress(if (round == 0) "规划原生操作" else "重新规划 $round/2 · $reason")
                 val plan = try {
-                    val prompt = ExecutionPlanner.prompt(body, facts, allowed, required, verified.keys.toList(), reason)
+                    val prompt = ExecutionPlanner.prompt(effectiveBody, effectiveFacts, allowed, required, verified.keys.toList(), reason)
                     ExecutionPlanner.parse(request(prompt), allowed, required).also {
                         require(it.size > 1 || verified.isNotEmpty() || failures.isNotEmpty())
                     }
@@ -179,7 +272,7 @@ internal class ExecutionRun(
                     try {
                         when (action) {
                             "clock" -> verified[action] = clock(checkNotNull(target))
-                            "save" -> draft = archive(body, facts)
+                            "save" -> draft = archive(effectiveBody, effectiveFacts)
                             else -> verified[action] = observe(action)
                         }
                         progress("已验证 · $label")
@@ -201,7 +294,7 @@ internal class ExecutionRun(
             appendLine(if (draft.isEmpty()) "执行未完成 · $reason" else if (failures.isEmpty()) "已执行并验证" else "部分完成，报告已验证")
             appendLine("\n" + receipt())
             if (destination.isNotEmpty()) appendLine("\n${if (draft.isEmpty()) "待核对路径" else "已回读文件"}：`$destination`")
-            if (draft.isNotBlank()) append("\n---\n\n$draft")
+            if (reportScope == null && draft.isNotBlank()) append("\n---\n\n$draft")
         }.trim()
     }
 }
