@@ -247,6 +247,7 @@ internal class WhaleNativeAgentEngine(
             result.content
         }
         val project = ProjectMission(app) { body, facts ->
+            val experience = app.getSharedPreferences("execution_strategy", 0)
             val runner = ExecutionRun({ name, args ->
                 val startedTool = System.currentTimeMillis()
                 val phone = name.startsWith("whale_phone_")
@@ -261,7 +262,25 @@ internal class WhaleNativeAgentEngine(
                 receipt.add(step)
                 listener.onStep(step)
                 result
-            }, stopped, progress, infer)
+            }, stopped, progress, infer,
+                warm = experience.getBoolean("clock_fast", false),
+                remember = { experience.edit().putBoolean("clock_fast", it).apply() },
+                returnHome = home@{
+                    fun foreground() = io.deepseekharness.mobile.accessibility.DeepSeekAccessibilityService.current()
+                        ?.rootInActiveWindow?.packageName?.toString()
+                    if (stopped() || foreground() != "com.android.deskclock") return@home false
+                    val intent = app.packageManager.getLaunchIntentForPackage(app.packageName) ?: return@home false
+                    progress("返回鲸鱼并核对前台应用")
+                    try {
+                        app.startActivity(intent.addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK))
+                    } catch (_: RuntimeException) { return@home false }
+                    repeat(10) {
+                        if (stopped()) throw InterruptedException()
+                        Thread.sleep(200)
+                        if (foreground() == app.packageName) return@home true
+                    }
+                    false
+                })
             runner.run(body, facts)
         }
         val reply = project.run(message, stopped, progress, infer)

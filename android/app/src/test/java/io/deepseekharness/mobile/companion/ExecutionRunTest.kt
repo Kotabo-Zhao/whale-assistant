@@ -50,13 +50,13 @@ class ExecutionRunTest {
                 else -> throw AssertionError(name)
             }
             WhaleNativeToolRegistry.ToolOutcome(name, name, !(loseTap && calls.last() == "clock_select"), result.toString())
-        }, { stop }, { phases.add(it) }, { queue.next() }, {}).run(goal, "{}")
+        }, { stop }, { phases.add(it) }, { queue.next() }, delay = {}).run(goal, "{}")
     }
 
     @Test fun lostClickAcknowledgementUsesObservationInsteadOfSecondTap() {
         loseTap = true
         assertTrue(run(plan("clock","save"), "report").startsWith("已执行并验证"))
-        assertEquals(listOf("whale_phone_launch","clock_check","clock_select","clock_check","whale_code_write","whale_code_read"), calls)
+        assertEquals(listOf("whale_phone_launch","clock_check","clock_select","clock_check","clock_check","whale_code_write","whale_code_read"), calls)
     }
 
     @Test fun invalidReadingRetriedAndReplannedWithoutReplayingSuccess() {
@@ -75,6 +75,25 @@ class ExecutionRunTest {
         assertFalse(result.contains("尚未保存"))
         assertFalse(content.contains("尚未保存"))
         assertTrue(content.contains("设备 · 电量 50%"))
+    }
+
+    @Test fun transientSelectionAndTimeoutKeepOnlyVerifiedPrefix() {
+        val states = listOf(true, null, false, true, true).iterator()
+        val taps = mutableListOf<String>()
+        val delays = mutableListOf<Long>()
+        val result = ClockRoute.follow(listOf("timer","stopwatch","timer"), true,
+            { if (states.hasNext()) states.next() else false }, { taps.add(it) }, { delays.add(it) })
+        assertEquals(listOf("timer"), result)
+        assertEquals(listOf("timer","stopwatch"), taps)
+        assertEquals(150L, delays.first())
+        assertEquals(13, delays.size)
+    }
+
+    @Test fun rejectUnsafeRoutesBeforePlanning() {
+        for (goal in listOf("@timer+timer test", "@timer+alarm test", "@stopwatch+timer+stopwatch+timer test")) {
+            assertTrue(run(goal = goal).startsWith("用法"))
+        }
+        assertTrue(calls.isEmpty())
     }
 
     @Test fun badReadbackDoesNotRewriteOrClaimSuccess() {

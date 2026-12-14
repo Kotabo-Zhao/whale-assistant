@@ -9,6 +9,9 @@ internal class ExecutionRun(
     private val stopped: () -> Boolean,
     private val progress: (String) -> Unit,
     private val infer: (String) -> String,
+    private val warm: Boolean = false,
+    private val remember: (Boolean) -> Unit = {},
+    private val returnHome: () -> Boolean = { false },
     private val delay: (Long) -> Unit = { Thread.sleep(it) },
 ) {
     private class Blocked(val reason: String) : Exception()
@@ -77,23 +80,29 @@ internal class ExecutionRun(
         val pkg = "com.android.deskclock"
         val launched = tool("whale_phone_launch", JSONObject().put("packageName", pkg))
         if (launched?.optString("launched") != pkg) throw Blocked("无法启动系统时钟")
-        fun tab(click: Boolean): JSONObject? {
+        fun tab(target: String, click: Boolean): JSONObject? {
             val args = JSONObject().put("action", if (click) "clock_select" else "clock_check").put("tab", target)
             return tool("whale_phone_action", args)?.takeIf {
                 it.optString("packageName") == pkg && it.optString("tab") == target
             }
         }
-        var clicked = false
-        repeat(6) {
-            delay(if (it == 0) 450 else 300)
-            val screen = tab(false) ?: return@repeat
-            if (screen.optBoolean("selected")) return "时钟 · $target 已选中（已回读前台控件状态）"
-            if (!clicked) {
-                clicked = true
-                tab(true) // A lost acknowledgement is not permission to tap again.
-            }
-        }
-        throw Blocked("未能确认时钟标签，已停止点击")
+        val route = target.split("+")
+        progress(if (warm) "复用上次成功的快速观察策略" else "等待时钟界面稳定")
+        remember(false)
+        val done = ClockRoute.follow(route, warm, { step ->
+            val selected = tab(step, false)?.opt("selected") as? Boolean
+            if (selected == null) progress("等待目标控件 · $step")
+            selected
+        }, { step ->
+            progress("切换标签 · $step")
+            tab(step, true)
+        }, delay)
+        val trace = done.joinToString(" → ").ifEmpty { "无" }
+        if (done != route) throw Blocked("已验证 $trace，无法确认 " + route[done.size])
+        checkActive()
+        if (route.size > 1 && !returnHome()) throw Blocked("已验证 $trace，未确认返回鲸鱼")
+        remember(true)
+        return "时钟 · $trace（连续两次确认选中）" + if (route.size > 1) " · 已返回鲸鱼" else ""
     }
 
     private fun archive(goal: String, facts: String): String {
@@ -128,10 +137,10 @@ internal class ExecutionRun(
 
     fun run(body: String, facts: String): String {
         val selector = body.substringBefore(' ')
-        val target = when (selector) {
-            "@timer" -> "timer"
-            "@stopwatch" -> "stopwatch"
-            else -> null
+        val target = selector.removePrefix("@").takeIf { path ->
+            val steps = path.split("+")
+            selector.startsWith("@") && steps.size in 1..3 &&
+                steps.all { it == "timer" || it == "stopwatch" } && steps.zipWithNext().none { it.first == it.second }
         }
         if (body.isBlank() || body.length > 4000 || (selector.startsWith("@") && (target == null || selector == body))) {
             return "用法：/execute 项目名 [@timer 或 @stopwatch] 设备或设置检查目标"

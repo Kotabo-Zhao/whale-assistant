@@ -2284,7 +2284,7 @@ export function WhaleChatScreen({ bridge, onNavigate, isVisible = true }: WhaleC
                 }}>{t(label)}</button>
             ))}
           </div>
-          <small>{projectAction === 'execute' ? t('项目名 [@timer 或 @stopwatch] 检查目标 · 读取设备或设置并存档，指定标签才控屏')
+          <small>{projectAction === 'execute' ? t('项目名 [@timer 或 @stopwatch，可用 + 串联并返回] 检查目标 · 读取设备或设置并存档，指定标签才控屏')
             : projectAction === 'mission' ? t('项目名 目标 · 自动读取项目约束，分步分析并复核，最多调用模型 7 次')
             : projectAction === 'pin' ? t('项目名 字段=值 · 写入长期记忆，同名字段会更新')
             : projectAction === 'unpin' ? t('项目名 字段 · 删除该条长期记忆')

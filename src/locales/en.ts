@@ -2536,6 +2536,6 @@ export const english: Readonly<Record<string, string>> = {
   "项目名 · 查看已保存的项目约束": "Project · Show saved facts",
   "正在推演，可随时停止": "Analyzing. You can stop at any time.",
   "自主执行": "Execute",
-  "项目名 [@timer 或 @stopwatch] 检查目标 · 读取设备或设置并存档，指定标签才控屏": "Project [@timer or @stopwatch] Goal · Check device or settings and save a report. Screen control requires a tab.",
+  "项目名 [@timer 或 @stopwatch，可用 + 串联并返回] 检查目标 · 读取设备或设置并存档，指定标签才控屏": "Project [@timer or @stopwatch, chain with + to return] Goal · Check device or settings and save a report. Screen control requires a tab.",
   "任务进行中，可随时停止": "Working. You can stop at any time.",
 }
