@@ -13,6 +13,8 @@ import org.json.JSONObject
 internal class EntrustForms(private val app: Context, private val run: EntrustExecution,
                             private val choose: (String,List<String>,Boolean) -> Int?,
                             private val cancelled: () -> Boolean) {
+    private val transfer = run.transfer?.let { ForegroundTransfer(app,run,it,::guard) }
+    fun transferHint() = transfer?.hint().orEmpty()
     private val experience = run.experience(app)
     private val trail = mutableListOf<List<EntrustExperience.Choice>>()
     private val provenance = mutableMapOf<String,List<EntrustExperience.Choice>>()
@@ -164,12 +166,28 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
             val a = JSONObject(args)
             val op = a.getString("action")
             guard()
+            if (run.importState == "pending" && op != "importLocal")
+                return outcome("导入待核实，未进行其他操作",false,JSONObject().put("status","verify_previous")
+                    .put("hint","只可用原 importLocal 检查列表一次，不能重新写入或搜索其他页面。"))
             val requests = run.lookups
             if (requests != null && !EntrustMaterials.enabled(app,requests))
                 return outcome("资料访问已关闭",false,JSONObject().put("status","source_disabled"))
+            if (op == "importLocal" && transfer?.canImport == true) {
+                val ok = DeviceControlState.foregroundRoute(ticket) { transfer.importLocal(a.getString("title").trim()) }
+                return outcome(if (ok) "已从目标列表读回完整正文" else "导入待核实",ok,
+                    JSONObject().put("status",if (ok) "verified" else "verify_previous"))
+            }
             if (op == "collect") {
                 if (requests == null) return outcome("未指定检索来源",false,JSONObject().put("status","no_scope"))
-                val results = collected ?: EntrustMaterials.collect(app,requests,experience,::guard).also { collected = it }
+                val results = collected ?: (if (transfer?.hasPages == true) DeviceControlState.foregroundRoute(ticket) {
+                    transfer.collect().also { active = requireNotNull(service().rootInActiveWindow).packageName.toString() }
+                }.also { screens ->
+                    // Supplement short viewports with public snippets, using only the frozen lookup.
+                    val extra = EntrustMaterials.collect(app,requests,experience,::guard)
+                    val hits = screens.getJSONObject(0).getJSONArray("hits")
+                    val snippets = extra.getJSONObject(0).getJSONArray("hits")
+                    for (index in 0 until snippets.length()) hits.put(snippets.getJSONObject(index))
+                } else EntrustMaterials.collect(app,requests,experience,::guard)).also { collected = it }
                 val refs = EntrustMaterials.values(results)
                 values.putAll(refs)
                 val missing = EntrustMaterials.missing(results)
@@ -352,7 +370,9 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                 outcome(if (ok) "已核对 $matched 项填写内容" else "已核对 $matched 项，需重新定位其余字段",ok,
                     show(snapshot,if (ok) "verified" else "replan").put("matched",matched).put("requested",targets.size))
             }
-        } catch (_: Exception) {
+        } catch (error: Exception) {
+            if (transfer != null && app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
+                android.util.Log.d("TransferTrace","${error.javaClass.simpleName} ${error.stackTrace.take(3)}")
             page = null
             outcome("未能安全核实目标，已暂停这一步",false,JSONObject().put("status","inspect_again")
                 .put("hint","核实当前应用和原始授权，不能重放未确认的写入或改用坐标。"))

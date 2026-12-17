@@ -47,6 +47,12 @@ internal class EntrustExecution(
     }
 
     fun experience(app: android.content.Context) = EntrustExperience.forRow(app,row)
+    val transfer get() = row.optJSONObject("foregroundTransfer")
+    val importState get() = record.optString("importState")
+    fun markImport(state: String) {
+        record.put("importState",state)
+        saveProgress()
+    }
     val formApps: JSONArray? get() = row.optJSONArray("formApps")
     fun hasDestination() = (row.optJSONArray("writeApps")?.length() ?: 0) > 0
     val hasRoutine: Boolean get() = row.has("routineKey")

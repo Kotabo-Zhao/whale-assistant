@@ -337,8 +337,12 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             SystemClock.sleep(ms)
             return DeviceCommandResult(true, 0, "已等待 ${ms}ms", false, null)
         }
-        val pair = requireSafeRoot() ?: return safeGuardError()
+        val expected = args.optString("expectedPackage")
+        val boundScroll = expected.isNotBlank() && action == "scroll_forward"
+        val pair = requireSafeRoot(extendedRead = boundScroll) ?: return safeGuardError()
         val (root, pkg) = pair
+        if (expected.isNotBlank() && (expected != pkg || service.rootInActiveWindow?.windowId != root.windowId))
+            return safeGuardError()
 
         return when (action) {
             "clock_check", "clock_select" -> clockTab(root, pkg, args, action == "clock_select")

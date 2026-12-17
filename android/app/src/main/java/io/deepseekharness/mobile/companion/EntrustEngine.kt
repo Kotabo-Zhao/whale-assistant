@@ -404,6 +404,9 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
             if (!row.has("formApps")) row.put("formApps",JSONArray()).put("writeApps",JSONArray())
         }
         val user = decision.optString("user")
+        if (decision.getString("action") == "execute" && (lookups != null || apps != null)) {
+            ForegroundTransfer.plan(decision,user,lookups ?: JSONArray(),destinations)?.let { row.put("foregroundTransfer",it) }
+        }
         val due = EntrustPolicy.due(decision,user,ZonedDateTime.now())
         if (due != null) row.put("due",due)
         EntrustTimeline.reviewLead(decision,user)?.takeIf { row.time > 0 }?.let {

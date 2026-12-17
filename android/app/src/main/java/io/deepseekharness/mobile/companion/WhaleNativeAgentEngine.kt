@@ -821,7 +821,10 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
 
         val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
         val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
-        val systemPrompt = if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
+        val systemPrompt = if (forms != null && execution?.transfer != null) {
+            "你是用户的手机管家，仅用 whale_form 完成当前托付。"+forms.transferHint()+
+                "每步调用一次，必须等回执。有 lookups 先 collect 一次，不要重复采集。依据来源归纳，若个别信息缺失可在文稿中注明待核实，严禁虚构。已核实导入就结束。"
+        } else if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
             WhalePromptLayout.workerSystemPrompt()
         } else {
             buildStaticSystemPrompt(activePersona) + memorySteeringHint
@@ -958,7 +961,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             WhalePromptLayout.workerUserContent(sessionId, dynamicCtx, trimmed.take(24_000))
         } else if (execution != null) {
             val hint = learnedSequence?.next()?.let { "同类任务已验证的起点为 $it，仅在符合当前授权和进度时优先考虑。" }.orEmpty()
-            "$dynamicCtx\n\n${execution.context(forms?.preferences())}\n$hint\n\n用户消息：${trimmed.take(24000)}"
+            "$dynamicCtx\n\n${execution.context(forms?.preferences())}\n${forms?.transferHint().orEmpty()}\n$hint\n\n用户消息：${trimmed.take(24000)}"
         } else if (dynamicCtx.isNotBlank()) {
             "$dynamicCtx\n\n用户消息：${trimmed.take(24_000)}"
         } else {
