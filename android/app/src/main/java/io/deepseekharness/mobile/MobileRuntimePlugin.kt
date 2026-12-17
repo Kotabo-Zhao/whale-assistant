@@ -5177,10 +5177,11 @@ class MobileRuntimePlugin : Plugin() {
                     activeNativeChats.remove(requestId, control)
                 }
             } catch (error: Throwable) {
-                val friendly = io.deepseekharness.mobile.companion.WhaleConversationExperience.friendlyFailure(
-                    error.message ?: "原生对话执行失败",
-                )
-                call.reject(friendly, error as? Exception)
+                val friendly = io.deepseekharness.mobile.companion.WhaleConversationExperience.friendlyFailure(error)
+                // Capacitor logs exception messages verbatim, including private provider response bodies.
+                val frame = error.stackTrace.firstOrNull { it.className.startsWith("io.deepseekharness.") }
+                android.util.Log.w("WhaleChat", "${error.javaClass.simpleName} ${frame?.fileName}:${frame?.lineNumber}")
+                call.reject(friendly, "CHAT_FAILED")
             }
             })
         } catch (_: RejectedExecutionException) {

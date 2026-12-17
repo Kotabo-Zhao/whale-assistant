@@ -9,7 +9,35 @@ import java.net.HttpURLConnection
 import java.net.URL
 import java.util.UUID
 
-internal open class TransientHttpException(message: String) : IllegalStateException(message)
+internal open class TransientHttpException(message: String, val status: Int? = null) : IllegalStateException(message)
+
+internal class ModelHttpException(val status: Int, message: String) : IllegalStateException(message)
+
+/** Per-send only. Keep provider continuation data out of transcripts, logs and other endpoints. */
+internal class ToolContinuations {
+    private class Entry(val url: String, val model: String, val value: String)
+    private val entries = java.util.IdentityHashMap<JSONObject, Entry>()
+
+    fun remember(message: JSONObject, url: String, model: String, value: String) {
+        if (ThinkingEffortPolicy.supports(url)) entries[message] = Entry(url, model, value)
+    }
+
+    fun forRequest(messages: JSONArray, url: String, model: String): JSONArray {
+        if (!ThinkingEffortPolicy.supports(url)) return messages
+        val wire = JSONArray()
+        for (i in 0 until messages.length()) {
+            val message = messages.getJSONObject(i)
+            if (message.optString("role") != "assistant" || (message.optJSONArray("tool_calls")?.length() ?: 0) == 0) {
+                wire.put(message)
+                continue
+            }
+            val entry = entries[message]?.takeIf { it.url == url && it.model == model }
+            // Older transcripts deliberately omit this field. An empty value keeps the tool receipt valid.
+            wire.put(JSONObject(message.toString()).put("reasoning_content", entry?.value.orEmpty()))
+        }
+        return wire
+    }
+}
 
 internal class CommittedStreamException(cause: IOException) : IOException("流式输出已开始后连接中断", cause)
 
@@ -89,8 +117,8 @@ internal class HttpModelTransport : ModelTransport {
                     return complete(call.copy(includeUsageOption = false), hooks)
                 }
                 val msg = "模型接口返回 HTTP $code：${errText.take(240)}"
-                if (WhaleSuperagentCore.isTransientFailure(statusCode = code, errorText = errText)) throw TransientHttpException(msg)
-                throw IllegalStateException(msg)
+                if (WhaleSuperagentCore.isTransientFailure(statusCode = code, errorText = errText)) throw TransientHttpException(msg, code)
+                throw ModelHttpException(code, msg)
             }
             val contentType = conn.contentType.orEmpty().lowercase()
             if (call.stream && contentType.contains("text/event-stream")) {

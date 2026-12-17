@@ -195,6 +195,31 @@ internal object WhaleConversationExperience {
         return inferred
     }
 
+    fun friendlyFailure(error: Throwable): String {
+        val code = when (error) {
+            is ModelHttpException -> error.status
+            is TransientHttpException -> error.status
+            else -> null
+        }
+        return when (code) {
+            400, 422 -> "模型没有接受这次请求（HTTP $code）。请检查模型与密钥设置，已执行的操作请先核对。"
+            401, 403 -> "模型授权未通过（HTTP $code）。请检查「模型与密钥」里的凭据和访问权限。"
+            402 -> "模型服务提示余额或额度不足（HTTP 402）。请检查账户或切换模型。"
+            404 -> "模型或接口地址不可用（HTTP 404）。请检查「模型与密钥」里的配置。"
+            413 -> "请求内容超过接口大小限制（HTTP 413）。请减少附件或缩短上下文。"
+            429 -> "模型服务暂时限流（HTTP 429），请稍后继续。"
+            null -> when (error) {
+                is java.net.UnknownHostException -> "无法解析模型服务地址，请检查连接和接口地址。"
+                is javax.net.ssl.SSLException -> "无法建立安全连接，请检查系统时间和模型服务证书。"
+                is CommittedStreamException -> "回复中途断开，已保留收到的内容。请先核对已执行的操作。"
+                is java.io.IOException -> "模型连接中断，请稍后继续。"
+                is org.json.JSONException -> "收到的数据格式有误，未能继续处理。"
+                else -> friendlyFailure(error.message.orEmpty())
+            }
+            else -> "模型服务请求失败（HTTP $code），请稍后继续。"
+        }
+    }
+
     fun friendlyFailure(raw: String): String {
         val source = raw.trim()
         if (source.isEmpty()) return "刚才没连上，再试一次就好。"
@@ -206,7 +231,7 @@ internal object WhaleConversationExperience {
         }
         if (source.contains("取消") || source.contains("cancelled", ignoreCase = true)) return "已停下来了。"
         if (source.length <= 80 && !source.contains("Exception") && !source.contains("\n")) return source
-        return "这一步没做成。你可以再试一次，或者换种说法告诉我。"
+        return "处理请求时出现异常，已暂停。请先核对已执行的操作。"
     }
 
     fun cancelTargets(taskId: String?, runningIds: List<String>): List<String> {

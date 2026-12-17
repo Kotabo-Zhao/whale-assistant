@@ -983,6 +983,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         } else {
             userBody
         }
+        val continuations = ToolContinuations()
         val messages = WhalePromptLayout.assemble(
             systemPrompt,
             frozen.takeIf { it.isNotBlank() },
@@ -1195,6 +1196,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 callChatCompletionsWithRetry(
                     endpoint = endpoint,
                     messages = messages,
+                    continuations = continuations,
                     toolsArray = if (toolSchemas.length() > 0) toolSchemas else null,
                     listener = if (streamBridge != null) object : StreamListener {
                         override fun onDelta(chunk: String) {
@@ -1275,8 +1277,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             }
             if (content.isNotBlank()) listener?.onInterim(content)
 
-            // 思考原文只在当轮流里出现，不能写回后续请求。DeepSeek 要求历史里不要带 reasoning_content，否则前缀缓存对不齐。
-            messages.put(HistoryPayload.assistantToolTurn(content, toolCalls))
+            val assistant = HistoryPayload.assistantToolTurn(content, toolCalls)
+            continuations.remember(assistant, endpoint.url, endpoint.model, turn.reasoningContent)
+            messages.put(assistant)
 
             // 5. 解析本轮全部工具调用：若全部为只读工具且数量 >= 2，则 4 线程并行执行，速度提升 2~3 倍
             data class PlannedCall(val callId: String, val fnName: String, val fnArgs: String, val mutating: Boolean)
@@ -2205,6 +2208,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         usageAcc: TurnUsageAcc? = null,
         onFallback: (Endpoint) -> Unit = {},
         trackPrefix: Boolean = true,
+        continuations: ToolContinuations? = null,
     ): AssistantTurn {
         // 每次发起模型请求前执行 tool_calls <-> tool 序列校验 + 跨模型推理块归一化，杜绝 HTTP 400
         WhaleHarnessCore.ToolCallRecovery.sanitizeMessageSequence(messages)
@@ -2220,7 +2224,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             for (attempt in 0..maxAttempts) {
                 if (control?.cancelled?.get() == true) throw InterruptedException("cancelled")
                 try {
-                    val turn = callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc, trackPrefix = trackPrefix)
+                    val turn = callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc, trackPrefix = trackPrefix, continuations = continuations)
                     if (epIdx > 0) onFallback(target)
                     return turn
                 } catch (error: Throwable) {
@@ -2315,13 +2319,15 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         control: RunControl? = null,
         usageAcc: TurnUsageAcc? = null,
         trackPrefix: Boolean = true,
+        continuations: ToolContinuations? = null,
     ): AssistantTurn {
         val reply = transport().complete(
             ModelTransport.Call(
                 url = endpoint.url,
                 apiKey = endpoint.apiKey,
                 model = endpoint.model,
-                messages = messages,
+                messages = if (continuations != null && (toolsArray?.length() ?: 0) > 0)
+                    continuations.forRequest(messages, endpoint.url, endpoint.model) else messages,
                 tools = toolsArray,
                 stream = listener != null,
                 includeUsageOption = includeUsageOption,
