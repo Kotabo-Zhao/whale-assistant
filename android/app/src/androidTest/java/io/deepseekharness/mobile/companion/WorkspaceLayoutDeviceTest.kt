@@ -63,7 +63,16 @@ class WorkspaceLayoutDeviceTest {
             (() => { const b = [...document.querySelectorAll(${JSONObject.quote(selector)})].find(x => x.offsetHeight);
               if (!b || b.disabled) return false; b.scrollIntoView({block:'nearest'}); b.click(); return true })()
         """) == "true"
-        fun nav(label: String) = tap("nav button[aria-label='$label']")
+        fun nav(label: String): Boolean {
+            val target = when (label) {
+                "我的" -> "settings"
+                "资料" -> "assistant-memory"
+                "任务" -> "assistant-tasks"
+                "工具" -> "tools"
+                else -> error("unknown management page")
+            }
+            return js(ManagementPages.open(target)) == "true"
+        }
         var count = 0
         fun page(selector: String, save: String? = null) {
             try { await("layout for $selector") {
@@ -109,8 +118,7 @@ class WorkspaceLayoutDeviceTest {
         }
         try {
             await("open the management workspace") {
-                inst.runOnMainSync { main.findViewById<View>(R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                nav("资料")
+                js(ManagementPages.ROOT_READY) == "true" && nav("资料")
             }
             page(".memory-workspace")
             for (tab in listOf("memory", "reminders", "knowledge")) {

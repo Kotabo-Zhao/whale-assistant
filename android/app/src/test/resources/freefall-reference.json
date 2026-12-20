@@ -1,0 +1,144 @@
+{
+  "revision": "67d375713405aab12cea4bc5eadab121d822af71",
+  "fraction": 0.85,
+  "repeatMs": 15000,
+  "motion": [
+    {
+      "text": "page down",
+      "age": 0,
+      "dy": 850
+    },
+    {
+      "text": "page up",
+      "age": 0,
+      "dy": -850
+    },
+    {
+      "text": "scroll down a full page",
+      "age": 0,
+      "dy": 850
+    },
+    {
+      "text": "go up half of a screen",
+      "age": 0,
+      "dy": -425
+    },
+    {
+      "text": "scroll down half a page",
+      "age": 0,
+      "dy": 425
+    },
+    {
+      "text": "move up one screen",
+      "age": 0,
+      "dy": -850
+    },
+    {
+      "text": "please scroll down a page",
+      "age": 0,
+      "dy": 850
+    },
+    {
+      "text": "scroll up by 2 notches",
+      "age": 0,
+      "dy": -240
+    },
+    {
+      "text": "scroll down 3 lines",
+      "age": 0,
+      "dy": 360
+    },
+    {
+      "text": "again",
+      "age": 15000,
+      "dy": -850
+    },
+    {
+      "text": "again",
+      "age": 15001,
+      "dy": null
+    },
+    {
+      "text": "once more",
+      "age": 700,
+      "dy": -850
+    },
+    {
+      "text": "keep scrolling",
+      "age": 14000,
+      "dy": -850
+    },
+    {
+      "text": "a little more",
+      "age": 3000,
+      "dy": -425
+    },
+    {
+      "text": "a bit more",
+      "age": 15001,
+      "dy": null
+    },
+    {
+      "text": "scroll down and click",
+      "age": 0,
+      "dy": null
+    },
+    {
+      "text": "scroll down 0 lines",
+      "age": 0,
+      "dy": null
+    },
+    {
+      "text": "scroll up 999 notches",
+      "age": 0,
+      "dy": null
+    },
+    {
+      "text": "scroll down\nclick",
+      "age": 0,
+      "dy": null
+    }
+  ],
+  "elements": [
+    {
+      "text": "point #1",
+      "action": "el_point"
+    },
+    {
+      "text": "point #1 \"Hint\"",
+      "action": "el_point"
+    },
+    {
+      "text": "press #1",
+      "action": "el_press"
+    },
+    {
+      "text": "click #1",
+      "action": "el_press"
+    },
+    {
+      "text": "click #2",
+      "action": null
+    },
+    {
+      "text": "click #4",
+      "action": null
+    },
+    {
+      "text": "point #7",
+      "action": null
+    },
+    {
+      "text": "press #1 \"twice\"",
+      "action": null
+    },
+    {
+      "text": "click #0",
+      "action": null
+    },
+    {
+      "text": "press #1 and click #2",
+      "action": null
+    }
+  ]
+}

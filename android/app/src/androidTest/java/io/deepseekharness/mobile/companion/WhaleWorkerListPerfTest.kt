@@ -180,14 +180,13 @@ class WhaleWorkerListPerfTest {
         val nav = "Array.from(document.querySelectorAll('.task-destinations button'))"
         try {
             until("事项入口未就绪") {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=事项]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
             js("""const cap=window.Capacitor; window.whalePollOriginal=cap.nativePromise; window.whalePollReads=0;
                 cap.nativePromise=function(plugin,method,options){
                     if(plugin==='MobileRuntime' && method==='companionDashboard' && options?.request?.operation==='superagentSettings') window.whalePollReads++;
                     return window.whalePollOriginal.apply(this,arguments);
-                }; document.querySelector('button[aria-label=事项]').click()""")
+                }; window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'assistant-tasks'}))""")
             until("后台任务设置未就绪") { js("!!document.querySelector('.worker-secondary-settings summary')") == "true" }
             js("document.querySelector('.worker-secondary-settings summary').click()")
             until("跨渠道入口未就绪") { js("!!document.querySelector('.worker-secondary-settings details summary')") == "true" }
@@ -284,10 +283,9 @@ class WhaleWorkerListPerfTest {
         }
         try {
             until("主应用事项入口未就绪") {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=事项]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
-            js("document.querySelector('button[aria-label=事项]').click()")
+            js("window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'assistant-tasks'}))")
             val total = store.page(limit=0).getInt("total")
             check(total > 20)
             until("第一页未加载") { js("document.querySelector('.worker-page-nav span')?.textContent") == "\"1–20 / $total\"" }

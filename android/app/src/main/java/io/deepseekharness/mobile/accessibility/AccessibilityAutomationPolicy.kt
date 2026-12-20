@@ -74,13 +74,13 @@ internal object AccessibilityAutomationPolicy {
         (packages.map(String::trim) + SELF_PACKAGE).distinct().sorted()
 
     fun containsSensitiveText(value: CharSequence?): Boolean {
-        if (value == null) return false
+        if (value.isNullOrEmpty()) return false
         // 先归一化再匹配：把所有空白与零宽字符全部删掉，使「密 码」「密​码」
         // 「p a s s w o r d」这类拆字/插字符的绕过尝试重新拼回原词。代价是
         // 「pass word」这类自然分词也会被拼合，但敏感词命中即拒属安全方向。
         val normalized = allWhitespace.replace(zeroWidthChars.replace(value, ""), "")
         // 保留原文匹配，避免归一化移除单词边界后漏报「Enter OTP」等提示。
-        return sensitiveText.containsMatchIn(value) || sensitiveText.containsMatchIn(normalized)
+        return sensitiveText.containsMatchIn(value) || (value.toString() != normalized && sensitiveText.containsMatchIn(normalized))
     }
 
     fun parseAction(param: String): ActionRequest? {

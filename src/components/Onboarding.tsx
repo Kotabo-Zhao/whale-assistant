@@ -1,3 +1,5 @@
+import { Capacitor } from '@capacitor/core'
+import { Sheet } from '../personal/Sheet'
 import { useRef, useState } from 'react'
 import { t, useLanguage, saveLanguage } from '../i18n'
 import { ArrowRight, BookOpen, KeyRound, MessageCircle, Sparkles, X } from 'lucide-react'
@@ -6,6 +8,7 @@ import type { RuntimeSettings, RuntimeSettingsUpdate, RuntimeState } from '../pl
 export const ONBOARDING_STORAGE_KEY = 'dsh-mobile-onboarding-v1'
 
 interface OnboardingProps {
+  connectOnly?: boolean
   busy: string | null
   runtime: RuntimeState
   settings: RuntimeSettings | null
@@ -33,7 +36,7 @@ function normalizeApiKey(raw: string): string {
  * 密钥可以后填；没有密钥时对话会说明原因，不把人卡在这一步。
  */
 export function Onboarding({
-  busy, settings, onOpenLibrary, onOpenPet, onDone, onSaveSettings,
+  connectOnly = false, busy, settings, onOpenLibrary, onOpenPet, onDone, onSaveSettings,
 }: OnboardingProps) {
   const language = useLanguage()
   const [saving, setSaving] = useState(false)
@@ -82,6 +85,46 @@ export function Onboarding({
     }
   }
 
+  const keyField = (
+    <input
+      ref={keyInput}
+      data-focus=""
+      disabled={saving}
+      type="password"
+      inputMode="text"
+      autoComplete="off"
+      autoCapitalize="none"
+      autoCorrect="off"
+      spellCheck={false}
+      enterKeyHint="done"
+      maxLength={512}
+      placeholder={t('粘贴 API Key')}
+      onChange={event => syncApiKey(event.currentTarget)}
+      onInput={event => syncApiKey(event.currentTarget)}
+      onPaste={() => {
+        window.setTimeout(() => {
+          if (keyInput.current !== null) syncApiKey(keyInput.current)
+        }, 0)
+      }}
+      onCompositionEnd={event => syncApiKey(event.currentTarget)}
+      onBlur={event => syncApiKey(event.currentTarget)}
+    />
+  )
+  const canSave = busy === null && !saving && settings !== null && onSaveSettings !== undefined && keyLength > 0
+  if (connectOnly) {
+    const en = language === 'en'
+    return <Sheet title={en ? 'Connect DeepSeek' : '开启智能对话'} onClose={onDone} busy={saving}>
+      <form className="tide-form" onSubmit={event => { event.preventDefault(); void saveModelSettings() }}>
+        <p>{en ? 'DeepSeek processes your messages and charges by usage. Notes and reminders work offline.' : '对话由 DeepSeek 处理，按用量计费。随手记和提醒可以离线使用。'}</p>
+        {Capacitor.isNativePlatform() ? <>
+          <label><span>DeepSeek API Key</span>{keyField}</label>
+          {saveFailed && <p role="alert">{t('未能保存配置，输入已保留，请重试。')}</p>}
+          <button type="submit" className="tide-cta" disabled={!canSave}>{saving ? (en ? 'Saving…' : '正在保存…') : (en ? 'Save and continue' : '保存并继续')}</button>
+        </> : <p>{en ? 'Connect from the Android app. This preview does not save API keys.' : '请在安卓客户端连接。网页预览不保存密钥。'}</p>}
+      </form>
+    </Sheet>
+  }
+
   return (
     <div className="onboarding-banner">
       <section className="dialog onboarding-dialog" aria-labelledby="onboarding-title">
@@ -110,33 +153,13 @@ export function Onboarding({
         </div>
         {showKey && (
           <form className="onboarding-body" onSubmit={event => { event.preventDefault(); void saveModelSettings() }}>
-            <p>{t('填好就能对话。密钥只留在这台手机上。')}</p>
+            <p>{language === 'en' ? 'Use your own DeepSeek service. Messages you send go to DeepSeek and may incur charges.' : '连接你自己的 DeepSeek 服务。发送的对话会交给 DeepSeek 处理，按实际用量计费。'}</p>
             <label className="field">
               <span>DeepSeek API Key</span>
-              <input
-                ref={keyInput}
-                type="text"
-                inputMode="text"
-                autoComplete="off"
-                autoCapitalize="none"
-                autoCorrect="off"
-                spellCheck={false}
-                enterKeyHint="done"
-                maxLength={512}
-                placeholder={t('粘贴 API Key')}
-                onChange={event => syncApiKey(event.currentTarget)}
-                onInput={event => syncApiKey(event.currentTarget)}
-                onPaste={() => {
-                  window.setTimeout(() => {
-                    if (keyInput.current !== null) syncApiKey(keyInput.current)
-                  }, 0)
-                }}
-                onCompositionEnd={event => syncApiKey(event.currentTarget)}
-                onBlur={event => syncApiKey(event.currentTarget)}
-              />
+              {keyField}
             </label>
             {keyCleaned && <p className="onboarding-status">{t('已自动去掉空格、换行与引号。')}</p>}
-            <button className="button button-primary" type="submit" disabled={busy !== null || saving || settings === null || onSaveSettings === undefined || keyLength === 0}>
+            <button className="button button-primary" type="submit" disabled={!canSave}>
               <KeyRound size={18} />{t('保存 API Key')}
             </button>
             {keyConfiguredHere && <p className="onboarding-status">{t('已配置')}</p>}

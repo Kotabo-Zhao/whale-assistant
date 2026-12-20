@@ -29,7 +29,12 @@ function manualChunks(id: string): string | undefined {
   return undefined
 }
 
+// The optional fan illustrations carry their own noncommercial license.
+const communityArt = process.env.WHALE_COMMUNITY_ART !== '0'
+
 export default defineConfig({
+  publicDir: communityArt ? 'community' : false,
+  define: { __WHALE_COMMUNITY_ART__: JSON.stringify(communityArt) },
   plugins: [react()],
   base: './',
   server: {

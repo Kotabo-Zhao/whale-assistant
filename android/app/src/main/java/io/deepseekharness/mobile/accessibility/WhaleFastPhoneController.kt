@@ -23,8 +23,8 @@ import java.util.concurrent.atomic.AtomicReference
  *
  * 核心性能与能力升级：
  * 1. 语义剪枝控件树（[WhaleUiTreeCompactor]）：剔除 70%–85% 布局噪声，分配 `#ref` 短编号与中心坐标；
- * 2. 多策略目标定位：`#ref` O(1) 命中 → `viewId` → 可见文本/描述模糊匹配（自动上溯可点击父容器）→ 坐标；
- * 3. 手势自动回退：面对 Flutter / Jetpack Compose / WebView 无 viewId 或忽略 ACTION_CLICK 的控件，自动无缝切换 `dispatchGesture` 触控与滑动；
+ * 2. 编号绑定已展示的窗口和控件，执行前重新核对，不把失效的引用转为坐标点击。
+ * 3. 编号只触发一次语义操作。明确按文字、控件 ID 或坐标发起的操作仍保留各自入口。
  * 4. 原子多步批量执行（`fastBatch`）：单次 LLM 轮次内完成最多 8 步连贯操作并回传最新精简控件树，大幅降低多步屏控延迟；
  * 5. 坚守全部系统级安全底线：锁屏/熄屏拦截、受保护系统包拦截、密码/验证码/支付/权限敏感窗口零妥协拦截。
  */
@@ -83,8 +83,8 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                             val mutableBmp = scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
                             scaled.recycle()
                             runCatching {
-                                val elements = lastSnapshot.get()?.takeIf { it.packageName == pkg }?.elements
-                                    ?: WhaleUiTreeCompactor.compact(collectRawNodes(pair.first), metrics.widthPixels, metrics.heightPixels, 60)
+                                val elements = WhaleUiTreeCompactor.compact(collectRawNodes(pair.first), metrics.widthPixels, metrics.heightPixels, 60)
+                                lastSnapshot.set(table(pair.first, pkg, elements))
                                 drawSetOfMarkOverlay(mutableBmp, elements, metrics.widthPixels, metrics.heightPixels)
                             }
                             mutableBmp
@@ -120,14 +120,12 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (!done) return ScreenCaptureResult(false, error = "无障碍截屏超时")
         return resultRef.get() ?: ScreenCaptureResult(false, error = "未获取到截屏结果")
     }
-    private data class CachedSnapshot(
-        val packageName: String,
-        val capturedAtMs: Long,
-        val elements: List<WhaleUiTreeCompactor.CompactElement>,
-    )
+    private fun table(root: AccessibilityNodeInfo, pkg: String, elements: List<WhaleUiTreeCompactor.CompactElement>) =
+        FreefallElementTable(FreefallProtocol.Window(pkg, root.windowId), service.resources.displayMetrics.widthPixels,
+            service.resources.displayMetrics.heightPixels, SystemClock.elapsedRealtime(), elements)
 
     private val mainHandler = Handler(Looper.getMainLooper())
-    private val lastSnapshot = AtomicReference<CachedSnapshot?>(null)
+    private val lastSnapshot = AtomicReference<FreefallElementTable?>(null)
 
     fun execute(command: String, param: String): DeviceCommandResult {
         return when (command) {
@@ -171,7 +169,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (service.isLockedOrScreenOff()) return null
         val root = findTargetAppRoot() ?: return null
         val pkg = root.packageName?.toString().orEmpty()
-        if (!AccessibilityAutomationPolicy.validPackage(pkg)) return null
+        if (!AccessibilityAutomationStore.packageAllowed(service, pkg)) return null
         if (service.containsSensitiveWindow(root,extendedRead)) return null
         return root to pkg
     }
@@ -183,8 +181,8 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val root = findTargetAppRoot()
             ?: return DeviceCommandResult(false, 1, "当前没有可读取的应用窗口", false, "ACCESSIBILITY_WINDOW_UNAVAILABLE")
         val pkg = root.packageName?.toString().orEmpty()
-        if (!AccessibilityAutomationPolicy.validPackage(pkg)) {
-            return DeviceCommandResult(false, 1, "受保护的系统应用或无效包名，已拒绝自动化：$pkg", false, "ACCESSIBILITY_PACKAGE_DENIED")
+        if (!AccessibilityAutomationStore.packageAllowed(service, pkg)) {
+            return DeviceCommandResult(false, 1, "请先确认允许操作这个应用。", false, "ACCESSIBILITY_PACKAGE_DENIED")
         }
         if (service.containsSensitiveWindow(root)) {
             return DeviceCommandResult(false, 1, "检测到密码、验证码、支付或权限敏感窗口，已拒绝自动化", false, "ACCESSIBILITY_SENSITIVE_WINDOW")
@@ -199,7 +197,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val metrics = service.resources.displayMetrics
         val rawNodes = collectRawNodes(root)
         val compact = WhaleUiTreeCompactor.compact(rawNodes, metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
-        lastSnapshot.set(CachedSnapshot(pkg, System.currentTimeMillis(), compact))
+        lastSnapshot.set(table(root, pkg, compact))
 
         val payload = JSONObject()
             .put("packageName", pkg)
@@ -223,79 +221,120 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val results = JSONArray()
         var allOk = true
         var driftReason = ""
+        val version = io.deepseekharness.mobile.DeviceControlState.admissionVersion()
+        fun allowed(): Boolean = !service.isLockedOrScreenOff() &&
+            io.deepseekharness.mobile.DeviceControlState.admissionVersion() == version
+        var lastTree: Pair<String, String>? = null
         for (i in 0 until count) {
-            val step = stepsArr.optJSONObject(i) ?: continue
-            val stepAction = step.optString("action", "").trim().lowercase()
-            val (beforePkg, beforeFp) = currentTreeFingerprint()
-            var res = executeSingleAction(step)
-            // 若未找到目标控件，先尝试本地静默清理开屏广告/推广弹窗并重试一次（零额外模型调用）
-            if (!res.ok && res.errorCode == "ACCESSIBILITY_NODE_NOT_FOUND") {
-                val dismissed = performDismissPopup()
-                if (dismissed.ok) {
-                    SystemClock.sleep(260L)
-                    res = executeSingleAction(step)
-                }
+            val step = stepsArr.optJSONObject(i)
+            if (step == null || !allowed()) {
+                allOk = false
+                driftReason = "步骤无效或操作已中止。"
+                break
             }
-            results.put(
-                JSONObject()
-                    .put("step", i + 1)
-                    .put("action", stepAction)
-                    .put("ok", res.ok)
-                    .put("detail", res.text.take(180)),
-            )
+            val stepAction = step.optString("action", "").trim().lowercase()
+            val before = lastTree ?: currentTreeFingerprint()
+            if (before.first.isEmpty()) {
+                allOk = false
+                driftReason = "无法核对前台应用，已停止。"
+                break
+            }
+            val mark = service.screenChanges.mark()
+            val res = executeSingleAction(step)
+            val record = JSONObject()
+                .put("step", i + 1).put("action", stepAction).put("ok", res.ok)
+                .put("detail", res.text.take(180))
+            results.put(record)
             if (!res.ok) {
                 allOk = false
                 break
             }
-            if (i < count - 1) {
-                val settleMs = step.optLong("waitMs", DEFAULT_STEP_SETTLE_MS).coerceIn(120L, 1200L)
-                SystemClock.sleep(settleMs)
-                val (afterPkg, afterFp) = currentTreeFingerprint()
-                val drift = WhalePhoneControlEnhancer.detectBatchDrift(
-                    action = stepAction,
-                    beforePkg = beforePkg,
-                    afterPkg = afterPkg,
-                    beforeFingerprint = beforeFp,
-                    afterFingerprint = afterFp,
-                    expectedCrossApp = step.optBoolean("allowAppSwitch", false),
-                )
-                if (drift.drifted) {
-                    driftReason = drift.reason
-                    allOk = false
-                    break
-                }
-                if (stepAction != "wait" && hasUpcomingRefStep(stepsArr, i + 1, count)) {
-                    refreshSnapshot()
-                }
+            if (stepAction == "wait") {
+                lastTree = null
+                continue
+            }
+
+            // Respect an explicitly requested minimum pause. Normally wake on a real
+            // accessibility event; the framework can acknowledge before the UI reacts.
+            if (step.has("waitMs")) service.screenChanges.afterCooldown(
+                SystemClock.uptimeMillis(), step.optLong("waitMs", 120L).coerceIn(120L, 1200L), ::allowed)
+            val needsMotion = stepAction in setOf("click", "long_click", "scroll", "scroll_forward",
+                "scroll_backward", "swipe", "back", "home", "recents", "dismiss_popup", "close_ad")
+            var last: Pair<String, String>? = null
+            val changed = service.screenChanges.observe(mark, ::allowed) {
+                val sample = currentTreeFingerprint()
+                last = sample
+                sample.takeIf { it.first.isNotEmpty() && (!needsMotion || it != before) }
+            }
+            val after = changed ?: last
+            if (!allowed() || after == null || after.first.isEmpty() || needsMotion && changed == null) {
+                record.put("verified", false)
+                driftReason = if (after == before) "页面没有变化，已停止，请核对操作结果。"
+                    else "没能核实页面变化，已停止。"
+                allOk = false
+                break
+            }
+            lastTree = after
+            if (needsMotion) record.put("verified", true)
+            val drift = WhalePhoneControlEnhancer.detectBatchDrift(
+                action = stepAction,
+                beforePkg = before.first,
+                afterPkg = after.first,
+                beforeFingerprint = before.second,
+                afterFingerprint = after.second,
+                expectedCrossApp = step.optBoolean("allowAppSwitch", false) || i == count - 1,
+            )
+            if (drift.drifted) {
+                driftReason = drift.reason
+                allOk = false
+                break
             }
         }
-        SystemClock.sleep(100L)
-        val afterTree = captureFastTree()
+        val afterTree = if (allowed()) captureFastTree() else null
         val out = JSONObject()
             .put("ok", allOk)
             .put("executed", results.length())
             .put("results", results)
             .apply { if (driftReason.isNotEmpty()) put("driftDetected", true).put("driftReason", driftReason) }
-        if (afterTree.ok) {
+        if (afterTree?.ok == true) {
             out.put("screen", runCatching { JSONObject(afterTree.text) }.getOrElse { afterTree.text })
         }
         return DeviceCommandResult(allOk, if (allOk) 0 else 1, out.toString(), false, if (allOk) null else "FAST_BATCH_PARTIAL")
     }
 
-    private fun hasUpcomingRefStep(stepsArr: JSONArray, startIdx: Int, count: Int): Boolean {
-        for (j in startIdx until count) {
-            val nextStep = stepsArr.optJSONObject(j) ?: continue
-            if (nextStep.optInt("ref", -1) > 0) return true
-        }
-        return false
-    }
+    private fun staleReference() = DeviceCommandResult(false, 1,
+        "界面已变化或编号过期，请重新查看当前页面。未执行动作。", false, "ACCESSIBILITY_STALE_REFERENCE")
 
-    private fun refreshSnapshot() {
-        val pair = requireSafeRoot() ?: return
-        val (root, pkg) = pair
+    /** The live node must match the announced table, not merely the package or last centre.
+     * Resolve id-less Compose controls by their fresh bounds and compacted label together. */
+    private fun resolveRef(
+        root: AccessibilityNodeInfo, pkg: String, ref: Int,
+    ): AccessibilityNodeInfo? {
+        val table = lastSnapshot.get() ?: return null
         val metrics = service.resources.displayMetrics
-        val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
-        lastSnapshot.set(CachedSnapshot(pkg, System.currentTimeMillis(), compact))
+        val window = FreefallProtocol.Window(pkg, root.windowId)
+        if (!table.fresh(window, metrics.widthPixels, metrics.heightPixels, SystemClock.elapsedRealtime())) return null
+        val expected = table.elements.getOrNull(ref - 1) ?: return null
+        val candidates = mutableListOf<AccessibilityNodeInfo>()
+        val raw = collectRawNodes(root) { node, item ->
+            if (item.visible && item.className == expected.className && item.viewId == expected.viewId &&
+                item.left == expected.left && item.right == expected.right &&
+                item.top == expected.top && item.bottom == expected.bottom &&
+                item.clickable == expected.clickable && item.editable == expected.editable &&
+                item.scrollable == expected.scrollable) candidates.add(node)
+        }
+        val node = candidates.singleOrNull() ?: return null
+        val current = WhaleUiTreeCompactor.compact(raw, metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
+        val found = table.resolve(ref, window, metrics.widthPixels, metrics.heightPixels,
+            SystemClock.elapsedRealtime(), current) ?: return null
+        if (!node.refresh() || node.windowId != root.windowId || node.packageName?.toString() != pkg ||
+            !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
+            node.isEditable != found.editable || node.isClickable != found.clickable ||
+            node.viewIdResourceName.orEmpty() != found.viewId ||
+            service.isLockedOrScreenOff() || !AccessibilityAutomationStore.packageAllowed(service, pkg) ||
+            service.rootInActiveWindow?.windowId != root.windowId || lastSnapshot.get() !== table) return null
+        val bounds = Rect().also(node::getBoundsInScreen)
+        return node.takeIf { bounds == Rect(found.left, found.top, found.right, found.bottom) }
     }
 
     /** Strict clock-tab navigation: no fuzzy matches, coordinates, gestures or fallback clicks. */
@@ -341,7 +380,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val boundScroll = expected.isNotBlank() && action == "scroll_forward"
         val pair = requireSafeRoot(extendedRead = boundScroll) ?: return safeGuardError()
         val (root, pkg) = pair
-        if (expected.isNotBlank() && (expected != pkg || service.rootInActiveWindow?.windowId != root.windowId))
+        if ((expected.isNotBlank() && expected != pkg) || service.rootInActiveWindow?.windowId != root.windowId)
             return safeGuardError()
 
         return when (action) {
@@ -377,39 +416,18 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val text = args.str("text", "").trim()
         val hasCoords = args.has("x") && args.has("y")
 
-        // Strategy 1: O(1) lookup from latest compact snapshot by #ref
+        // A stale or ambiguous #N is never retried at old coordinates. Dispatch at most
+        // once. A delayed reaction is handled by observation, not a second gesture.
         if (ref > 0) {
-            val snap = lastSnapshot.get()
-            val hit = snap?.takeIf { it.packageName == pkg }?.elements?.firstOrNull { it.ref == ref }
-            if (hit != null) {
-                val liveNode = if (hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId, hit.cx, hit.cy, hit.label) else null
-                if (liveNode != null && !liveNode.isPassword && !AccessibilityAutomationPolicy.containsSensitiveText(liveNode.viewIdResourceName)) {
-                    val clickable = findClickableAncestor(liveNode)
-                    val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-                    if (clickable != null) {
-                        val beforeFp = currentTreeFingerprint().second
-                        if (clickable.performAction(act)) {
-                            SystemClock.sleep(200L)
-                            val afterFp = currentTreeFingerprint().second
-                            if (beforeFp.isNotEmpty() && beforeFp == afterFp) {
-                                val gestured = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
-                                if (gestured) {
-                                    return DeviceCommandResult(true, 0, "已通过 #${ref} 点击并手势校验补点「${hit.label.ifBlank { hit.viewId }}」", false, null)
-                                }
-                            }
-                            return DeviceCommandResult(true, 0, "已通过 #${ref} 点击「${hit.label.ifBlank { hit.viewId }}」", false, null)
-                        }
-                    }
-                }
-                val ok = dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), if (longClick) 600L else 55L)
-                return DeviceCommandResult(
-                    ok,
-                    if (ok) 0 else 1,
-                    if (ok) "已通过手势点击 #${ref} (${hit.cx},${hit.cy})" else "手势点击失败",
-                    false,
-                    if (ok) null else "GESTURE_TAP_FAILED",
-                )
-            }
+            val node = resolveRef(root, pkg, ref) ?: return staleReference()
+            val clickable = findClickableAncestor(node) ?: return staleReference()
+            if (!clickable.isEnabled || !clickable.isVisibleToUser || clickable.isPassword ||
+                clickable.windowId != root.windowId || clickable.packageName?.toString() != pkg) return staleReference()
+            val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
+            val ok = clickable.performAction(act)
+            return DeviceCommandResult(ok, if (ok) 0 else 1,
+                if (ok) "已请求点击 #$ref，请核对当前页面" else "未确认点击 #$ref，已停止",
+                false, if (ok) null else "ACCESSIBILITY_ACTION_UNCONFIRMED")
         }
 
         // Strategy 2: Match by viewId or visible text/contentDescription in live tree
@@ -441,7 +459,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         }
 
         // Strategy 3: Explicit (x, y) coordinates gesture tap
-        if (hasCoords) {
+        if (hasCoords && text.isEmpty() && viewId.isEmpty()) {
             val x = args.optDouble("x", -1.0).toFloat()
             val y = args.optDouble("y", -1.0).toFloat()
             if (x >= 0f && y >= 0f) {
@@ -495,19 +513,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
 
         val ref = args.optInt("ref", -1)
         val viewId = args.str("viewId", "").trim()
-        var target: AccessibilityNodeInfo? = when {
+        val target: AccessibilityNodeInfo? = when {
+            ref > 0 -> resolveRef(root, pkg, ref)?.takeIf { it.isEditable } ?: return staleReference()
             viewId.isNotEmpty() -> findNodeByViewId(root, viewId)
-            ref > 0 -> {
-                val hit = lastSnapshot.get()?.takeIf { it.packageName == pkg }?.elements?.firstOrNull { it.ref == ref }
-                if (hit != null && hit.viewId.isNotEmpty()) findNodeByViewId(root, hit.viewId, hit.cx, hit.cy, hit.label)
-                else {
-                    if (hit != null) {
-                        dispatchTapGesture(hit.cx.toFloat(), hit.cy.toFloat(), 50L)
-                        SystemClock.sleep(100L)
-                    }
-                    service.rootInActiveWindow?.findFocus(AccessibilityNodeInfo.FOCUS_INPUT)
-                }
-            }
             else -> root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFirstEditable(root)
         }
 
@@ -566,14 +574,12 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
     }
 
     private fun dispatchTapGesture(x: Float, y: Float, durationMs: Long): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         val path = Path().apply { moveTo(x, y) }
         val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         return dispatchGestureSync(GestureDescription.Builder().addStroke(stroke).build())
     }
 
     private fun dispatchSwipeGesture(x1: Float, y1: Float, x2: Float, y2: Float, durationMs: Long): Boolean {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) return false
         val path = Path().apply {
             moveTo(x1, y1)
             lineTo(x2, y2)
@@ -600,7 +606,10 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         return runCatching { latch.await(1500L, TimeUnit.MILLISECONDS) && completed.get() }.getOrDefault(false)
     }
 
-    private fun collectRawNodes(root: AccessibilityNodeInfo): List<WhaleUiTreeCompactor.RawNode> {
+    private fun collectRawNodes(
+        root: AccessibilityNodeInfo,
+        visit: ((AccessibilityNodeInfo, WhaleUiTreeCompactor.RawNode) -> Unit)? = null,
+    ): List<WhaleUiTreeCompactor.RawNode> {
         val out = ArrayList<WhaleUiTreeCompactor.RawNode>(128)
         fun walk(node: AccessibilityNodeInfo?, parentIdx: Int, depth: Int) {
             if (node == null || depth > MAX_WALK_DEPTH || out.size >= MAX_RAW_NODES) return
@@ -626,6 +635,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                     bottom = rect.bottom,
                 ),
             )
+            visit?.invoke(node, out.last())
             for (i in 0 until node.childCount) {
                 if (out.size >= MAX_RAW_NODES) break
                 walk(node.getChild(i), myIdx, depth + 1)
@@ -813,6 +823,5 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         private const val MAX_RAW_NODES = 320
         private const val MAX_COMPACT_ELEMENTS = 80
         private const val MAX_BATCH_STEPS = 8
-        private const val DEFAULT_STEP_SETTLE_MS = 120L
     }
 }

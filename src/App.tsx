@@ -1,7 +1,7 @@
 import { saveAccentMode, saveInterfaceStyle, saveThemeMode, useInterfaceStyle } from './theme'
 import './components/WorkspaceShell.css'
 import type { AppView } from './ui/appNavigation'
-import { AppSidebar, BottomNavigation } from './components/AppNavigation'
+import { AppNavigation } from './components/AppNavigation'
 import { useHarnessViewport } from './useHarnessViewport'
 import { Capacitor } from '@capacitor/core'
 import appMark from './assets/app-mark.png'
@@ -29,6 +29,11 @@ import { dismissFgsHint, keepAliveDenied, markFgsHintShown, overlayDenied, readF
 import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
 
+import { pageState } from './personal/history'
+import { MyPage } from './personal/MyPage'
+import { PersonalHome } from './personal/PersonalHome'
+import { WhaleMark } from './personal/WhaleMark'
+import type { ChatRequest } from './personal/daybook'
 const WhaleChatScreen = lazy(() => import('./screens/WhaleChatScreen').then(m => ({ default: m.WhaleChatScreen })))
 const ToolsWorkspace = lazy(() => import('./components/ToolsWorkspace').then(m => ({ default: m.ToolsWorkspace })))
 const AssistantTasks = lazy(() => import('./components/AssistantTasks').then(m => ({ default: m.AssistantTasks })))
@@ -432,6 +437,7 @@ function matchesSettingsHomeQuery(entry: SettingsHomeEntry, query: string): bool
 
 /** 外壳视图的全部取值：历史状态与地址片段只接受这里的值，其余一律回落到主视图。 */
 const APP_VIEWS: AppView[] = [
+  'today', 'agenda', 'me', 'reminders',
   'whale-chat',
   'conversation',
   'harness',
@@ -467,7 +473,7 @@ const APP_VIEWS: AppView[] = [
  * 回到主视图之后再按返回键，WebView 已经没有可回退的历史（canGoBack() 为 false），
  * 原生侧据此把任务退到后台，而不是结束应用；从设置二级页到主视图的每一级都能原路退回。
  */
-const ROOT_VIEW: AppView = 'whale-chat'
+const ROOT_VIEW: AppView = 'today'
 
 /** 写进 history.state 的视图字段名。 */
 const VIEW_STATE_KEY = 'dshView'
@@ -511,7 +517,8 @@ function viewFromHash(hash: string): AppView | null {
  */
 function pushViewEntry(view: AppView, from: AppView): void {
   const state = view === 'plugins' && from === 'tools' ? { [VIEW_STATE_KEY]: view, toolsParent: true } : { [VIEW_STATE_KEY]: view }
-  window.history.pushState(state, '', viewAddress(view))
+  if (pageState().personalPanel) window.history.replaceState(state, '', viewAddress(view))
+  else window.history.pushState(state, '', viewAddress(view))
 }
 
 /**
@@ -1331,6 +1338,7 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
   }
 
   const interfaceStyle = useInterfaceStyle()
+  const en = useLanguage() === 'en'
   return (
     <div className="screen settings-screen account-workspace">
       <div className="screen-heading management-heading">
@@ -1446,8 +1454,10 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         </section>
       ))}
       </div>
-      {!searching && quietLoad && <QuietDayCard load={quietLoad} />}
-      {!searching && (
+      {!searching && quietLoad && (interfaceStyle !== 'simple' || advanced
+        ? <QuietDayCard load={quietLoad} />
+        : <details className="tide-quiet"><summary><Bell size={18}/>{en ? 'How often did I interrupt you?' : '这周打扰你几次？'}<ChevronRight size={18}/></summary><QuietDayCard load={quietLoad}/></details>)}
+      {!searching && (advanced || interfaceStyle !== 'simple') && (
         <div className="account-autonomy-dock">
           <WhaleAutonomyCard
             onOpenOverlay={() => onOpenPage('runtime')}
@@ -3505,7 +3515,12 @@ export function App() {
     () => window.innerHeight,
   ), [])
   const [activeView, setActiveViewState] = useState<AppView>(ROOT_VIEW)
-  const [chatEverMounted, setChatEverMounted] = useState<boolean>(() => ROOT_VIEW === 'whale-chat')
+  const [chatEverMounted, setChatEverMounted] = useState(false)
+  const homeInput = useRef('')
+  const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
+  const [chatRunning, setChatRunning] = useState(false)
+  const [unread, setUnread] = useState(false)
+  const consumeChatRequest = useCallback(() => setChatRequest(null), [])
   useEffect(() => {
     if (activeView === 'whale-chat') setChatEverMounted(true)
   }, [activeView])
@@ -3659,9 +3674,14 @@ export function App() {
   const [diagnostic, setDiagnostic] = useState<DiagnosticLogState>(EMPTY_DIAGNOSTIC)
   const [booting, setBooting] = useState(true)
   const firstNote = useRef(false)
-  const [onboardingOpen, setOnboardingOpen] = useState(() => {
+  const [onboardingOpen, setOnboardingOpen] = useState(false)
+  const [firstVisit, setFirstVisit] = useState(() => {
     try { return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === null } catch { return true }
   })
+  const dismissWelcome = useCallback(() => {
+    try { localStorage.setItem(ONBOARDING_STORAGE_KEY, '1') } catch { /* Session only */ }
+    setFirstVisit(false)
+  }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
   const [resetOpen, setResetOpen] = useState(false)
@@ -3948,6 +3968,15 @@ export function App() {
     setActiveViewState(next)
     pushViewEntry(next, current)
   }, [])
+  const openChat = useCallback((target: ChatRequest) => {
+    setChatRequest(target)
+    setActiveView('whale-chat')
+  }, [setActiveView])
+  const setChatActivity = useCallback((running: boolean) => {
+    setChatRunning(running)
+    if (!running && activeViewRef.current !== 'whale-chat') setUnread(true)
+  }, [])
+  useEffect(() => { if (activeView === 'whale-chat') setUnread(false) }, [activeView])
   /** 就绪后把栈底从门屏换成会话，避免返回键先落回「点击打开」再被立刻送走。 */
   const replaceActiveView = useCallback((next: AppView) => {
     if (activeViewRef.current === next) return
@@ -4114,11 +4143,8 @@ export function App() {
 
       if (deltaX > 75 && deltaY < deltaX * 0.75) {
         triggerHaptic('light')
-        if (activeView === 'settings') {
-          backToView('conversation')
-        } else {
-          backToView('settings')
-        }
+        if (pageState().personalPanel || previousViewRef.current) window.history.back()
+        else backToView(ROOT_VIEW)
       }
     }
 
@@ -5591,6 +5617,18 @@ export function App() {
         return <ConversationScreen mode={canEnterConversation(runtime, settings) ? 'session' : 'gate'} busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; setActiveView('harness') }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
       case 'conversation':
         return <ConversationScreen mode="gate" busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; if (canEnterConversation(runtime, settings) && !keepAlive.reconnectRequired) setActiveView('harness'); else launchHarness() }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
+      case 'me':
+        return <MyPage back={() => backToView('today')} onNavigate={setActiveView}
+          connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
+          connect={() => setOnboardingOpen(true)}/>
+      case 'today':
+      case 'agenda':
+        return <PersonalHome agenda={activeView === 'agenda'} bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView}
+          running={chatRunning || unread} firstVisit={firstVisit} dismiss={dismissWelcome}
+          input={homeInput} back={() => backToView('today')}
+          notifications={permission => permission ? requestNotificationPermission() : openNotificationSettings()}/>
+      case 'reminders':
+        return <Suspense fallback={null}><CompanionWorkspace initialPanel="reminders" /></Suspense>
       case 'whale-chat':
         return null
       case 'sessions':
@@ -5598,7 +5636,7 @@ export function App() {
       case 'assistant-memory':
         return <Suspense fallback={null}><CompanionWorkspace initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
       case 'assistant-tasks':
-        return <Suspense fallback={null}><AssistantTasks onOpenSession={() => setActiveView('whale-chat')} /></Suspense>
+        return <Suspense fallback={null}><AssistantTasks onOpenSession={session => openChat({session})} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>
       case 'tools':
@@ -5665,18 +5703,16 @@ export function App() {
   useHarnessViewport(activeView, booting || resetOpen || permissionGuide !== null || pendingInstall !== null || onboardingOpen || appUpdateReminder.available !== null)
   if (booting) {
     return (
-      <div className="boot-screen">
-        <Brand />
-        <Loader2 className="spin" size={23} />
-        <span>{t("正在连接本机环境")}</span>
+      <div className="boot-screen tide-boot" role="status">
+        <WhaleMark size={62}/>
+        <span>{t('鲸鱼助手')}</span>
       </div>
     )
   }
 
   return (
-    <div className="app-shell management-shell">
+    <div className="app-shell management-shell tide-shell" data-page={activeView}>
       <AppBackground />
-      <AppSidebar activeView={activeView} onNavigate={setActiveView} />
       <div className={'app-frame' + (activeView === 'whale-chat' ? ' is-chat-frame' : '') + (activeView !== 'conversation' && activeView !== 'harness' ? ' is-headerless' : '')}>
         {(activeView === 'conversation' || activeView === 'harness') && <header className="mobile-header">
           <button className="header-brand-group brand-home" type="button" aria-label={t('鲸鱼助手')} onClick={() => setActiveView(canEnterConversation(runtime, settings) && !conversationEntrySuppressed.current ? 'harness' : 'conversation')}><Brand /></button>
@@ -5694,14 +5730,18 @@ export function App() {
         </header>}
 
         {/* 保持对话页常驻挂载，切换至其他页面再切回时 Agent 流式回复绝不中断或丢失。 */}
-        {chatEverMounted && (
+        {(chatEverMounted || activeView === 'whale-chat') && (
           <main
             className="app-main is-chat-main"
             hidden={activeView !== 'whale-chat'}
             style={activeView === 'whale-chat' ? undefined : { display: 'none' }}
           >
             <Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>
-              <WhaleChatScreen bridge={runtimeBridge} isVisible={activeView === 'whale-chat'} onNavigate={view => setActiveView(view)} />
+              <WhaleChatScreen back={() => backToView('today')} bridge={runtimeBridge} isVisible={activeView === 'whale-chat'} onNavigate={setActiveView}
+                notifications={permission => permission ? requestNotificationPermission() : openNotificationSettings()}
+                request={chatRequest} onRequestConsumed={consumeChatRequest} onActivity={setChatActivity}
+                connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
+                connect={() => setOnboardingOpen(true)}/>
             </Suspense>
           </main>
         )}
@@ -5710,7 +5750,7 @@ export function App() {
           <main className="app-main" key={activeView}><Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>{screen}</Suspense></main>
         )}
       </div>
-      <BottomNavigation activeView={activeView} onNavigate={setActiveView} />
+      <AppNavigation unread={unread || chatRunning} activeView={activeView} onNavigate={setActiveView} />
 
       {resetOpen && <ResetDialog busy={busy === 'reset'} onCancel={() => setResetOpen(false)} onConfirm={confirmReset} />}
       {permissionGuide !== null && (
@@ -5739,6 +5779,7 @@ export function App() {
 
       {onboardingOpen && (
         <Onboarding
+          connectOnly
           busy={busy}
           runtime={runtime}
           settings={settings}
@@ -5752,11 +5793,7 @@ export function App() {
           onOpenLibrary={() => { firstNote.current = true; setActiveView('assistant-memory') }}
           onOpenPet={() => setActiveView('settings-runtime')}
           onDone={() => {
-            try {
-              window.localStorage.setItem(ONBOARDING_STORAGE_KEY, '1')
-            } catch {
-              // 受限 WebView 里 localStorage 可能不可用；首次引导关闭的状态仍在内存中即可。
-            }
+            dismissWelcome()
             setOnboardingOpen(false)
           }}
           onSaveSettings={saveSettings}

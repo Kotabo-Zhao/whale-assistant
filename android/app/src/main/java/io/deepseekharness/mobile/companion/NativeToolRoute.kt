@@ -26,6 +26,11 @@ internal class NativeToolRoute private constructor(
     private val failed = mutableSetOf<String>()
     private var attempts = 0
     private var dispatchedAt = 0L
+    // Observations can arrive before the tool returns. Time from dispatch, never from the reply.
+    private val starts = ConcurrentHashMap<String, Long>()
+    fun started(name: String) {
+        if (focused && name in choices) starts[name] = System.nanoTime()
+    }
     fun settleBefore(name: String,cancelled: () -> Boolean) {
         if (!focused || name != verifier || lastAction == null) return
         val service = io.deepseekharness.mobile.accessibility.DeepSeekAccessibilityService.current() ?: return
@@ -84,7 +89,7 @@ internal class NativeToolRoute private constructor(
             if (name in choices) {
                 if (ok) {
                     lastAction = name
-                    dispatchedAt = System.nanoTime()
+                    dispatchedAt = starts.remove(name) ?: System.nanoTime()
                 } else failed.add(name)
             }
         }

@@ -38,19 +38,12 @@ class AssistantBriefingsDeviceTest {
             check(done.await(5, TimeUnit.SECONDS)) { "WebView inspection timed out" }
             return result
         }
-        fun clickTab(labels: String) = js("""
-            (() => { const b = [...document.querySelectorAll('nav button')].find(x =>
-              x.offsetHeight && ($labels).includes(x.getAttribute('aria-label')));
-              if (!b) return false; b.click(); return true; })()
-        """.trimIndent()) == "true"
+        fun open(view: String) = js(ManagementPages.open(view)) == "true"
         fun reads() = js("window.whaleBriefingProbe.reads").toInt()
         val selector = ".assistant-task-list[aria-label='小鲸近况']"
         try {
             PetControlDeviceUi.await("open the tools tab in the installed workspace") {
-                inst.runOnMainSync {
-                    main.findViewById<android.view.View>(R.id.harness_manage)?.takeIf { it.isShown }?.performClick()
-                }
-                clickTab("['工具','Tools']")
+                js(ManagementPages.ROOT_READY) == "true" && open("tools")
             }
             js("""
                 (() => { const cap = window.Capacitor;
@@ -60,7 +53,7 @@ class AssistantBriefingsDeviceTest {
                     return probe.original.apply(this, arguments);
                   }; })()
             """.trimIndent())
-            assertTrue(clickTab("['任务','Tasks']"))
+            assertTrue(open("assistant-tasks"))
             PetControlDeviceUi.await("first native inbox read and rendered task page") {
                 reads() >= 1 && js("!!document.querySelector(\"$selector\")") == "true"
             }
@@ -84,12 +77,12 @@ class AssistantBriefingsDeviceTest {
             fixture.addCoordination(summary)
             SystemClock.sleep(450)
             assertEquals("A duplicate briefing must not trigger a second read", initial + 1, reads())
-            assertTrue(clickTab("['工具','Tools']"))
+            assertTrue(open("tools"))
             PetControlDeviceUi.await("the task page should unmount") { js("!!document.querySelector(\"$selector\")") == "false" }
             fixture.addCoordination(summary.put("fingerprint", "b".repeat(64)))
             SystemClock.sleep(450)
             assertEquals("A closed page must not read the inbox", initial + 1, reads())
-            assertTrue(clickTab("['任务','Tasks']"))
+            assertTrue(open("assistant-tasks"))
             PetControlDeviceUi.await("reopening the task page should read the latest inbox") { reads() > initial + 1 }
             inst.sendStatus(0, Bundle().apply {
                 putInt("idleSeconds", 16); putInt("idleReads", 0); putInt("uniqueBriefingReads", 1)

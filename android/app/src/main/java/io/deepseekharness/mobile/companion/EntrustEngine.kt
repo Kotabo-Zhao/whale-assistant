@@ -169,6 +169,12 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
         return text to ordered.map { "brief|${it.code}|${it.title}" }
     }
 
+    /** Check just this session before skipping planning. Corrupt state needs the full handler. */
+    fun hasOpen(session: String): Boolean = runCatching {
+        val stored = JSONArray(storage.read(session))
+        (0 until stored.length()).any { stored.getJSONObject(it).optString("state") == "open" }
+    }.getOrDefault(true)
+
     private fun readRows(session: String) {
         val stored = JSONArray(storage.read(session))
         rows.clear()

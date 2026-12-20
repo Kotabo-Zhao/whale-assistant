@@ -52,6 +52,7 @@ export const bridge = {
    * 失败形态很难认：异常发生在 effect 阶段，React 直接**卸载整棵树**，
    * 表现成「找不到任何元素」，与真正的界面缺陷几乎无法区分。
    */
+  getAppTheme: vi.fn(),
   setAppTheme: vi.fn(),
   getState: vi.fn(),
   getSettings: vi.fn(),
@@ -344,6 +345,7 @@ export function beforeEachAppTest(): void {
   window.localStorage.setItem('dsh-app-update-reminder-enabled-v1', 'false')
   vi.clearAllMocks()
   bridge.setAppLanguage.mockResolvedValue(undefined)
+  bridge.getAppTheme.mockResolvedValue({})
   bridge.setAppTheme.mockResolvedValue(undefined)
   // 默认「从没同步过」：与刚装好的应用一致；用例自己铺想要的回读结果。
   bridge.getState.mockResolvedValue({ ...readyState })
@@ -765,13 +767,16 @@ export async function arriveAtShell(): Promise<void> {
 }
 
 /**
- * 从底栏点「设置」，落到设置首页。
+ * 从首页经过「我的 → 更多设置」打开设置，也支持从原有底栏直接进入。
  *
  * 自动启动移除后，「开机就在设置首页」这个前提不成立了：用例必须自己导航一次。
- * 只负责点这一下，不渲染、不等标题——等待口径留给调用方（各文件的上限不同）。
+ * 只负责沿可见的用户路径点击。等待最终标题的口径留给调用方。
  */
 export async function clickSettingsTab(): Promise<void> {
-  fireEvent.click(await settingsTab())
+  if (!document.querySelector('.tide-me')) fireEvent.click(await settingsTab())
+  await waitFor(() => expect(document.querySelector('.tide-me') ?? settingsHeading()).not.toBeNull(),
+    { timeout: SETTINGS_NAV_TIMEOUT_MS })
+  if (document.querySelector('.tide-me')) fireEvent.click(screen.getByRole('button', { name: /更多设置|More settings/ }))
 }
 
 /**
@@ -781,7 +786,7 @@ export async function clickSettingsTab(): Promise<void> {
  */
 export async function openSettingsHome(): Promise<void> {
   if (settingsHeading() !== null) return
-  fireEvent.click(await settingsTab())
+  await clickSettingsTab()
   await waitFor(() => expect(settingsHeading()).not.toBeNull(), { timeout: SETTINGS_NAV_TIMEOUT_MS })
 }
 

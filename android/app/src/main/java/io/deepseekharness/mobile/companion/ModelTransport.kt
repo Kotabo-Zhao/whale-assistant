@@ -53,6 +53,8 @@ internal interface ModelTransport {
         val includeUsageOption: Boolean = true,
         /** DeepSeek `reasoning_effort`。空则不写这个字段，避免非官方接口收到未知枚举。 */
         val reasoningEffort: String? = null,
+        val maxTokens: Int? = null,
+        val jsonObject: Boolean = false,
     )
 
     data class Reply(
@@ -83,6 +85,11 @@ internal fun buildChatCompletionBody(call: ModelTransport.Call): JSONObject {
         .put("model", call.model)
         .put("messages", call.messages)
         .put("stream", call.stream)
+    if (call.jsonObject) body.put("response_format", JSONObject().put("type", "json_object"))
+    call.maxTokens?.let { limit ->
+        require(limit > 0)
+        body.put("max_tokens", limit)
+    }
     if (call.stream && call.includeUsageOption) {
         body.put("stream_options", JSONObject().put("include_usage", true))
     }

@@ -66,6 +66,16 @@ class DeepSeekAccessibilityService : AccessibilityService() {
 
     internal fun captureScreenJpeg(annotateRefs: Boolean = false): WhaleFastPhoneController.ScreenCaptureResult = fastController.captureScreenJpeg(annotateRefs)
 
+    /** Shares the cooldown, outstanding approvals and recovery boundary with ordinary actions. */
+    @Synchronized internal fun guideAction(dispatch: () -> Boolean): Boolean {
+        if (isLockedOrScreenOff() || pendingConfirmation.get() != null ||
+            SystemClock.elapsedRealtime() - lastActionAt < ACTION_INTERVAL_MS ||
+            AutomationTaskInterruptionStore.orphaned(AutomationTaskInterruptionStore(this).pending(), automationTaskLedger.snapshot())) return false
+        val accepted = dispatch()
+        if (accepted) lastActionAt = SystemClock.elapsedRealtime()
+        return accepted
+    }
+
     internal fun fastControl(command: String, param: String): DeviceCommandResult {
         val observed = command == "fastTree" || command == "navigationRead" || command == "formRead"
         val result = io.deepseekharness.mobile.DeviceControlState.execute(
@@ -97,7 +107,15 @@ class DeepSeekAccessibilityService : AccessibilityService() {
      */
     private val automationReevalToken = AtomicReference<AutomationReevalToken?>(null)
 
+    @Volatile internal var guide: GuideOverlay? = null
+
+    override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
+        guide?.stop()
+        super.onConfigurationChanged(newConfig)
+    }
+
     override fun onServiceConnected() {
+        guide?.stop()
         super.onServiceConnected()
         serviceRef.set(this)
         // 新连接 = 新的事件时间基准。上一次连接的动作时间戳/配额/指纹留着会让刚连上的服务被"冷却中"挡住。
@@ -128,12 +146,21 @@ class DeepSeekAccessibilityService : AccessibilityService() {
      * （[AndroidAutomationNodeBackend]），因为它执行的是规则，不是外部请求。
      */
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        if (event?.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
-            event?.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED) lastWindowEvent = System.nanoTime()
+        if (event != null && event.packageName?.toString() != packageName && (
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            screenChanges.notifyChange(event.windowId, event.eventTime)
+        }
         if (event != null && io.deepseekharness.mobile.companion.WhaleMacroEngine.isRecording()) {
             runCatching { io.deepseekharness.mobile.companion.WhaleMacroEngine.onAccessibilityClick(applicationContext, event) }
         }
         if (event == null) return
+        guide?.let { overlay ->
+            runCatching {
+                if (isLockedOrScreenOff()) overlay.stop() else overlay.event(event)
+            }.onFailure { overlay.stop() }
+        }
         try {
             if (event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED)
                 io.deepseekharness.mobile.companion.EntrustWork.windowChanged(applicationContext)
@@ -146,23 +173,23 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         }
     }
 
-    @Volatile private var lastWindowEvent = 0L
+    internal val screenChanges = FreefallFrames(SystemClock::uptimeMillis)
+    internal val guideEcho = FreefallEcho(SystemClock::uptimeMillis)
 
-    /** Wait locally for the transition, without repeated model calls or screen captures. */
-    internal fun awaitWindowSettled(dispatchedAt: Long,cancelled: () -> Boolean) {
-        val clock = java.util.concurrent.TimeUnit.NANOSECONDS
-        while (!cancelled()) {
-            val now = System.nanoTime()
-            val elapsed = clock.toMillis(now - dispatchedAt)
-            val event = lastWindowEvent
-            if (elapsed >= 2400 || (event > dispatchedAt && elapsed >= 600 && clock.toMillis(now - event) >= 300)) return
-            Thread.sleep(60)
-        }
+    /** A signal only starts verification. Neither receiving it nor timing out proves arrival. */
+    internal fun awaitWindowSettled(dispatchedAt: Long, cancelled: () -> Boolean) {
+        if (Looper.myLooper() == Looper.getMainLooper()) return
+        val age = TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - dispatchedAt).coerceAtLeast(0)
+        screenChanges.awaitQuiet(SystemClock.uptimeMillis() - age, { !cancelled() && !isLockedOrScreenOff() })
     }
 
-    override fun onInterrupt() = cancelPendingConfirmation()
+    override fun onInterrupt() {
+        guide?.stop()
+        cancelPendingConfirmation()
+    }
 
     override fun onDestroy() {
+        guide?.stop()
         cancelPendingConfirmation()
         // 与 [AutomationReevalToken] 的身份比对配对：置空之后，已排期的重新判定会发现"令牌不是自己"而放弃。
         automationReevalToken.set(null)
@@ -1884,7 +1911,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         override fun sendKey(keyCode: Int): BackendOutcome {
             val name = AutomationKeyRouting.globalActionName(keyCode)
                 ?: return BackendOutcome.Refused("AUTOMATION_KEY_UNROUTABLE", "按键码 $keyCode 没有对应的无障碍全局动作")
-            val dpadReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+            val dpadReady = Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU
             val action = when (name) {
                 AutomationKeyRouting.BACK -> GLOBAL_ACTION_BACK
                 AutomationKeyRouting.DPAD_UP -> if (dpadReady) GLOBAL_ACTION_DPAD_UP else -1
@@ -1897,7 +1924,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             if (action < 0) {
                 return BackendOutcome.Refused(
                     "AUTOMATION_KEY_UNAVAILABLE",
-                    "按键 $name 需要 Android 12 及以上（当前 API ${Build.VERSION.SDK_INT}）",
+                    "按键 $name 需要 Android 13 及以上（当前 API ${Build.VERSION.SDK_INT}）",
                 )
             }
             val performed = runCatching { performGlobalAction(action) }.getOrDefault(false)
@@ -1990,7 +2017,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
     )
 
     companion object {
-        private const val ACTION_INTERVAL_MS = 350L
+        internal const val ACTION_INTERVAL_MS = 350L
         /** 动作触发的事件在此时间内视为目标应用的正常回执，不判作外部抢占。 */
         private const val TASK_ACTION_EVENT_GRACE_MS = 5_000L
         private const val MAX_TREE_NODES = 120

@@ -462,6 +462,23 @@ class MobileRuntimePlugin : Plugin() {
         }
     }
 
+    /** Return only the two appearance preferences. Do not write Web defaults over an older install. */
+    @PluginMethod
+    fun getAppTheme(call: PluginCall) {
+        try {
+            val saved = context.getSharedPreferences("whale-interface", 0).getString("style", null)
+            val result = JSObject()
+            result.put("mode", AppThemePreference.current(context))
+            when (saved) {
+                "usagi" -> result.put("style", "phantom")
+                "simple", "cute", "phantom", "pixel" -> result.put("style", saved)
+            }
+            call.resolve(result)
+        } catch (_: RuntimeException) {
+            call.reject("读取外观失败", "THEME_READ_FAILED")
+        }
+    }
+
     @PluginMethod
     fun setAppTheme(call: PluginCall) {
         val mode = call.getString("mode").orEmpty()
@@ -4012,7 +4029,12 @@ class MobileRuntimePlugin : Plugin() {
         val request = call.getObject("request") ?: run { call.reject("缺少操作参数", "COMPANION_INPUT_INVALID"); return }
         if (request.optString("operation") == "addMemoryTile") {
             val screen = request.optString("kind") == "screen"
-            val label = if (screen) "收藏这一屏" else "收藏剪贴板"
+            val guide = request.optString("kind") == "guide"
+            val label = when {
+                guide -> if (AppLanguage.current(context) == "en") "Screen guide" else "随行助手"
+                screen -> "收藏这一屏"
+                else -> "收藏剪贴板"
+            }
             if (android.os.Build.VERSION.SDK_INT < 33) {
                 call.resolve(JSObject().put("message", "下拉快捷设置，点编辑并添加“$label”。"))
                 return
@@ -4023,7 +4045,11 @@ class MobileRuntimePlugin : Plugin() {
                 return
             }
             act.runOnUiThread {
-                val service = if (screen) io.deepseekharness.mobile.companion.WhaleScreenTileService::class.java else io.deepseekharness.mobile.companion.WhaleMemoryTileService::class.java
+                val service = when {
+                    guide -> io.deepseekharness.mobile.accessibility.WhaleGuideTileService::class.java
+                    screen -> io.deepseekharness.mobile.companion.WhaleScreenTileService::class.java
+                    else -> io.deepseekharness.mobile.companion.WhaleMemoryTileService::class.java
+                }
                 runCatching {
                     act.getSystemService(android.app.StatusBarManager::class.java).requestAddTileService(
                         android.content.ComponentName(act, service), label,
@@ -4235,6 +4261,14 @@ class MobileRuntimePlugin : Plugin() {
     }
 
     @PluginMethod
+    fun cancelVoiceRecording(call: PluginCall) {
+        execute(call) {
+            io.deepseekharness.mobile.companion.WhaleVoiceEngine.cancelRecording()
+            JSObject()
+        }
+    }
+
+    @PluginMethod
     fun stopVoiceRecording(call: PluginCall) {
         execute(call) {
             val res = io.deepseekharness.mobile.companion.WhaleVoiceEngine.stopAndTranscribe(context)
@@ -4265,15 +4299,17 @@ class MobileRuntimePlugin : Plugin() {
 
     @PluginMethod
     fun setThinkingEffort(call: PluginCall) {
-        val parsed = io.deepseekharness.mobile.companion.ThinkingEffort.parseOrNull(call.getString("effort"))
-        if (parsed == null) {
+        val requested = call.getString("effort")
+        val parsed = io.deepseekharness.mobile.companion.ThinkingEffort.parseOrNull(requested)
+        if (parsed == null && requested != "auto") {
             call.reject("不支持的思考强度", "THINKING_EFFORT_INVALID")
             return
         }
         execute(call) {
-            val saved = io.deepseekharness.mobile.companion.ThinkingEffortStore.from(context).write(parsed)
+            val store = io.deepseekharness.mobile.companion.ThinkingEffortStore.from(context)
+            val saved = if (parsed == null) store.reset() else store.write(parsed)
             if (!saved) throw RuntimeFailure("THINKING_EFFORT_SAVE_FAILED", "无法保存思考强度")
-            JSObject().put("effort", parsed.wire)
+            JSObject().put("effort", parsed?.wire ?: "auto")
         }
     }
 
@@ -5130,7 +5166,11 @@ class MobileRuntimePlugin : Plugin() {
                     val offered = io.deepseekharness.mobile.companion.OfferRoutineStore.consume(context, message)
                     val localButton = message.startsWith("/entrust ")
                     val online = io.deepseekharness.mobile.companion.DeviceConditions.isOnline(context)
-                    if (offered == null && (localButton || (online && !message.startsWith("/")))) {
+                    val direct = if (offered == null && !message.startsWith("/")) {
+                        engine.everyday(sessionId, message, history, images, listener, control, online,
+                            clientTurnIndex, lastAssistantTurnId, resetSession, requestId, thinkingEffort)
+                    } else null
+                    if (direct == null && offered == null && (localButton || (online && !message.startsWith("/")))) {
                         val previous = history.lastOrNull { it.first == "user" }?.second.orEmpty()
                         val result = engine.entrust(sessionId, message, previous, images, control) { run ->
                             executeTurn(run)
@@ -5140,7 +5180,7 @@ class MobileRuntimePlugin : Plugin() {
                             return@NativeChatTask
                         }
                     }
-                    val result = if (offered != null) {
+                    val result = direct ?: if (offered != null) {
                         listener.onDelta(offered.reply)
                         offered
                     } else if (io.deepseekharness.mobile.companion.OfflineQueuePolicy.shouldQueue(

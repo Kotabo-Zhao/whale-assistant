@@ -55,6 +55,13 @@ internal class CompanionDashboard(private val context: Context) {
             return success(completed)
         }
         return when (op) {
+            "guideStart", "guideStop", "guideStatus" ->
+                io.deepseekharness.mobile.accessibility.GuideBridge.dashboard(context, request)
+            "deviceReading" -> {
+                val reading = WhaleNativeAgentEngine(context).deviceReading(text("text"))
+                JSONObject().put("ok", reading != null).put("reply", reading?.reply.orEmpty())
+            }
+            "personalOverview" -> PersonalOverview.read(context, request)
             "quietOverview" -> JSONObject()
                 .put("ok", true)
                 .put("metrics", QuietMetricsStore.snapshotJson(context))
@@ -527,6 +534,7 @@ internal class CompanionDashboard(private val context: Context) {
                 JSONObject().put("ok", true).put("records", removal.records)
                     .put("objectDeleted", removal.objectDeleted).put("undoAvailable", false)
             }
+            "reminderHealth" -> JSONObject().put("notificationStatus", CompanionReminderHealth.read(context).name)
             "reminderList" -> {
                 val store = CompanionStore(context)
                 JSONObject().put("items", reviewedRows(reminder.list())).put("recurring", reviewedRows(recurring.list()))
@@ -813,11 +821,13 @@ internal class CompanionDashboard(private val context: Context) {
                 JSONObject().put("ok", true)
             }
             "reminderAdd" -> { reminder.add(text("text"), request.getLong("at")); JSONObject().put("ok", true) }
+            "reminderMove" -> {
+                reminder.editReviewed(text("id"), text("expected"), text("text"), request.getLong("at"))
+                JSONObject().put("ok", true)
+            }
             "reminderDelete" -> {
-                val id = text("id"); val rows = reminder.list()
-                val current = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == id }
-                require(current?.toString() == text("expected")) { "提醒已变化，请刷新" }
-                reminder.remove(id); JSONObject().put("ok", true)
+                reminder.removeReviewed(text("id"), text("expected"))
+                JSONObject().put("ok", true)
             }
             "recurringAdd" -> { recurring.add(text("text"), request.getInt("hour"), request.getInt("minute"), request.getInt("weekday")); JSONObject().put("ok", true) }
             "recurringEdit" -> success(recurring.edit(text("id"), text("expected"), text("text"), request.getInt("hour"), request.getInt("minute"), request.getInt("weekday")))

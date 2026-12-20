@@ -984,7 +984,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             openReplyViews.add(live)
             renderLive = { text -> live.text = text; panel.post { positionUpdater?.invoke() } }
         }
-        val input = object : EditText(context) {
+        val input = object : androidx.appcompat.widget.AppCompatEditText(context) {
             override fun onCreateInputConnection(outAttrs: android.view.inputmethod.EditorInfo): android.view.inputmethod.InputConnection? {
                 val connection = super.onCreateInputConnection(outAttrs)
                 outAttrs.imeOptions = outAttrs.imeOptions and android.view.inputmethod.EditorInfo.IME_FLAG_NO_ENTER_ACTION.inv()
@@ -994,7 +994,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             hint = if (ui.phantom) "向怪盗团下达委托…" else ui.string(R.string.pet_ui_input); setTextColor(foreground); setHintTextColor(secondary)
             imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEND or android.view.inputmethod.EditorInfo.IME_FLAG_NO_EXTRACT_UI or android.view.inputmethod.EditorInfo.IME_FLAG_NO_FULLSCREEN
             background = null; setPadding(dp(10), dp(8), dp(2), dp(8)); minHeight = dp(44); textSize = 15f; maxLines = 3; filters = arrayOf(android.text.InputFilter.LengthFilter(2000))
-            setText(draft); setSelection(text.length)
+            setText(draft); setSelection(length())
             inputType = android.text.InputType.TYPE_CLASS_TEXT or android.text.InputType.TYPE_TEXT_FLAG_MULTI_LINE
             var lastLines = 1
             addTextChangedListener(object : android.text.TextWatcher {
@@ -1218,11 +1218,11 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         footer.addView(send, LinearLayout.LayoutParams(dp(38), dp(38)))
         input.setOnEditorActionListener { _, action, key ->
             val enter = key?.keyCode == android.view.KeyEvent.KEYCODE_ENTER || key?.keyCode == android.view.KeyEvent.KEYCODE_NUMPAD_ENTER
-            if (enter && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.text) >= 0) return@setOnEditorActionListener false
+            if (enter && android.view.inputmethod.BaseInputConnection.getComposingSpanStart(input.editableText) >= 0) return@setOnEditorActionListener false
             val submit = key == null && action == android.view.inputmethod.EditorInfo.IME_ACTION_SEND ||
                 enter && key != null && !key.isShiftPressed && !key.isAltPressed
             if (submit && (key == null || key.action == android.view.KeyEvent.ACTION_DOWN && key.repeatCount == 0) &&
-                input.text.isNotBlank() && send.isEnabled) send.performClick()
+                input.editableText.isNotBlank() && send.isEnabled) send.performClick()
             submit
         }
         val sendState = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
@@ -1428,7 +1428,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 recovered.removeAll { it.id == entry.id }
                 recovered.add(entry)
                 recoveryLabel()
-                if (draft == failed) { draft = ""; if (root === panel) input.text.clear() }
+                if (draft == failed) { draft = ""; if (root === panel) input.editableText.clear() }
                 failedUser = null; failedFollowup = null; lastError = null
                 true
             }.getOrElse {
@@ -1471,7 +1471,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                         bubble(next, true).also { renderCompleted(it, next, true) }
                         pinOpenRepliesBelow()
                     }
-                    input.text.clear()
+                    input.editableText.clear()
                     sendLabel()
                     return@setOnClickListener
                 }
@@ -1487,7 +1487,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 followups.addLast(item)
                 if (followups.size == 1) armBacklog()
                 renderFollowups?.invoke()
-                input.text.clear()
+                input.editableText.clear()
                 sendLabel()
                 sendNext?.invoke()
                 return@setOnClickListener
@@ -1523,7 +1523,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             if (replyingTo != null) runCatching { ContextFollowupEvents.answered(context,message) }
             if (initiativeQuestion != null) PetInitiative.clearOpening(context)
             initiativeQuestion = null
-            if (!fromQueue && (typed == message || replyingTo != null)) input.text.clear()
+            if (!fromQueue && (typed == message || replyingTo != null)) input.editableText.clear()
             failedMessage?.let { content.removeView(it) }; failedMessage = null
             lastError = null
             val parallelViews = item?.id?.let(parallelBubbles::remove)
@@ -1768,7 +1768,7 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
             sendState.visibility = android.view.View.VISIBLE
             syncControls()
             panel.post { positionUpdater?.invoke() }
-        }, sendResult = { result -> input.setText(result); input.setSelection(input.text.length) })
+        }, sendResult = { result -> input.setText(result); input.setSelection(input.length()) })
         inlineTool = toolView
         toolView.visibility = android.view.View.GONE
         bodyHost.addView(toolView, android.widget.FrameLayout.LayoutParams(-1,-1))

@@ -10,7 +10,7 @@ import java.util.Locale
  * 官方取值是 `none` / `low` / `high` / `max`。接口还会接受并折叠这些别名：
  * `minimal`→`low`，`medium` 与 `xhigh`→`high`，`ultra`→`max`。
  * 不传这个字段时，官方默认就是思考开启、强度 `high`。
- * 因此缺省档位用 `high`，现有主对话的表现保持不变。
+ * 未指定时，完整任务沿用 high，日常对话按需选择。
  *
  * 不要再同时传 `thinking` 对象：文档规定该对象优先于 `reasoning_effort` 决定开或关。
  * `none` 本身就会关掉思考。
@@ -106,6 +106,8 @@ internal class ThinkingEffortStore(private val prefs: ThinkingEffortPreferences)
 
     fun write(effort: ThinkingEffort): Boolean = prefs.set(effort.wire)
 
+    fun reset(): Boolean = prefs.set("")
+
     companion object {
         const val PREFS_NAME = "whale_thinking_effort_v1"
         const val KEY = "effort"
@@ -114,7 +116,9 @@ internal class ThinkingEffortStore(private val prefs: ThinkingEffortPreferences)
             val preferences = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
             return ThinkingEffortStore(object : ThinkingEffortPreferences {
                 override fun get(): String? = preferences.getString(KEY, null)
-                override fun set(value: String): Boolean = preferences.edit().putString(KEY, value).commit()
+                override fun set(value: String): Boolean = preferences.edit().apply {
+                    if (value.isEmpty()) remove(KEY) else putString(KEY, value)
+                }.commit()
             })
         }
     }

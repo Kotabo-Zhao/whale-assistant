@@ -1,0 +1,260 @@
+@file:Suppress("DEPRECATION")
+
+package io.deepseekharness.mobile.accessibility
+
+import android.app.Dialog
+import android.app.UiAutomation
+import android.graphics.Color
+import android.os.SystemClock
+import android.view.Gravity
+import android.view.View
+import android.view.ViewGroup
+import android.view.WindowManager
+import android.view.accessibility.AccessibilityNodeInfo
+import android.view.inputmethod.EditorInfo
+import android.widget.Button
+import android.widget.EditText
+import android.widget.LinearLayout
+import android.widget.ScrollView
+import android.widget.TextView
+import androidx.test.core.app.ActivityScenario
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import io.deepseekharness.mobile.MainActivity
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Frame
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Intent
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Mode
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Proposal
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Resolution
+import org.junit.Assert.*
+import org.junit.Test
+import org.junit.runner.RunWith
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/** Uses only the test's own dialog. No system access setting, other app or network is involved. */
+@RunWith(AndroidJUnit4::class)
+class PersonalGuideDeviceTest {
+    private val inst = InstrumentationRegistry.getInstrumentation()
+    private val app = inst.targetContext
+    private val ui by lazy { inst.getUiAutomation(UiAutomation.FLAG_DONT_SUPPRESS_ACCESSIBILITY_SERVICES) }
+
+    private fun <T> onMain(work: () -> T): T {
+        val result = AtomicReference<Result<T>>()
+        inst.runOnMainSync { result.set(runCatching(work)) }
+        return result.get().getOrThrow()
+    }
+
+    private fun await(description: String, ready: () -> Boolean) {
+        val until = SystemClock.elapsedRealtime() + 7_000
+        do {
+            if (ready()) return
+            Thread.sleep(70)
+        } while (SystemClock.elapsedRealtime() < until)
+        fail(description)
+    }
+
+    private fun <T> ownRoot(block: (AccessibilityNodeInfo) -> T): T {
+        val root = checkNotNull(ui.rootInActiveWindow)
+        try {
+            check(root.packageName?.toString() == app.packageName)
+            check(root.findAccessibilityNodeInfosByText("Guide fixture").isNotEmpty())
+            return block(root)
+        } finally { root.recycle() }
+    }
+
+    /** A newly shown dialog can still be moving. Never retry a press or weaken the bounds check. */
+    private fun settledFrame(read: () -> Frame): Frame {
+        var last: Frame? = null
+        var identical = 0
+        await("fixture window has stable content and coordinates") {
+            val next = runCatching(read).getOrNull()
+            identical = if (next != null && next == last) identical + 1 else 0
+            last = next
+            identical >= 2
+        }
+        return checkNotNull(last)
+    }
+
+    @Test fun singleNestedLabelCanBeReviewedButNotChangedOrAmbiguousRows() {
+        val count = AtomicInteger()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var dialog: Dialog
+            lateinit var title: TextView
+            scenario.onActivity { activity ->
+                dialog = Dialog(activity).apply {
+                    requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                    window?.setWindowAnimations(0)
+                    setContentView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundColor(Color.WHITE)
+                        addView(TextView(context).apply { text = "Guide fixture" })
+                        addView(android.widget.FrameLayout(context).apply {
+                            setOnClickListener { count.incrementAndGet() }
+                            addView(LinearLayout(context).apply {
+                                title = TextView(context).apply { text = "Class"; gravity = Gravity.CENTER }
+                                addView(title)
+                            })
+                        })
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setOnClickListener { count.addAndGet(10) }
+                            addView(TextView(context).apply { text = "First" })
+                            addView(TextView(context).apply { text = "Second" })
+                        })
+                    })
+                    show()
+                }
+            }
+            try {
+                fun frame() = ownRoot { GuideNodes.snapshot(it, 8L) { true } }
+                await("test rows") { runCatching { frame().targets.any { it.label == "Class" } }.getOrDefault(false) }
+                val first = settledFrame(::frame)
+                val target = first.targets.single { it.label == "Class" }
+                assertTrue(target.canPress)
+                assertFalse(target.shareable)
+                assertFalse(first.targets.single { it.label == "First" }.canPress)
+                val click = Resolution.Review(target)
+                assertTrue(ownRoot { GuideNodes.perform(it, first, click) { true } })
+                await("single callback") { count.get() == 1 }
+                onMain { title.text = "Fresh" }
+                await("changed title") { frame().targets.any { it.label == "Fresh" } }
+                assertFalse(ownRoot { GuideNodes.perform(it, first, click) { true } })
+                assertEquals(1, count.get())
+            } finally { onMain { dialog.dismiss() } }
+        }
+    }
+
+    @Test fun nativeLabelsReviewedClickScrollAndSensitiveRejection() {
+        val count = AtomicInteger()
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var dialog: Dialog
+            lateinit var note: TextView
+            lateinit var scroll: ScrollView
+            scenario.onActivity { activity ->
+                dialog = Dialog(activity).apply {
+                    requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
+                    window?.setWindowAnimations(0)
+                    setContentView(LinearLayout(context).apply {
+                        orientation = LinearLayout.VERTICAL
+                        setBackgroundColor(Color.WHITE)
+                        addView(TextView(context).apply { text = "Guide fixture"; setTextColor(Color.BLACK) })
+                        addView(Button(context).apply {
+                            text = "Find"; isAllCaps = false; setOnClickListener { count.incrementAndGet() }
+                        })
+                        addView(Button(context).apply { text = "Delete"; isAllCaps = false })
+                        note = TextView(context).apply { text = "Overview" }
+                        addView(note)
+                        scroll = ScrollView(context).apply {
+                            addView(LinearLayout(context).apply {
+                                orientation = LinearLayout.VERTICAL
+                                repeat(18) { row -> addView(TextView(context).apply {
+                                    text = "Test section $row"
+                                    minHeight = (48 * resources.displayMetrics.density).toInt()
+                                }) }
+                            })
+                        }
+                        addView(scroll, -1, (138 * resources.displayMetrics.density).toInt())
+                    })
+                    show()
+                    window?.setLayout((resourcesHeight(activity) * .75).toInt(), -2)
+                }
+            }
+            try {
+                await("own dialog ready") { runCatching { ownRoot { it.isVisibleToUser } }.getOrDefault(false) }
+                fun frame() = ownRoot { GuideNodes.snapshot(it, 2L) { true } }
+                val initial = settledFrame(::frame)
+                assertTrue(initial.targets.any { it.label == "Find" && it.canPress && it.shareable })
+                assertFalse(initial.targets.any { it.label == "Delete" })
+                val press = FreefallProtocol.resolve(initial, Intent.Find("Find", true), Mode.ASSIST, null, 100L, false)
+                assertTrue(press is Resolution.Review)
+                val approval = Proposal(initial, (press as Resolution.Review).target, 100L)
+                assertTrue(approval.valid(initial, Mode.ASSIST, 120L))
+                assertFalse(ownRoot { GuideNodes.perform(it, initial, press) { false } })
+                assertEquals(0, count.get())
+                assertTrue(ownRoot { GuideNodes.perform(it, initial, press) { approval.valid(initial, Mode.ASSIST, 200L) } })
+                await("reviewed click arrived") { count.get() == 1 }
+                val current = frame()
+                val move = FreefallProtocol.resolve(current, Intent.Scroll(1f), Mode.ASSIST, null, 300L, false)
+                assertTrue(move is Resolution.Move)
+                assertTrue(ownRoot { GuideNodes.perform(it, current, move) { true } })
+                await("scroll arrived") { onMain { scroll.scrollY > 0 } }
+                await("stale frame revoked") { !approval.valid(frame(), Mode.ASSIST, 400L) }
+                onMain { note.text = "密码" }
+                await("sensitive label visible") {
+                    runCatching { ownRoot { it.findAccessibilityNodeInfosByText("密码").isNotEmpty() } }.getOrDefault(false)
+                }
+                assertTrue(runCatching { frame() }.isFailure)
+            } finally { onMain { dialog.dismiss() } }
+        }
+    }
+
+    private fun resourcesHeight(activity: MainActivity) = activity.resources.displayMetrics.run { minOf(widthPixels, heightPixels) }
+
+    private fun descendants(view: View): Sequence<View> = sequence {
+        yield(view)
+        if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
+    }
+
+    @Test fun floatingPanelPreviewAndOneTapUseOnlyAppWindowsAndAFakeLocator() {
+        val taps = AtomicInteger()
+        val requests = AtomicInteger()
+        val closed = AtomicInteger()
+        val target = FreefallProtocol.Target(1, "Search", FreefallProtocol.Box(90, 720, 240, 858), listOf(1), true, true)
+        val frame = Frame(FreefallProtocol.Window(app.packageName, 5), "unchanged", listOf(target))
+        val screen = object : GuideScreen {
+            override fun read(valid: () -> Boolean) = frame
+            override fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean {
+                check(valid() && result is Resolution.Review && approved?.valid(frame, mode, SystemClock.elapsedRealtime()) == true)
+                taps.incrementAndGet()
+                return true
+            }
+        }
+        ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+            lateinit var overlay: GuideOverlay
+            scenario.onActivity { activity ->
+                overlay = GuideOverlay(activity, screen, Mode.ASSIST, true, false, { closed.incrementAndGet() },
+                    WindowManager.LayoutParams.TYPE_APPLICATION_PANEL, activity.window.decorView.windowToken,
+                    locate = { share, _ -> requests.incrementAndGet(); share.point("point #1") })
+                check(overlay.start())
+            }
+            try {
+                val panel = GuideOverlay::class.java.getDeclaredField("container").apply { isAccessible = true }.get(overlay) as View
+                fun button(name: String) = descendants(panel).firstOrNull { it is TextView && it.text.toString() == name && it.isClickable }
+                fun click(name: String) {
+                    await("display and click $name") { onMain { button(name)?.performClick() == true } }
+                }
+                fun type(command: String) {
+                    await("compass attached") { onMain { descendants(panel).filterIsInstance<GuideCompass>().firstOrNull()?.performClick() == true } }
+                    onMain {
+                        val edit = descendants(panel).filterIsInstance<EditText>().first()
+                        edit.setText(command)
+                        edit.onEditorAction(EditorInfo.IME_ACTION_SEND)
+                    }
+                }
+                type("tap Search")
+                await("review required") { onMain { button("Tap once") != null } }
+                assertEquals(0, taps.get())
+                click("Tap once")
+                await("one approved press") { taps.get() == 1 }
+                click("Hide")
+                type("Which opens a search?")
+                click("Preview")
+                await("preview matches") {
+                    onMain { descendants(panel).filterIsInstance<TextView>().any { it.text.contains("· Search") } }
+                }
+                assertEquals(0, requests.get())
+                click("Share once")
+                await("guide marker shown") { onMain {
+                    descendants(panel).filterIsInstance<TextView>().any { it.text.contains("Here · Search") }
+                } }
+                assertEquals(1, requests.get())
+                assertEquals(1, taps.get())
+                assertNull(onMain { button("Tap once") })
+                click("Stop")
+                assertEquals(1, closed.get())
+                assertFalse(onMain { panel.isAttachedToWindow })
+            } finally { onMain { overlay.stop() } }
+        }
+    }
+}

@@ -234,22 +234,49 @@ export function clearCustomAccentColor(): void {
  * 传模式而非「深/浅」，是为了让原生在 system 模式下自己跟着系统切换。
  */
 export type InterfaceStyle = 'simple' | 'cute' | 'phantom' | 'pixel'
+const STYLE_KEY = 'whale-interface-style'
 export function readInterfaceStyle(): InterfaceStyle {
   try {
-    const v = localStorage.getItem('whale-interface-style')
+    const v = localStorage.getItem(STYLE_KEY)
     if (v === 'simple') return 'simple'
     if (v === 'phantom' || v === 'usagi') return 'phantom'
     if (v === 'pixel') return 'pixel'
-    return 'cute'
-  } catch { return 'cute' }
+    return v === 'cute' ? 'cute' : 'simple'
+  } catch { return 'simple' }
 }
 export function saveInterfaceStyle(value: InterfaceStyle) {
-  localStorage.setItem('whale-interface-style', value)
+  localStorage.setItem(STYLE_KEY, value)
   applyTheme(readThemeMode())
   window.dispatchEvent(new Event(THEME_EVENT))
 }
 
-export function applyTheme(mode: ThemeMode): ResolvedTheme {
+/**
+ * WebView storage and native preferences can be restored independently. Apply the local
+ * palette immediately, then fill only missing choices. A preference changed while the
+ * bridge was reading must win, including an explicit choice to follow the system.
+ */
+export async function initializeAppearance() {
+  applyTheme(readThemeMode(), false)
+  try {
+    const missing = (key: string) => window.localStorage.getItem(key) === null
+    if (missing(THEME_STORAGE_KEY) || missing(STYLE_KEY)) {
+      const saved = await runtimeBridge.getAppTheme()
+      if (missing(THEME_STORAGE_KEY) && isThemeMode(saved.mode)) {
+        window.localStorage.setItem(THEME_STORAGE_KEY, saved.mode)
+      }
+      if (missing(STYLE_KEY) && saved.style && ['simple', 'cute', 'phantom', 'pixel'].includes(saved.style)) {
+        window.localStorage.setItem(STYLE_KEY, saved.style)
+      }
+    }
+    applyTheme(readThemeMode())
+    window.dispatchEvent(new Event(THEME_EVENT))
+  } catch {
+    // If either store is unavailable, leave the native copy intact for the next launch.
+    applyTheme(readThemeMode(), false)
+  }
+}
+
+export function applyTheme(mode: ThemeMode, sync = true): ResolvedTheme {
   const theme = resolveTheme(mode, systemPrefersDark())
   const root = document.documentElement
   root.dataset.theme = theme
@@ -260,7 +287,7 @@ export function applyTheme(mode: ThemeMode): ResolvedTheme {
   syncThemeColorMeta(theme)
   // 失败只影响状态栏配色，主题本身已经落地：因此不让它抛出、也不弹错——
   // 在这里把异常冒出去会让「切换主题」看起来失败了，而实际界面已经切好了。
-  void runtimeBridge.setAppTheme(mode, readInterfaceStyle()).catch(() => undefined)
+  if (sync) void runtimeBridge.setAppTheme(mode, readInterfaceStyle()).catch(() => undefined)
   return theme
 }
 
@@ -335,5 +362,5 @@ export function useResolvedTheme(): ResolvedTheme {
 }
 
 export function useInterfaceStyle(): InterfaceStyle {
-  return useSyncExternalStore(subscribe, readInterfaceStyle, () => 'cute')
+  return useSyncExternalStore(subscribe, readInterfaceStyle, () => 'simple')
 }

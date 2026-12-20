@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { saveInterfaceStyle, useInterfaceStyle } from '../theme'
-import grokMark from '../assets/whale-grok-mark.png'
+import { mascotIcon } from '../personal/character'
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/whale-pixel-avatar.png'
@@ -127,7 +127,7 @@ export function AppearanceSettings({ scope = 'all', loadBackground = readBackgro
           <p>{t('立即生效，下次打开仍使用此主题。')}</p>
           <div className="whale-style-picker" role="group" aria-label={t('界面风格')}>
             {([
-              { value: 'simple' as const, title: '极简·静奢编辑', desc: '暖石白/深曜石 · 无框排版 · 克制留白', thumb: grokMark, swatches: ['#F4F5F7', '#0B0F17', '#0F52BA'] },
+              { value: 'simple' as const, title: '极简·静奢编辑', desc: '暖石白/深曜石 · 无框排版 · 克制留白', thumb: mascotIcon, swatches: ['#F4F5F7', '#0B0F17', '#0F52BA'] },
               { value: 'cute' as const, title: '鲸鱼娘·宝可梦图鉴', desc: '洛托姆红壳图鉴 · 精灵球按键 · 4 招式网格', thumb: pokemonWhaleAvatar, swatches: ['#EE3B48', '#1E88E5', '#FFCB05'] },
               { value: 'phantom' as const, title: '怪盗·女神异闻录', desc: 'P5 红黑斜切涂鸦 · 预告信 SNS · 极繁波普', thumb: phantomAvatar, swatches: ['#E60012', '#0D0D11', '#FFE600'] },
               { value: 'pixel' as const, title: '像素·最终幻想', desc: 'FF 星穹蓝窗 · 天野喜孝绘卷 · 16-Bit 水晶', thumb: pixelWhaleAvatar, swatches: ['#1B3180', '#D8B467', '#F4EDE0'] },

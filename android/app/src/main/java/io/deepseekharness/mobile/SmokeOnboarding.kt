@@ -41,7 +41,7 @@ internal object SmokeOnboarding {
               catch (e) { return '$PAGE_PENDING'; }
               if (document.querySelector('.onboarding-dialog')) { location.reload(); return '$PAGE_ONBOARDING'; }
               $open
-              if (document.querySelector('.account-workspace')) return '$PAGE_ACCOUNT';
+              if (document.querySelector('.account-workspace, .tide-me')) return '$PAGE_ACCOUNT';
               if (document.querySelector('.whale-chat-screen')) return '$PAGE_CHAT';
               return '$PAGE_OTHER';
             })()
@@ -50,7 +50,7 @@ internal object SmokeOnboarding {
 
     /** 只点底栏上的「我的 / Account」。点不中才派发外壳已有的设置页事件。 */
     private const val OPEN_ACCOUNT_JS =
-        "if (!document.querySelector('.account-workspace')) {" +
+        "if (!document.querySelector('.account-workspace, .tide-me')) {" +
             "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
             "for (var i=0;i<buttons.length;i++) {" +
             "var label=((buttons[i].getAttribute('aria-label')||'')+' '+(buttons[i].textContent||'')).toLowerCase();" +
@@ -61,12 +61,13 @@ internal object SmokeOnboarding {
 
     /** 从「我的」回到对话时点底栏，不另开导航入口。 */
     private const val OPEN_CHAT_JS =
-        "if (document.querySelector('.account-workspace')) {" +
-            "var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
+        "if (document.querySelector('.account-workspace, .tide-home')) {" +
+            "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
             "for (var i=0;i<buttons.length;i++) {" +
             "var label=((buttons[i].getAttribute('aria-label')||'')+' '+(buttons[i].textContent||'')).toLowerCase();" +
-            "if (label.indexOf('对话')>=0 || label.indexOf('conversation')>=0) { buttons[i].click(); break; }" +
+            "if (label.indexOf('对话')>=0 || label.indexOf('conversation')>=0) { buttons[i].click(); opened=true; break; }" +
             "}" +
+            "if (!opened) window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'conversation'}));" +
             "}"
 
     fun parseProbe(raw: String?): String {

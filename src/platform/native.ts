@@ -1,3 +1,4 @@
+import type { ThinkingPreference } from '../chat/thinkingIntensity'
 import { validatePluginCatalog, validatePluginRequest } from './plugins'
 import { validateInstalledApplications } from './installedApplications'
 import { Capacitor, registerPlugin } from '@capacitor/core'
@@ -124,7 +125,7 @@ import {
 interface NativeRuntimePlugin {
   whaleNativeChat(request: { message: string; history?: Array<{ role: 'user' | 'assistant'; text: string; modelText?: string; local?: boolean }>; sessionId?: string; requestId?: string; images?: string[]; clientTurnIndex?: number; lastAssistantTurnId?: string; resetSession?: boolean; thinkingEffort?: 'none' | 'low' | 'high' | 'max' }): Promise<{ reply: string; steps: Array<{ tool: string; label: string; ok: boolean; durationMs: number }>; model: string; elapsedMs: number; mode: string; suggestions?: string[]; cancelled?: boolean; compressionRatio?: number; savedChars?: number; cacheHitRatio?: number; prefixFresh?: boolean; approvals?: Array<{ id: string; state: string }>; ok?: boolean; reset?: boolean }>
   getThinkingEffort(): Promise<{ effort: 'none' | 'low' | 'high' | 'max'; saved?: boolean }>
-  setThinkingEffort(options: { effort: 'none' | 'low' | 'high' | 'max' }): Promise<{ effort: 'none' | 'low' | 'high' | 'max' }>
+  setThinkingEffort(options: { effort: ThinkingPreference }): Promise<{ effort: ThinkingPreference }>
   whaleNativeChatSteer(request: { requestId: string; message: string }): Promise<{ ok: boolean; steered: boolean }>
   whaleNativeChatCancel(request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }): Promise<{ ok: boolean }>
   setHarnessViewport(options: { view: string; visible: boolean; x: number; y: number; width: number; height: number; viewportWidth: number }): Promise<void>
@@ -132,6 +133,7 @@ interface NativeRuntimePlugin {
   marketProposal(options: { operation: 'get' | 'dismiss'; id?: string }): Promise<unknown>
   setAppLanguage(options: { language: 'zh-CN' | 'en' }): Promise<void>
   /** 同步主题模式给原生，由原生把它落到状态栏（登记册 5.4）。 */
+  getAppTheme(): Promise<{ mode?: AppThemeMode; style?: string }>
   setAppTheme(options: { mode: AppThemeMode; style?: 'simple' | 'cute' | 'phantom' | 'pixel' }): Promise<void>
   /** 同步主题给 DSH 页面；原生侧只接受固定字段。 */
   getState(): Promise<RuntimeState>
@@ -240,6 +242,7 @@ interface NativeRuntimePlugin {
   getVoiceConfig(): Promise<WhaleVoiceConfig>
   saveVoiceConfig(options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }): Promise<WhaleVoiceConfig>
   testVoiceSpeak(options: { text?: string }): Promise<{ ok: boolean }>
+  cancelVoiceRecording(): Promise<void>
   startVoiceRecording(): Promise<{ ok: boolean; error?: string }>
   stopVoiceRecording(): Promise<{ ok: boolean; text?: string; error?: string }>
   stopVoiceSpeaking(): Promise<{ ok: boolean }>
@@ -354,6 +357,7 @@ function createNativeBridge(): RuntimeBridge {
       if (language !== 'zh-CN' && language !== 'en') return Promise.reject(new Error('不支持的应用语言'))
       return NativeRuntime.setAppLanguage({ language })
     },
+    getAppTheme: () => NativeRuntime.getAppTheme(),
     setAppTheme: (mode, style) => {
       // 与原生侧的校验保持同一组取值：非法值在过桥之前就拒绝，不让原生去猜。
       if (mode !== 'system' && mode !== 'light' && mode !== 'dark') {
@@ -583,6 +587,7 @@ function createNativeBridge(): RuntimeBridge {
     getVoiceConfig: () => NativeRuntime.getVoiceConfig(),
     saveVoiceConfig: options => NativeRuntime.saveVoiceConfig(options),
     testVoiceSpeak: text => NativeRuntime.testVoiceSpeak(text ? { text } : {}),
+    cancelVoiceRecording: () => NativeRuntime.cancelVoiceRecording(),
     startVoiceRecording: () => NativeRuntime.startVoiceRecording(),
     stopVoiceRecording: () => NativeRuntime.stopVoiceRecording(),
     stopVoiceSpeaking: () => NativeRuntime.stopVoiceSpeaking(),

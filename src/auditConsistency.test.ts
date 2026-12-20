@@ -98,7 +98,11 @@ describe('audit copy matches the code', () => {
   })
 
   it('keeps the version badge, license line, and gitleaks title on Whale Assistant', () => {
-    expect(read('README.md')).toContain('Version-0.6.0--whale.1')
+    const version = read('android/app/build.gradle').match(/versionName\s+'([^']+)'/)?.[1]
+    expect(version).toBeTruthy()
+    expect(read('README.md')).toContain('Version-' + version!.replaceAll('-', '--'))
+    expect(read('android/README.md')).toContain(version!)
+    expect(read('docs/ARCHITECTURE.md')).toContain(version!)
     expect(read('LICENSE')).toContain('Copyright (c) 2026 Whale Assistant contributors')
     expect(read('LICENSE')).not.toContain('DeepSeek Harness Mobile contributors')
     expect(read('.gitleaks.toml')).toContain('title = "Whale Assistant"')

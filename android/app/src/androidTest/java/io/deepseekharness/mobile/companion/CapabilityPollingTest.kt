@@ -31,10 +31,9 @@ class CapabilityPollingTest {
         }
         try {
             until {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=打开应用设置]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
-            js("document.querySelector('button[aria-label=打开应用设置]').click()")
+            js("window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'settings'}))")
             click("设备与诊断"); click("诊断与日志"); click("设备能力")
             until { js("!!document.getElementById('root-engine')") == "true" }
             until { js("!!document.querySelector('.capability-technical')") == "true" }

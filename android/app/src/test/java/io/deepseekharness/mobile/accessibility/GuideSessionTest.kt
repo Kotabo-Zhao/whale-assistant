@@ -1,0 +1,214 @@
+package io.deepseekharness.mobile.accessibility
+
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Box
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Frame
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Intent
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Mode
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Proposal
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Reason
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Resolution
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.ScrollArea
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Target
+import io.deepseekharness.mobile.accessibility.FreefallProtocol.Window
+import io.deepseekharness.mobile.accessibility.GuideSession.State
+import io.deepseekharness.mobile.companion.WhaleNativeAgentEngine.RunControl
+import java.util.concurrent.Executor
+import org.junit.Assert.*
+import org.junit.Test
+
+class GuideSessionTest {
+    private val search = Target(1, "Search", Box(10, 50, 100, 110), listOf(1), true, true)
+    private var current = Frame(Window("example.notes", 7), "first", listOf(search),
+        ScrollArea(emptyList(), Box(20, 100, 600, 1100), 30, 40), admission = 23)
+    private var time = 100L
+    private val actions = mutableListOf<Resolution>()
+    private var moveAfterAction = true
+    private val events = mutableListOf<State>()
+    private val direct = Executor { it.run() }
+    private val queue = ArrayDeque<Runnable>()
+    private val delayed = Executor { queue.addLast(it) }
+    private var reads = 0
+    private var sends = 0
+    private val screen = object : GuideScreen {
+        override fun read(valid: () -> Boolean): Frame {
+            check(valid())
+            reads++
+            return current
+        }
+        override fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean {
+            if (!valid() || frame != current || mode != Mode.ASSIST) return false
+            when (result) {
+                is Resolution.Review -> if (approved?.valid(current, mode, time) != true) return false
+                is Resolution.Move -> check(approved == null)
+                else -> error("Unexpected action")
+            }
+            actions += result
+            if (moveAfterAction) current = current.copy(version = "page-${actions.size}",
+                targets = listOf(search.copy(label = "Result ${actions.size}")))
+            return true
+        }
+    }
+
+    private fun make(mode: Mode = Mode.ASSIST, worker: Executor = direct, main: Executor = direct,
+        answer: (RunControl) -> Intent.Element? = { Intent.Element(1, false) }) =
+        GuideSession(mode, screen, true, { time }, main, worker, { _, control -> sends++; answer(control) }, events::add)
+
+    @Test fun aTapNeedsOneRecentReviewAndCanOnlyRunOnce() {
+        val session = make()
+        session.submit("click Search")
+        assertEquals(State.Marked(search, true), events.last())
+        assertTrue(actions.isEmpty())
+        session.confirmClick()
+        session.confirmClick()
+        assertEquals(listOf(Resolution.Review(search)), actions)
+        assertEquals(State.Clicked, events.last())
+        assertEquals(0, sends)
+    }
+
+    @Test fun staleOrRevokedApprovalCannotBeReplayed() {
+        val session = make()
+        session.submit("click Search")
+        time += 15_001
+        session.confirmClick()
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        session.submit("tap search")
+        current = current.copy(version = "different")
+        session.confirmClick()
+        session.submit("tap search")
+        session.takeover(false, current.window.id)
+        session.confirmClick()
+        session.submit("tap search")
+        session.clear()
+        session.confirmClick()
+        session.submit("tap search")
+        session.submit("point to search")
+        session.confirmClick()
+        assertTrue(actions.isEmpty())
+        assertEquals(State.Marked(search, false), events.last())
+    }
+
+    @Test fun requestedGuideTapAndUnadvertisedIdsNeverReachDispatch() {
+        val session = make(Mode.GUIDE)
+        session.submit("click Search")
+        assertEquals(State.Marked(search, false), events.last())
+        session.confirmClick()
+        session.submit("click #1")
+        session.confirmClick()
+        session.submit("scroll down")
+        assertEquals(State.Rejected(Reason.GUIDE_ONLY), events.last())
+        assertEquals(0, sends)
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun anAcceptedScrollWithoutVisibleMovementCannotBeRepeated() {
+        val session = make()
+        moveAfterAction = false
+        session.submit("下一页")
+        assertEquals(State.Unchanged, events.last())
+        session.submit("再来一次")
+        assertEquals(State.Rejected(Reason.NO_REPEAT), events.last())
+        assertEquals(1, actions.size)
+        session.submit("点击Search")
+        session.confirmClick()
+        assertEquals(State.Unchanged, events.last())
+        assertEquals(2, actions.size)
+    }
+
+    @Test fun aSuccessfulScrollIsRepeatableOnlyInTheSameContext() {
+        val session = make()
+        session.submit("下一页")
+        session.clear() // Collapsing the receipt does not consume a fresh repeat.
+        session.submit("再来一点")
+        assertEquals(listOf(1f, .5f), actions.map { (it as Resolution.Move).pages })
+        session.takeover(true, 16)
+        session.submit("再来一次")
+        assertEquals(State.Rejected(Reason.NO_REPEAT), events.last())
+        assertEquals(2, actions.size)
+    }
+
+    @Test fun stoppingCancelsQueuedWorkAndDelayedRendering() {
+        val first = make(worker = delayed)
+        first.submit("下一页")
+        first.stop()
+        queue.removeFirst().run()
+        assertEquals(0, reads)
+        assertTrue(actions.isEmpty())
+        val second = make(main = delayed)
+        second.submit("tap Search")
+        second.submit("exit")
+        queue.removeFirst().run()
+        second.confirmClick()
+        assertTrue(actions.isEmpty())
+        assertEquals(State.Closed, events.last())
+    }
+
+    @Test fun switchingAppsWhileLookingDismissesSpinnerAndInvalidatesPendingRequests() {
+        val session = make(worker = delayed)
+        session.submit("click Search")
+        session.takeover(true, 13)
+        queue.removeFirst().run()
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        assertEquals(0, reads)
+    }
+
+    @Test fun modelUseRequiresSpecificReviewedShareAndCannotActEvenInAssistMode() {
+        val session = make()
+        session.submit("Where is the magnifier?")
+        assertTrue(events.last() is State.Unsure)
+        assertEquals(0, reads)
+        session.confirmShare()
+        session.preview("Where is the magnifier?")
+        assertTrue(events.last() is State.Preview)
+        assertEquals(0, sends)
+        session.confirmShare()
+        session.confirmShare()
+        assertEquals(1, sends)
+        assertEquals(State.Marked(search, false), events.last())
+        session.confirmClick()
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun screenChangedBeforeOrAfterApprovalNeverLeavesAStaleTarget() {
+        val session = make {
+            current = current.copy(version = "response arrived late")
+            Intent.Element(1, false)
+        }
+        session.preview("Find")
+        time += 15_001
+        session.confirmShare()
+        assertEquals(0, sends)
+        session.preview("Find")
+        current = current.copy(admission = 24)
+        session.confirmShare()
+        assertEquals(0, sends)
+        session.preview("Find")
+        session.confirmShare()
+        assertEquals(1, sends)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        assertTrue(events.none { it is State.Marked })
+    }
+
+    @Test fun cancellationPropagatesToTheActiveRequest() {
+        lateinit var session: GuideSession
+        session = make { control ->
+            session.stop()
+            assertTrue(control.cancelled.get())
+            Intent.Element(1, false)
+        }
+        session.preview("Find")
+        session.confirmShare()
+        assertEquals(State.Closed, events.last())
+        assertTrue(events.none { it is State.Marked })
+    }
+
+    @Test fun invalidOutputAndUnadvertisedElementFailClosed() {
+        for (bad in listOf(null, Intent.Element(1, true), Intent.Element(4, false))) {
+            val session = make { bad }
+            session.preview("Find")
+            session.confirmShare()
+            session.confirmClick()
+            assertTrue(actions.isEmpty())
+            assertEquals(State.Rejected(Reason.NO_MATCH), events.last())
+        }
+    }
+}

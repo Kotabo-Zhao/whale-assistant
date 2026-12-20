@@ -1,49 +1,34 @@
-import { History, MessageSquare, Settings2 } from 'lucide-react'
-import grokMark from '../assets/whale-grok-mark.png'
-import whaleChanBadge from '../assets/whale-chan-badge.png'
-import phantomAvatar from '../assets/phantom-avatar.png'
-import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
-import { CuteIcon, type CuteIconName } from './CuteIcon'
+import { CalendarDays, House, MessageCircle, UserRound, type LucideIcon } from 'lucide-react'
 import { t, useLanguage } from '../i18n'
-import { useInterfaceStyle } from '../theme'
 import { primaryDestination, type AppView } from '../ui/appNavigation'
 
-interface AppSidebarProps {
+interface NavigationProps {
   activeView: AppView
   onNavigate: (view: AppView) => void
+  unread?: boolean
 }
 
-/** 主路径只留对话和设置。资料、任务、工具从对话快捷入口和「我的 → 日常」进入。 */
-const destinations: ReadonlyArray<{ view: AppView; label: string; Icon: typeof MessageSquare; cuteIcon: CuteIconName }> = [
-  { view: 'whale-chat', label: '对话', Icon: MessageSquare, cuteIcon: 'chat' },
-  { view: 'settings', label: '我的', Icon: Settings2, cuteIcon: 'me' },
-]
-
-function DestinationButtons({ activeView, onNavigate, mobile }: AppSidebarProps & { mobile?: boolean }) {
+/** Today has only three top actions. Detail pages with a back affordance need no second bar. */
+export function AppNavigation({ activeView, onNavigate, unread }: NavigationProps) {
   const parent = primaryDestination(activeView)
-  const style = useInterfaceStyle()
-  return <>{destinations.map(({ view, label, Icon, cuteIcon }) => {
-    const active = parent === view || (view === 'whale-chat' && (parent === 'conversation' || parent === 'harness'))
-    return <button key={view} type="button" className={[(mobile ? 'bottom-navigation-item' : 'sidebar-item'), active ? 'is-active' : ''].join(' ')}
-      aria-label={t(label)} aria-current={active ? 'page' : undefined} title={t(label)} onClick={() => onNavigate(view)}>
-      {style !== 'simple' ? <CuteIcon name={cuteIcon} size={mobile ? 24 : 22} /> : <Icon size={20} aria-hidden="true" />}<span>{t(label)}</span></button>
-  })}</>
-}
-
-export function AppSidebar({ activeView, onNavigate }: AppSidebarProps) {
-  useLanguage()
-  const style = useInterfaceStyle()
-  const brandMark = style === 'simple' ? grokMark : (style === 'phantom' ? phantomAvatar : (style === 'pixel' ? pixelWhaleAvatar : whaleChanBadge))
-  return <aside className="app-sidebar" aria-label={t('应用导航')}>
-    <button className="sidebar-mark" type="button" aria-label={t('鲸鱼助手')} title={t('鲸鱼助手')} onClick={() => onNavigate('whale-chat')}>
-      <img className="app-mark" src={brandMark} alt="" width={28} height={28}/><span>{t('鲸鱼助手')}</span></button>
-    <nav className="sidebar-nav"><DestinationButtons activeView={activeView} onNavigate={onNavigate}/></nav>
-    <div className="sidebar-bottom"><button className={'sidebar-item' + (activeView === 'sessions' ? ' is-active' : '')}
-      aria-label={t('会话管理')} title={t('会话管理')} type="button" onClick={() => onNavigate('sessions')}>
-      {style !== 'simple' ? <CuteIcon name="history" size={21} /> : <History size={18}/>} <span>{t('会话')}</span></button></div>
-  </aside>
-}
-export function BottomNavigation(props: AppSidebarProps) {
-  useLanguage()
-  return <nav className="bottom-navigation" aria-label={t('底部导航')}><DestinationButtons {...props} mobile /></nav>
+  const en = useLanguage() === 'en'
+  if (['whale-chat','agenda','me'].includes(activeView)) return null
+  const home = activeView === 'today'
+  const destinations: { view: AppView; label: string; Icon: LucideIcon }[] = [
+    { view: 'today', label: en ? 'Today' : '今天', Icon: House },
+    { view: 'whale-chat', label: t('对话'), Icon: MessageCircle },
+    { view: 'agenda', label: en ? 'Plan' : '安排', Icon: CalendarDays },
+    { view: 'me', label: t('我的'), Icon: UserRound },
+  ]
+  return <nav className={'bottom-navigation tide-bar' + (home ? ' is-home' : '')} aria-label={t('应用导航')}>
+    {destinations.filter(d => !home || d.view !== 'today').map(({ view, label, Icon }) => {
+      const active = primaryDestination(view) === parent || (view === 'whale-chat' && parent === 'harness') ||
+        (view === 'me' && (parent === 'tools' || parent === 'assistant-memory'))
+      return <button key={view} type="button" className={'bottom-navigation-item' + (active ? ' is-active' : '')}
+        aria-label={label} aria-current={active ? 'page' : undefined} title={label} onClick={() => onNavigate(view)}>
+        <span className="tide-nav-glyph"><Icon size={21} strokeWidth={active ? 2.3 : 1.8} aria-hidden="true" />
+          {view === 'whale-chat' && unread && !active && <i/>}
+        </span>{!home && <span>{label}</span>}</button>
+    })}
+  </nav>
 }

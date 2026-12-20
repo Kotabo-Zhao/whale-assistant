@@ -28,8 +28,7 @@ class LibraryFlowLayoutTest {
         var originalStyle = "null"; var originalTheme = "null"
         try {
             until {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=记忆]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
             originalStyle=js("document.documentElement.dataset.style"); originalTheme=js("document.documentElement.dataset.theme")
             js("""window.libraryFlowOriginal=window.Capacitor.nativePromise;
@@ -47,7 +46,7 @@ class LibraryFlowLayoutTest {
                     if(request.operation==='knowledgePickFiles') {window.libraryPicked=true;return Promise.resolve({});}
                   }
                   return window.libraryFlowOriginal.apply(this,arguments);
-                };document.querySelector('button[aria-label=记忆]').click();""")
+                };window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'assistant-memory'}));""")
             until { js("!!document.querySelector('.library-intake') && document.querySelectorAll('.library-result').length===2") == "true" }
             for (style in listOf("simple","cute")) for (mode in listOf("light","dark")) {
                 js("document.documentElement.dataset.style='$style';document.documentElement.dataset.theme='$mode';document.querySelector('.workspace-heading').scrollIntoView({block:'start'})")

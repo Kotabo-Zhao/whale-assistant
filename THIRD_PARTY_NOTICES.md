@@ -11,8 +11,22 @@ The published APK does not include a PRoot runner, an Ubuntu rootfs, Node.js,
 `@deepseek-ai/dsh`, the official Harness web frontend, an offline BGE ONNX
 model, or an offline Vosk model.
 
+## Optional personal edition illustrations
+
+The four images in [community/whale-art](community/whale-art/NOTICE.md) follow
+[CC BY-NC-SA 4.0](https://creativecommons.org/licenses/by-nc-sa/4.0/). Original
+character by 上善无形, DeepSeek maid redesign by ZipZipPipe, cutouts by
+Small-tailqwq, additional expression by JAdpp. Two icons were resized and
+encoded as WebP under the same license. Full credits and source links ship
+in `assets/public/whale-art/NOTICE.md`. The code license does not cover this
+artwork. The screenshots in `docs/personal/` containing the character follow the same illustration license. Set `WHALE_COMMUNITY_ART=0` before building the web bundle to omit
+this pack, then sync Android. Review other assets separately before distribution.
+
+## Software
+
 | Component | Purpose | License |
 | --- | --- | --- |
+| [Freefall](https://github.com/walidboulanouar/freefall/tree/67d375713405aab12cea4bc5eadab121d822af71) | Kotlin port of shortcut parsing, element references, event observation and input attribution. [Source mapping](docs/FREEFALL_ANDROID.md) | [MIT, Copyright (c) 2026 Freefall contributors](legal/licenses/freefall-LICENSE.txt) |
 | Capacitor | Android application shell and native bridge | MIT |
 | React | Management UI | MIT |
 | Lucide | Interface icons | ISC |

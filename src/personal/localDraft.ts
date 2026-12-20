@@ -1,0 +1,69 @@
+import { dayStart } from './daybook'
+
+export type LocalDraft =
+  | { panel: 'note'; title: string }
+  | { panel: 'remind'; title: string; at: number; repeat?: 'daily' }
+
+const cn = ['零','一','二','三','四','五','六','七','八','九']
+function number(raw: string) {
+  if (raw === '两') return 2
+  if (/^零[一二三四五六七八九]$/.test(raw)) return cn.indexOf(raw[1])
+  if (/^\d+$/.test(raw)) return Number(raw)
+  const [tens, units, ...extra] = raw.split('十')
+  if (extra.length || tens.length > 1 || units?.length > 1) return NaN
+  if (!raw.includes('十')) return cn.indexOf(tens)
+  return (tens ? cn.indexOf(tens) : 1) * 10 + (units ? cn.indexOf(units) : 0)
+}
+
+/** Drafts only. Unclear time, missing title or multi-step requests stay in the conversation. */
+export function localDraft(text: string, now: number): LocalDraft | null {
+  const source = text.trim()
+  if (!source || source.length > 4100) return null
+  const note = source.match(/^(?:(?:请)?(?:帮我)?(?:随手记|记一笔|记个笔记|记下这段|记一下)(?:[：:，,\s]+|(?=\S))|(?:note|take a note)[:\s]+)([\s\S]+)$/i)
+  if (note?.[1].trim() && note[1].trim().length <= 4000) {
+    if (/提醒我|然后|并且|再帮|\bremind me\b/i.test(note[1])) return null
+    return { panel: 'note', title: note[1].trim() }
+  }
+  if (source.length > 256 || /[?？\r\n]|然后|并且|再帮|如果|是否|取消|改为|改成|不要/.test(source)) return null
+  const english = source.match(/^remind me in (\d{1,3}) (minutes?|hours?) (?:to )?(.+)$/i)
+  if (english) {
+    const [, amount, unit, body] = english
+    const title = body.trim()
+    const minutes = Number(amount) * (/^h/i.test(unit) ? 60 : 1)
+    if (!title || title.length > 200 || !minutes || minutes > 43200 || /\b(?:then|and|remind me)\b/i.test(title)) return null
+    return { panel: 'remind', title, at: now + minutes * 60_000 }
+  }
+  const match = source.replace(/^(?:请)?(?:帮我)?/, '')
+    .replace(/^(?<prefix>提醒我)?\s*半个?小时后/, '$<prefix>30分钟后')
+    .replace(/^(?<prefix>提醒我)?\s*一刻钟后/, '$<prefix>15分钟后')
+    .match(/^(提醒我)?\s*(?:(\d{1,3}|[一二两三四五六七八九十]{1,3})(分钟|个?小时)后|(今天|明天|后天|每天|明早|今晚|明晚)?\s*(上午|下午|早上|晚上|中午|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:点(半|一刻|三刻|零[一二三四五六七八九]分|[一二三四五六七八九十]{1,3}分|[0-5]?\d分?)?|[:：]([0-5]\d)))\s*[，, ]*(提醒我)?\s*(.+)$/)
+  if (!match || !!match[1] === !!match[9]) return null
+  const [, , amount, unit, day, period, hour, minute, digits, , body] = match
+  const title = body.trim()
+  if (!title || title.length > 200 || title.includes('提醒我') || /^(?:\d+分?|[零一二三四五六七八九十]+分|分钟?后|[:：])/u.test(title)) return null
+  if (amount) {
+    const value = number(amount)
+    if (!Number.isFinite(value) || value < 1 || value > 720) return null
+    return { panel: 'remind', title, at: now + value * (unit === '分钟' ? 60_000 : 3_600_000) }
+  }
+  let h = number(hour)
+  const m = minute === '半' ? 30 : minute === '一刻' ? 15 : minute === '三刻' ? 45
+    : number(digits || minute?.replace('分', '') || '0')
+  if (!Number.isInteger(h) || h < 0 || h > 23 || !Number.isInteger(m) || m < 0 || m > 59) return null
+  if (day && ['明早','今晚','明晚'].includes(day) && period) return null
+  const part = period || (day === '明早' ? '早上' : day === '今晚' || day === '明晚' ? '晚上' : '')
+  if (part === '下午' || part === '晚上' || part === '中午') {
+    if (h < 1 || h > 12 || (part === '晚上' && h === 12) ||
+      (part === '中午' && ![11, 12, 1].includes(h))) return null
+    if (h !== 12 && !(part === '中午' && h === 11)) h += 12
+  } else if (part) {
+    if (h > 12 || (h === 12 && part !== '凌晨')) return null
+    if (h === 12) h = 0
+  }
+  const date = new Date(dayStart(now, day === '后天' ? 2 : day?.startsWith('明') ? 1 : 0))
+  date.setHours(h, m, 0, 0)
+  if (date.getHours() !== h || date.getMinutes() !== m) return null
+  if (date.getTime() <= now && day !== '每天') return null
+  if (date.getTime() <= now) date.setDate(date.getDate() + 1)
+  return { panel: 'remind', at: date.getTime(), title, repeat: day === '每天' ? 'daily' : undefined }
+}

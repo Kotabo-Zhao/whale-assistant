@@ -1,0 +1,96 @@
+import { describe, expect, it, vi } from 'vitest'
+import type { RuntimeBridge } from '../platform/types'
+import { createReminder, localInput, organize, parseDayBook, relativeTime } from './daybook'
+import { localDraft } from './localDraft'
+import { saveLocal } from './localSave'
+
+const now = new Date(2026, 11, 31, 10, 25).getTime()
+const tomorrow = (hour: number, minute: number) => new Date(2027, 0, 1, hour, minute).getTime()
+
+describe('local assistant drafts', () => {
+  it.each([
+    ['半小时后提醒我出发', 30],
+    ['提醒我半个小时后出发', 30],
+    ['一刻钟后提醒我出发', 15],
+    ['请帮我二十五分钟后提醒我出发', 25],
+    ['提醒我两个小时后出发', 120],
+    ['Remind me in 2 hours to 出发', 120],
+    ['remind me in 1 minute 出发', 1],
+  ] as const)('prepares a relative time for %s', (request, minutes) => {
+    expect(localDraft(request, now)).toEqual({ panel: 'remind', title: '出发', at: now + minutes * 60_000 })
+  })
+
+  it.each([
+    ['明天下午三点二十五分提醒我带伞', 15, 25],
+    ['提醒我明早九点零五分带伞', 9, 5],
+    ['明天中午十二点一刻，提醒我带伞', 12, 15],
+    ['明晚八点三刻提醒我带伞', 20, 45],
+    ['提醒我明天凌晨十二点半带伞', 0, 30],
+    ['明天16：35提醒我带伞', 16, 35],
+  ] as const)('resolves a local calendar date for %s', (request, hour, min) => {
+    expect(localDraft(request, now)).toMatchObject({ panel: 'remind', title: '带伞', at: tomorrow(hour, min) })
+  })
+
+  it('advances a daily reminder but never rolls an expired one-off silently into tomorrow', () => {
+    expect(localDraft('每天早上九点提醒我喝水', now)).toMatchObject({ repeat: 'daily', at: tomorrow(9, 0) })
+    expect(localDraft('今天早上九点提醒我喝水', now)).toBeNull()
+    expect(localDraft('请帮我记一下：地铁口见' + '\n带好相机', now)).toEqual({ panel: 'note', title: '地铁口见\n带好相机' })
+  })
+
+  it.each([
+    '提醒我9点74分订票', '明天25点提醒我出发', '提醒我明天中午七点吃饭', '明天09:65提醒我去学校',
+    '0分钟后提醒我下楼', '取消明天八点提醒我取件', '明天早上七点提醒我开会，然后给同事发消息',
+    '记一下七点提醒我开会', '如果下雨明天九点提醒我带伞', '明天九点开会', '明天上午提醒我', '提醒我明天九点',
+    'remind me in 0 minutes to do it', 'remind me in 15 minutes to pack and call the clinic',
+  ])('leaves unclear or compound requests to the conversation: %s', request => {
+    expect(localDraft(request, now)).toBeNull()
+  })
+})
+
+describe('the personal agenda', () => {
+  it('keeps the next appointment distinct from higher priority decisions and history', () => {
+    const at = now + 60_000
+    const book = parseDayBook({
+      reminders: [{ id: 'r', title: ' Bring an umbrella ', at }, { id: 'r', title: 'Duplicate', at },
+        { id: 'old', title: 'Earlier', at: now - 60, state: 'delivered' }],
+      tasks: [{ id: 't', title: 'Closed', state: 'done' }], routines: [],
+      errands: [{ id: 'e', title: 'Confirm', state: 'approval' }],
+      updates: [{ id: 'u', title: 'News', at: now }],
+      notifications: 'READY',
+    })
+    const original = [...book.entries]
+    const plan = organize(book, now)
+    expect(book.issues).toEqual([])
+    expect(book.entries).toEqual(original)
+    expect(plan.all.map(row => row.id)).toEqual(['e', 'r', 'u'])
+    expect(plan.decisions.map(row => row.id)).toEqual(['e'])
+    expect(plan.next?.title).toBe('Bring an umbrella')
+    expect(plan.today).toEqual([plan.next])
+  })
+
+  it('puts incomplete sources in issues, preserving the readable ones', () => {
+    const book = parseDayBook({ reminders: [null, { id: 'r', title: 'Read' }], tasks: 'bad' })
+    expect(book.issues).toContain('reminders')
+    expect(book.issues).toContain('tasks')
+    expect(book.entries).toHaveLength(1)
+    expect(book.notifications).toBe('UNAVAILABLE')
+  })
+
+  it('validates local dates before writing and maps Sunday to ISO weekday 7', () => {
+    expect(createReminder(' Test ', '2027-01-03T15:10', 'weekly', now))
+      .toEqual({ text: 'Test', operation: 'recurringAdd', hour: 15, minute: 10, weekday: 7 })
+    expect(createReminder('Test', '2027-02-30T12:00', 'once', now)).toBeNull()
+    expect(createReminder('Test', localInput(now), 'once', now)).toBeNull()
+    expect(createReminder('Test', localInput(tomorrow(9, 5)), 'once', now)?.at).toBe(tomorrow(9, 5))
+    expect(relativeTime(tomorrow(9, 5), now, false)).toBe('明天 09:05')
+  })
+
+  it('does not duplicate a write after losing its acknowledgement', async () => {
+    const companionDashboard = vi.fn().mockRejectedValue(new Error('transport closed'))
+    const bridge = { companionDashboard } as unknown as RuntimeBridge
+    const ack = await saveLocal(bridge, { operation: 'reminderAdd' }, 'saved', false)
+    expect(companionDashboard).toHaveBeenCalledTimes(1)
+    expect(ack.ok).toBe(false)
+    expect(ack.text).toContain('核对')
+  })
+})

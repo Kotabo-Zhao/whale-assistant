@@ -439,6 +439,7 @@ describe('project commands', () => {
     const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
     fireEvent.change(input, { target: { value: 'Harbor battery' } })
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
+    fireEvent.click(screen.getByRole('button', { name: '更多' }))
     fireEvent.click(screen.getByRole('button', { name: '自主执行' }))
     expect(input.value).toBe('/execute Harbor battery')
     expect(mockChat).not.toHaveBeenCalled()
@@ -449,6 +450,7 @@ describe('project commands', () => {
     const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
     fireEvent.change(input, { target: { value: 'Cedar budget=96' } })
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
+    fireEvent.click(screen.getByRole('button', { name: '更多' }))
     fireEvent.click(screen.getByRole('button', { name: '项目推演' }))
     fireEvent.click(screen.getByRole('button', { name: '记住约束' }))
     expect(input.value).toBe('/pin Cedar budget=96')
@@ -474,6 +476,7 @@ describe('project commands', () => {
     const input = screen.getByLabelText<HTMLTextAreaElement>('输入消息')
     fireEvent.change(input, { target: { value: '@timer 注入测试草稿' } })
 
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     expect(await screen.findByRole('dialog', { name: '发起任务' })).toBeTruthy()
     expect(screen.getByLabelText<HTMLInputElement>('项目名称').value).toBe('Daily')
@@ -486,6 +489,7 @@ describe('project commands', () => {
     expect(mockChat).not.toHaveBeenCalled()
 
     // 重新打开，校验 Unicode 项目名合法性与非法字符提示，并确认防注入 @ -> ＠
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     const projectInput = screen.getByLabelText<HTMLInputElement>('项目名称')
     fireEvent.change(projectInput, { target: { value: 'bad name!' } })
@@ -521,6 +525,7 @@ describe('project commands', () => {
     fireEvent.change(fileInput, { target: { files: [sampleFile] } })
     await waitFor(() => expect(screen.getByText('note.txt')).toBeTruthy())
 
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
     expect(screen.getByText('仅推演 · 最多7次模型调用')).toBeTruthy()
@@ -530,6 +535,7 @@ describe('project commands', () => {
     // 关闭面板并移除附件后再正常发起 /mission
     fireEvent.click(screen.getByRole('button', { name: '取消' }))
     fireEvent.click(screen.getByRole('button', { name: '移除文档' }))
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并推演' }))
@@ -566,6 +572,7 @@ describe('project commands', () => {
     } as unknown as RuntimeBridge
 
     render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     fireEvent.click(screen.getByRole('button', { name: '设备体检' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
@@ -580,7 +587,8 @@ describe('project commands', () => {
     })
 
     // 发送中禁止重复打开任务面板
-    expect(screen.getByRole('button', { name: '任务' }).hasAttribute('disabled')).toBe(true)
+    expect(screen.getByRole('button', { name: '快捷指令' })).toBeDisabled()
+    expect(screen.queryByRole('button', { name: '任务' })).not.toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: '停止任务' }))
     expect(cancelMock).toHaveBeenCalledTimes(1)

@@ -23,10 +23,10 @@ describe('ThinkingIntensitySettings', () => {
     setThinkingEffort.mockImplementation((effort: string) => Promise.resolve({ effort }))
   })
 
-  it('shows high as the selected default and persists a new level', async () => {
+  it('shows automatic as the selected default and persists a new level', async () => {
     render(<ThinkingIntensitySettings />)
-    const high = await screen.findByRole('radio', { name: /高强度/ })
-    expect(high).toHaveAttribute('aria-checked', 'true')
+    const auto = await screen.findByRole('radio', { name: /自动选择/ })
+    expect(auto).toHaveAttribute('aria-checked', 'true')
     await waitFor(() => expect(getThinkingEffort).toHaveBeenCalled())
     expect(window.localStorage.getItem(THINKING_EFFORT_STORAGE_KEY)).toBeNull()
     expect(screen.getByRole('radio', { name: /最强思考/ })).toHaveAttribute('aria-checked', 'false')
@@ -37,6 +37,23 @@ describe('ThinkingIntensitySettings', () => {
     })
     expect(setThinkingEffort).toHaveBeenCalledWith('max')
     expect(screen.getByRole('radio', { name: /最强思考/ })).toHaveAttribute('aria-checked', 'true')
+  })
+
+  it('clears a manual override in both stores and rolls it back on failure', async () => {
+    window.localStorage.setItem(THINKING_EFFORT_STORAGE_KEY, 'high')
+    getThinkingEffort.mockResolvedValue({ effort: 'high', saved: true })
+    render(<ThinkingIntensitySettings />)
+    const auto = await screen.findByRole('radio', { name: /自动选择/ })
+    setThinkingEffort.mockRejectedValueOnce(new Error('offline'))
+    fireEvent.click(auto)
+    expect(await screen.findByRole('alert')).toBeInTheDocument()
+    expect(window.localStorage.getItem(THINKING_EFFORT_STORAGE_KEY)).toBe('high')
+    expect(auto).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(auto)
+    await waitFor(() => expect(auto).toBeEnabled())
+    expect(setThinkingEffort).toHaveBeenLastCalledWith('auto')
+    expect(window.localStorage.getItem(THINKING_EFFORT_STORAGE_KEY)).toBeNull()
+    expect(auto).toHaveAttribute('aria-checked', 'true')
   })
 
   it('adopts the native preference and leaves the theme key alone', async () => {

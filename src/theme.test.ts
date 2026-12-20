@@ -12,6 +12,8 @@ import {
   THEME_STORAGE_KEY,
   TEXT_COLOR_STORAGE_KEY,
   applyTheme,
+  initializeAppearance,
+  readInterfaceStyle,
   clearCustomTextColor,
   isAccentMode,
   isThemeMode,
@@ -294,6 +296,44 @@ describe('index.html 首帧脚本与主题模块一致', () => {
  * `theme-color` 全都正确，只有真机上的状态栏会与界面不匹配。没有这条测试，
  * 回归会一路溜到用户眼前。
  */
+describe('升级时同时保留原生和 WebView 的外观偏好', () => {
+  beforeEach(() => { localStorage.clear() })
+  afterEach(() => { vi.restoreAllMocks(); localStorage.clear() })
+
+  it('fills missing choices before the first native theme write', async () => {
+    const { runtimeBridge } = await import('./platform/native')
+    vi.spyOn(runtimeBridge, 'getAppTheme').mockResolvedValue({ mode: 'dark', style: 'pixel' })
+    const sync = vi.spyOn(runtimeBridge, 'setAppTheme').mockResolvedValue(undefined)
+    await initializeAppearance()
+    expect(readThemeMode()).toBe('dark')
+    expect(readInterfaceStyle()).toBe('pixel')
+    expect(document.documentElement.dataset.theme).toBe('dark')
+    expect(sync).toHaveBeenCalledTimes(1)
+    expect(sync).toHaveBeenCalledWith('dark', 'pixel')
+  })
+
+  it('never overwrites an explicit preference, even if it changes during a read', async () => {
+    const { runtimeBridge } = await import('./platform/native')
+    vi.spyOn(runtimeBridge, 'getAppTheme').mockImplementation(() => {
+      localStorage.setItem(THEME_STORAGE_KEY, 'system')
+      return Promise.resolve({ mode: 'dark', style: 'phantom' })
+    })
+    localStorage.setItem('whale-interface-style', 'cute')
+    await initializeAppearance()
+    expect(readThemeMode()).toBe('system')
+    expect(readInterfaceStyle()).toBe('cute')
+  })
+
+  it('does not replace legacy selections with defaults when the read fails', async () => {
+    const { runtimeBridge } = await import('./platform/native')
+    vi.spyOn(runtimeBridge, 'getAppTheme').mockRejectedValue(new Error('unavailable'))
+    const sync = vi.spyOn(runtimeBridge, 'setAppTheme')
+    await initializeAppearance()
+    expect(localStorage.getItem(THEME_STORAGE_KEY)).toBeNull()
+    expect(sync).not.toHaveBeenCalled()
+  })
+})
+
 describe('主题模式同步给原生', () => {
   beforeEach(() => {
     window.localStorage.clear()
@@ -304,11 +344,11 @@ describe('主题模式同步给原生', () => {
     const spy = vi.spyOn(runtimeBridge, 'setAppTheme').mockResolvedValue(undefined)
     try {
       applyTheme('dark')
-      expect(spy).toHaveBeenCalledWith('dark', 'cute')
+      expect(spy).toHaveBeenCalledWith('dark', 'simple')
       // 关键：`system` 要原样传过去，让原生自己按系统深色现算。
       // 若这里传的是解析后的 light/dark，系统之后再切换深色，状态栏就不会跟随了。
       applyTheme('system')
-      expect(spy).toHaveBeenLastCalledWith('system', 'cute')
+      expect(spy).toHaveBeenLastCalledWith('system', 'simple')
     } finally {
       spy.mockRestore()
     }

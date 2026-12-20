@@ -1,12 +1,11 @@
 package io.deepseekharness.mobile.companion
 
-import android.content.Intent
 import android.os.SystemClock
 import android.webkit.WebView
 import androidx.test.core.app.ActivityScenario
 import androidx.test.platform.app.InstrumentationRegistry
 import io.deepseekharness.mobile.AppAuthenticationState
-import io.deepseekharness.mobile.HarnessActivity
+import io.deepseekharness.mobile.MainActivity
 import io.deepseekharness.mobile.R
 import io.deepseekharness.mobile.runtime.*
 import org.json.JSONObject
@@ -61,9 +60,11 @@ class MainQueueDeviceTest {
             val id=host.call("session/create",JSONObject().put("workspaceId",workspaceId)).getString("sessionId")
             host.call("session/prompt",JSONObject().put("sessionId",id).put("requestId",java.util.UUID.randomUUID().toString())
                 .put("mode","queue").put("content",org.json.JSONArray().put(JSONObject().put("type","text").put("text","请只回复数字1"))))
-            AppAuthenticationState.authorizeHarnessLaunch(access)
-            val intent=Intent(app,HarnessActivity::class.java).putExtra(HarnessActivity.EXTRA_SESSION_ID,id)
-            ActivityScenario.launch<HarnessActivity>(intent).use { scenario ->
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { screen ->
+                    AppAuthenticationState.authorizeHarnessLaunch(access)
+                    check(screen.openHarnessSurface(id)) { "主对话窗口未能打开" }
+                }
                 fun evaluate(script:String):String {
                     var value="";val done=CountDownLatch(1)
                     scenario.onActivity {

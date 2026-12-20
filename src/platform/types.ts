@@ -1,3 +1,4 @@
+import type { ThinkingPreference } from '../chat/thinkingIntensity'
 import type { SelfCheckOperation, SelfCheckReport } from '../runtimeSelfCheck'
 
 export type RuntimePhase =
@@ -1665,7 +1666,7 @@ export interface RuntimeBridge {
   whaleNativeChat: (request: WhaleNativeChatRequest) => Promise<WhaleNativeChatResult>
   /** 已保存的思考强度。旧桥接没有这条时，界面改用本机记录。 */
   getThinkingEffort?: () => Promise<{ effort: 'none' | 'low' | 'high' | 'max'; saved?: boolean }>
-  setThinkingEffort?: (effort: 'none' | 'low' | 'high' | 'max') => Promise<{ effort: 'none' | 'low' | 'high' | 'max' }>
+  setThinkingEffort?: (effort: ThinkingPreference) => Promise<{ effort: ThinkingPreference }>
   whaleNativeChatSteer?: (request: { requestId: string; message: string }) => Promise<{ ok: boolean; steered: boolean }>
   whaleNativeChatCancel?: (request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }) => Promise<{ ok: boolean }>
   addWhaleChatListener?: (listener: (event: WhaleNativeChatStreamEvent) => void) => Promise<ListenerHandle>
@@ -1673,6 +1674,7 @@ export interface RuntimeBridge {
   getVoiceConfig?: () => Promise<WhaleVoiceConfig>
   saveVoiceConfig?: (options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }) => Promise<WhaleVoiceConfig>
   testVoiceSpeak?: (text?: string) => Promise<{ ok: boolean }>
+  cancelVoiceRecording?: () => Promise<void>
   startVoiceRecording?: () => Promise<{ ok: boolean; error?: string }>
   stopVoiceRecording?: () => Promise<{ ok: boolean; text?: string; error?: string }>
   stopVoiceSpeaking?: () => Promise<{ ok: boolean }>
@@ -1694,6 +1696,7 @@ export interface RuntimeBridge {
    * 只传模式、不传「深/浅」：原生在 `system` 模式下要自己按 `uiMode` 现算，
    * 传结论会把某一刻的取值固化成用户的显式选择，之后系统再切就不跟随了。
    */
+  getAppTheme: () => Promise<{ mode?: AppThemeMode; style?: string }>
   setAppTheme: (mode: AppThemeMode, style?: 'simple' | 'cute' | 'phantom' | 'pixel') => Promise<void>
   /**
    * 把外壳主题同步给 DSH 页面（登记册 5.5）。

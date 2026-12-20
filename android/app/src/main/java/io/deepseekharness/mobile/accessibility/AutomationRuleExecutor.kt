@@ -91,7 +91,7 @@ internal object AutomationGateCodes {
  * 动作模型里的按键码 → 无障碍可达的全局动作名。
  *
  * 抽成纯函数是为了让「哪些按键真的发得出去」能被 JVM 单测锁住：无障碍服务注入按键只能走
- * `performGlobalAction`，可达的只有返回键与五个方向键（方向键需要 Android 12 及以上），
+ * `performGlobalAction`，可达的只有返回键与五个方向键（方向键需要 Android 13 及以上），
  * `TAB/SPACE/ENTER/DEL/ESC` 没有对应的全局动作（注入它们需要系统签名权限）。执行器在**发出动作之前**
  * 就用它把不可能的按键拦下来并如实回报，后端只负责把名字翻成系统常量、按版本判断可用性。
  */

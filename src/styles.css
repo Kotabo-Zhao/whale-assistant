@@ -1748,6 +1748,8 @@ button:disabled {
   margin-top: 4px;
 }
 
+.thinking-effort-options button:first-child { grid-column:1 / -1; }
+
 .thinking-effort-options button {
   display: flex;
   flex-direction: column;

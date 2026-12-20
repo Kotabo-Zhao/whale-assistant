@@ -91,12 +91,16 @@ internal class ForegroundTransfer(
         browser = requireNotNull(view.resolveActivity(pm)).packageName
         allowed(browser)
         check(foreground() in setOf(app.packageName,browser))
+        var dispatched = System.nanoTime()
         app.startActivity(view.setPackage(browser).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
         val seen = mutableSetOf<String>()
         val hits = JSONArray()
         for (turn in 0..plan.getInt("turns")) {
-            if (turn>0) action(browser,"scroll_forward")
-            service.awaitWindowSettled(System.nanoTime()) { guard(); false }
+            if (turn > 0) {
+                dispatched = System.nanoTime()
+                action(browser, "scroll_forward")
+            }
+            service.awaitWindowSettled(dispatched) { guard(); false }
             var lines = emptyList<String>()
             for (attempt in 0..3) {
                 allowed(browser)

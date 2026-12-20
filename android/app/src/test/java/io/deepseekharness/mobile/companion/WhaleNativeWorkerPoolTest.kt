@@ -19,15 +19,14 @@ class WhaleNativeWorkerPoolTest {
         val allowFinish = CountDownLatch(1)
 
         val returnedId = WhaleNativeWorkerPool.submit(title = "测试后台整理任务", id = id) {
-            started.countDown()
             WhaleNativeWorkerPool.updateProgress(id, round = 2, step = "正在执行工具：whale_knowledge_save", preview = "已整理第 2 节内容")
+            started.countDown()
             allowFinish.await(5, TimeUnit.SECONDS)
             "最终完成摘要：4 节全部写入资料库"
         }
 
         assertEquals(id, returnedId)
         assertTrue(started.await(5, TimeUnit.SECONDS))
-        Thread.sleep(60)
 
         val runningSnap = WhaleNativeWorkerPool.get(id)
         assertNotNull(runningSnap)
@@ -54,6 +53,32 @@ class WhaleNativeWorkerPoolTest {
         assertFalse(id in WhaleNativeWorkerPool.activeIds())
         assertTrue(WhaleNativeWorkerPool.recentSummaries(10).contains("测试后台整理任务"))
         assertTrue(WhaleNativeWorkerPool.remove(id))
+    }
+
+    @Test
+    fun terminalSnapshotPublishesTheResultAndCompletionTimeTogether() {
+        repeat(36) { round ->
+            val id = UUID.randomUUID().toString()
+            val expected = "第 ${round + 1} 项已经整理好"
+            WhaleNativeWorkerPool.submit(title = "结果与状态同步", id = id) {
+                WhaleNativeWorkerPool.updateProgress(id, preview = "还在整理")
+                expected
+            }
+            try {
+                val deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5)
+                var snapshot = checkNotNull(WhaleNativeWorkerPool.get(id))
+                while (snapshot.getString("state") != "completed" && System.nanoTime() < deadline) {
+                    Thread.yield()
+                    snapshot = checkNotNull(WhaleNativeWorkerPool.get(id))
+                }
+                assertEquals("completed", snapshot.getString("state"))
+                assertEquals(expected, snapshot.getString("summary"))
+                assertEquals("已完成", snapshot.getString("currentStep"))
+                assertTrue(snapshot.getLong("finishedAtMs") >= snapshot.getLong("startedAtMs"))
+            } finally {
+                WhaleNativeWorkerPool.remove(id)
+            }
+        }
     }
 
     @Test

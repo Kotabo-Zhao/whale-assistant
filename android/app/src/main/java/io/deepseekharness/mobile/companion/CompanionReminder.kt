@@ -68,6 +68,33 @@ internal class CompanionReminder(private val context: Context) {
         try { schedule(row) } catch (e: Exception) { row.put("state", "failed"); save(rows); throw e }
     }
 
+    fun editReviewed(id: String, expected: String, text: String, at: Long) = synchronized(lock) {
+        val rows = read()
+        val row = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == id }
+        requireNotNull(row)
+        require(row.toString() == expected && !row.optBoolean("linkedItem") && !row.optBoolean("entrust"))
+        require(text.isNotBlank() && text.length <= 200 && !CompanionStore.sensitive(text))
+        require(CompanionReminderPolicy.isFuture(at, System.currentTimeMillis()))
+        val original = rows.toString()
+        row.put("at", at).put("text", text.trim()).put("state", "scheduled")
+        save(rows)
+        try {
+            schedule(row)
+        } catch (e: Exception) {
+            save(JSONArray(original))
+            throw e
+        }
+    }
+
+    fun removeReviewed(id: String, expected: String) = synchronized(lock) {
+        val rows = read()
+        require((0 until rows.length()).any {
+            val row = rows.getJSONObject(it)
+            row.optString("id") == id && row.toString() == expected
+        }) { "提醒已变化，请刷新" }
+        remove(id)
+    }
+
     fun remove(id: String) = synchronized(lock) {
         val rows = read(); val kept = JSONArray()
         for (i in 0 until rows.length()) {

@@ -93,6 +93,8 @@ open class WhaleMemoryTileService : TileService() {
         if (isLocked) unlockAndRun { collect() } else collect()
     }
     protected open fun destination() = Intent(this, WhaleDirectCaptureActivity::class.java).setAction(WhaleDirectCaptureActivity.CLIPBOARD)
+    // Only API 34+ exposes the PendingIntent overload. Older tiles must use the Intent API.
+    @android.annotation.SuppressLint("StartActivityAndCollapseDeprecated")
     private fun collect() {
         val request = destination().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_MULTIPLE_TASK)
         if (Build.VERSION.SDK_INT >= 34) {

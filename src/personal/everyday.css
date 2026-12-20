@@ -1,0 +1,174 @@
+/* Shared tokens for screens migrated from the original compact theme. */
+:root[data-style=simple][data-theme] {
+  --bg:var(--t-paper);
+  --surface:var(--t-card);
+  --surface-raised:var(--t-card);
+  --surface-muted:var(--t-dew);
+  --surface-hover:var(--t-dew);
+  --surface-sunken:var(--t-paper);
+  --header-bg:var(--t-paper);
+  --nav-bg:var(--t-card);
+  --ink:var(--t-ink);
+  --muted:var(--t-mid);
+  --field-label:var(--t-mid);
+  --icon-muted:var(--t-mid);
+  --line:var(--t-line);
+  --line-alt:var(--t-line);
+  --line-strong:var(--t-fade);
+  --line-faint:var(--t-line);
+  --accent:var(--t-accent);
+  --accent-strong:var(--t-cta);
+  --accent-secondary:var(--t-ink);
+  --blue:var(--t-accent);
+  --blue-hover:var(--t-cta);
+  --blue-soft:var(--t-dew);
+  --blue-line:var(--t-line);
+  --ok:#108272;
+  --radius-control:15px;
+  --radius-inner:15px;
+  --radius-card:22px;
+}
+:root[data-keyboard-open=true] #root .tide-shell > .tide-bar { display:none !important; }
+:root[data-style=simple] #root .tide-shell {
+  font-family:var(--t-font);
+  color:var(--t-ink);
+}
+:root[data-style=simple] #root .tide-shell :is(.whale-chat-screen,.whale-chat-stream,.whale-composer-dock,.whale-chat-composer-wrap,.is-chat-main) {
+  background:var(--t-paper) !important; box-shadow:none !important; border:0 !important;
+  color:var(--t-ink); font-family:var(--t-font);
+}
+:root[data-style=simple] #root .tide-shell .whale-chat-screen { width:100%; margin:auto; padding:0 !important; }
+:root[data-style=simple] #root .whale-chat-screen .whale-chat-header {
+  border:0 !important; background:var(--t-paper) !important; padding:6px 13px 6px var(--t-pad) !important;
+  box-shadow:none !important; min-height:56px !important;
+}
+:root[data-style=simple] #root .whale-chat-brand-name {
+  color:var(--t-ink) !important; letter-spacing:-.3px !important; font:720 18px/1.4 var(--t-font) !important;
+}
+:root[data-style=simple] #root .whale-chat-header .whale-icon-chip {
+  padding:0 !important; width:42px !important; height:42px !important; display:grid; place-items:center;
+  color:var(--t-mid) !important; border:0 !important; border-radius:50% !important; background:none !important;
+}
+:root[data-style=simple] #root .whale-chat-header .whale-icon-chip:last-child { color:var(--t-accent) !important; }
+:root[data-style=simple] #root .whale-icon-chip svg { width:20px !important; height:20px !important; }
+:root[data-style=simple] #root .whale-chat-header .whale-icon-chip:is(.is-active,:active) { background:var(--t-dew) !important; }
+:root[data-style=simple] #root .whale-chat-screen .whale-chat-stream {
+  min-height:0; max-width:100%; padding:4px max(16px,calc((100% - 840px) / 2)) 10px !important;
+}
+:root[data-style=simple] #root .whale-chat-empty {
+  display:flex !important; flex-direction:column; align-items:center; justify-content:center;
+  width:100%; max-width:570px !important; min-height:100% !important; height:auto; gap:13px !important; padding:15px 3px !important; margin:0 auto;
+}
+:root[data-style=simple] #root .whale-chat-empty .whale-hero-stage {
+  position:relative; display:grid; place-items:center; padding:0 !important; margin:0 auto;
+  width:88px !important; height:88px !important; border-radius:50% !important;
+  background:none !important; box-shadow:none !important;
+}
+:root[data-style=simple] #root .whale-chat-empty .whale-hero-stage .tide-mark { box-shadow:0 12px 32px -10px #3465b332; }
+:root[data-style=simple] #root .whale-chat-empty h2 {
+  color:var(--t-ink) !important; letter-spacing:-.8px !important; padding:3px 0 6px; margin:0 !important;
+  font:740 clamp(21px,5vw,26px)/1.4 var(--t-font) !important;
+}
+:root[data-style=simple] #root .whale-chat-empty .tide-connect-chat { min-height:44px; font-size:14px; margin:0 0 6px; padding:0 25px; border-radius:22px; }
+:root[data-style=simple] #root .whale-msg-user .whale-msg-bubble {
+  border:0 !important; background:var(--t-cta) !important; color:white !important; border-radius:21px 21px 5px 21px !important; padding:12px 16px !important;
+}
+:root[data-style=simple] #root .whale-msg-assistant .whale-msg-bubble {
+  border:0 !important; background:var(--t-card) !important; color:var(--t-ink) !important; box-shadow:var(--t-shadow) !important;
+  border-radius:5px 21px 21px !important; padding:13px 17px !important;
+}
+:root[data-style=simple] #root .whale-msg-bubble { font-size:15px !important; line-height:1.7 !important; }
+:root[data-style=simple] #root .whale-chat-composer-wrap {
+  width:100%; max-width:870px; margin:auto; padding:6px 13px 12px !important;
+}
+:root[data-style=simple] #root .whale-chat-composer {
+  display:flex !important; align-items:flex-end; min-width:0; min-height:56px; padding:7px !important; gap:0 !important;
+  background:var(--t-card) !important; border:1px solid var(--t-line) !important; border-radius:27px !important;
+  box-shadow:var(--t-shadow) !important;
+}
+:root[data-style=simple] #root .whale-chat-composer:focus-within { border-color:var(--t-accent) !important; }
+:root[data-style=simple] #root .whale-chat-composer textarea {
+  padding:10px 5px !important; flex:1; min-width:0; min-height:42px; max-height:min(140px,30dvh); line-height:22px !important;
+  color:var(--t-ink) !important; background:none !important; font:400 15px/22px var(--t-font) !important;
+}
+:root[data-style=simple] #root .whale-chat-composer textarea::placeholder { color:var(--t-fade); opacity:1; }
+:root[data-style=simple] #root .whale-chat-composer button {
+  color:var(--t-mid) !important; display:grid; place-items:center; padding:0 !important; min-width:42px !important;
+  width:42px !important; height:42px !important; border:0 !important; background:none !important; border-radius:50% !important; box-shadow:none !important;
+}
+:root[data-style=simple] #root .whale-chat-composer button svg { width:21px !important; height:21px !important; }
+:root[data-style=simple] #root .whale-chat-composer button:is(.whale-send-btn,.whale-mic-btn) { background:var(--t-cta) !important; color:white !important; opacity:1 !important; }
+:root[data-style=simple] #root .whale-chat-composer button:is(.is-active,.whale-send-btn:disabled) { background:var(--t-dew) !important; color:var(--t-accent) !important; }
+:root[data-style=simple] #root .whale-chat-composer button:is(.is-stop,.is-recording) { color:white !important; background:#be3938 !important; }
+:root[data-style=simple] #root .whale-chat-composer .is-active svg { transform:rotate(45deg); }
+:root[data-style=simple] #root .whale-composer-assist {
+  display:flex; gap:7px; flex-wrap:wrap; width:100%; max-width:870px; margin:0 auto; max-height:min(203px,40dvh); overflow:auto;
+  padding:10px 16px; background:var(--t-paper) !important;
+}
+:root[data-style=simple] #root .whale-composer-assist .whale-assist-pill {
+  padding:9px 13px !important; color:var(--t-mid) !important; background:var(--t-card) !important; border:0 !important; border-radius:15px !important;
+  min-height:40px; font:550 13px/1.4 var(--t-font);
+}
+
+:root[data-style=simple] #root .account-workspace {
+  width:100%; max-width:860px; margin:0 auto; display:flex; flex-direction:column; gap:14px; padding:0;
+  color:var(--t-ink); font-family:var(--t-font);
+}
+:root[data-style=simple] #root .account-workspace > * { margin:0; flex-shrink:0; }
+:root[data-style=simple] #root .account-workspace .management-heading { display:flex; align-items:center; justify-content:space-between; min-height:48px; padding:5px 3px 0; }
+:root[data-style=simple] #root .account-workspace .management-heading h1 { margin:0; font:750 25px/1.4 var(--t-font); }
+:root[data-style=simple] #root .account-workspace .account-advanced-toggle {
+  border:0; background:transparent; color:var(--t-mid); box-shadow:none; border-radius:17px; padding:7px 10px;
+}
+:root[data-style=simple] #root .account-workspace .account-advanced-toggle[aria-expanded=true] { background:var(--t-dew); color:var(--t-accent); }
+:root[data-style=simple] #root .account-workspace .whale-signature { display:none; }
+:root[data-style=simple] #root .account-workspace .settings-search { border:1px solid var(--t-line); box-shadow:none; border-radius:17px; background:var(--t-card); margin:0; }
+:root[data-style=simple] #root .account-workspace .settings-search-go { background:var(--t-dew); color:var(--t-accent); border:0; box-shadow:none; border-radius:14px; }
+:root[data-style=simple] #root .account-workspace .account-sections {
+  width:100%; padding:4px; display:grid; gap:4px; grid-template-columns:1fr 1fr;
+  background:var(--t-dew); border-radius:19px; border:0;
+}
+:root[data-style=simple] #root .account-workspace .account-group-toggle {
+  background:transparent; border-radius:15px; border:0; color:var(--t-mid);
+  min-height:46px; padding:9px 5px; box-shadow:none; font:550 14px/1.4 var(--t-font);
+}
+:root[data-style=simple] #root .account-workspace .account-group-toggle[aria-expanded=true] {
+  background:var(--t-card); color:var(--t-accent); box-shadow:var(--t-shadow);
+}
+:root[data-style=simple] #root .account-workspace .management-list {
+  margin:0; padding:3px 16px; background:var(--t-card); box-shadow:var(--t-shadow); border:0; border-radius:22px;
+}
+:root[data-style=simple] #root .account-workspace .management-row {
+  background:transparent; margin:0; padding:13px 0; box-shadow:none; border:0; gap:13px;
+  border-radius:0; font-family:var(--t-font);
+}
+:root[data-style=simple] #root .account-workspace .management-row:not(:last-child) { border-bottom:1px solid var(--t-line); }
+:root[data-style=simple] #root .account-workspace .management-icon {
+  width:40px; height:40px; border-radius:14px; background:var(--t-dew); color:var(--t-accent); box-shadow:none;
+}
+:root[data-style=simple] #root .account-workspace .management-list .management-copy { gap:3px; }
+:root[data-style=simple] #root .account-workspace .management-copy small { color:var(--t-mid); font-size:13px; }
+:root[data-style=simple] #root .account-workspace .management-copy strong { color:var(--t-ink); font-size:15px; }
+.tide-quiet { color:var(--t-mid); background:var(--t-card); border-radius:19px; padding:0 17px; box-shadow:var(--t-shadow); }
+.tide-quiet summary { list-style:none; display:flex; gap:10px; padding:17px 0; align-items:center; font:580 14px/1.4 var(--t-font); }
+.tide-quiet summary::-webkit-details-marker { display:none; }
+.tide-quiet summary svg:first-child { color:var(--t-accent); }
+.tide-quiet summary svg:last-child { margin-left:auto; }
+.tide-quiet[open] summary svg:last-child { transform:rotate(90deg); }
+:root[data-style=simple] #root .tide-shell :is(.settings-section,.workspace-card,.workspace-dialog,.whale-a2ui-card,.whale-approval-card,.companion-card) {
+  border:1px solid var(--t-line) !important; border-radius:20px !important; box-shadow:var(--t-shadow) !important;
+}
+:root[data-style=simple] #root .tide-shell .button-primary { border-radius:15px !important; background:var(--t-cta) !important; color:#fff !important; border:none !important; }
+@media (max-width:355px) {
+  :root[data-style=simple] #root .whale-chat-composer-wrap { padding-left:6px !important; padding-right:6px !important; }
+  :root[data-style=simple] #root .whale-chat-composer button { min-width:38px !important; width:38px !important; }
+}
+@media (min-width:680px) {
+  :root[data-style=simple] #root .account-workspace {
+    display:grid; grid-template-columns:minmax(230px, .92fr) 1.3fr; align-content:start; align-items:start;
+    gap:14px 21px;
+  }
+  :root[data-style=simple] #root .account-workspace > * { grid-column:1; }
+  :root[data-style=simple] #root .account-workspace .settings-directory { grid-column:2; grid-row:1 / span 8; padding-top:6px; }
+  :root[data-style=simple] #root .account-workspace .account-autonomy-dock { grid-column:1 / -1; }
+}

@@ -27,8 +27,8 @@ function researchStatus(row: Entry) {
   }
 }
 
-export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active, revision, finish, recheck, proceed, recover, resolved }: {
-  bridge: RuntimeBridge, sessionIds: string, resume: (id: string) => void, draft: (text: string) => void, children?: ReactNode,
+export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children, active, revision, finish, recheck, proceed, recover, resolved }: {
+  bridge: RuntimeBridge, focusId?: string, sessionIds: string, resume: (id: string) => void, draft: (text: string) => void, children?: ReactNode,
   recover?: (id: string, token: string) => void, resolved?: (id: string, token: string) => void,
   active?: string, revision?: number, finish?: (id: string) => void, recheck?: (id: string, token?: string) => void, proceed?: (id: string) => void
 }) {
@@ -166,6 +166,19 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
       status('已存到下载目录 WhaleAssistant/' + result.fileName)
     } catch { status('未保存，请刷新后重试') }
   }
+  const container = useRef<HTMLDetailsElement>(null)
+  const revealed = useRef<string>()
+  useEffect(() => {
+    if (!focusId) { revealed.current = undefined; return }
+    const parent = container.current
+    if (!parent || revealed.current === focusId) return
+    const target = Array.from(parent.querySelectorAll<HTMLDetailsElement>('[data-errand]')).find(el => el.dataset.errand === focusId)
+    if (!target) return
+    revealed.current = focusId
+    parent.open = true
+    target.open = true
+    target.scrollIntoView?.({ block: 'nearest' })
+  }, [focusId, rows])
   if (active && !first) return null
   if (!rows.length && !captures.length) return children
   const needle = query.trim().toLowerCase()
@@ -176,7 +189,7 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
   }) : '时间待定'
   return <>
-    <details className={active ? 'whale-desk whale-desk-inline' : 'whale-desk'} onToggle={event => { if (!event.currentTarget.open) { search(''); setReading('') } }}>
+    <details ref={container} className={active ? 'whale-desk whale-desk-inline' : 'whale-desk'} onToggle={event => { if (!event.currentTarget.open) { search(''); setReading('') } }}>
       <summary>
         {first ? <>
           <small>{first.work?.state === 'approval' ? '等你确认' : first.work?.state === 'uncertain' ? '结果待核实' : first.link?.unread ? '等你决定' : first.link?.phase === 'foreground' ? '可继续复查' : first.link?.phase === 'ready' ? '已按新进展调整' : first.waitingFor ? first.waitingFor : first.execution ? executionLabel[first.execution.state] : first.research ? researchStatus(first) : first.work?.unread ? (first.operations ? '有办理结果' : '新稿已备好') : first.operations && first.work?.state === 'pending' ? '正在办理' : first.work?.state === 'pending' ? (first.work.scheduledAt ?? 0) > Date.now() ? '已安排复核' : '正在复核' : first.conflict ? '时间有冲突' : first.due && first.due < Date.now() ? '等你确认进展' : '正在跟进'} {((!first.execution && !first.research) || first.due > 0) && ' · ' + time(first)}</small>
@@ -200,7 +213,7 @@ export function WhaleDesk({ bridge, sessionIds, resume, draft, children, active,
       {list.map(r => {
         const revision = r.link?.phase === 'ready' ? r.link.revision : undefined
         const prior = r.execution?.result ?? r.work?.text ?? r.finalDraft ?? r.brief
-        return <details key={r.id} onToggle={event => {
+        return <details key={r.id} data-errand={r.id} onToggle={event => {
         if (event.currentTarget.open) acknowledge(r)
       }}>
         <summary>{r.work?.state === 'approval' ? '等你确认 · ' : r.work?.state === 'uncertain' ? '结果待核实 · ' : r.link?.unread ? '等你决定 · ' : r.research && r.state === 'open' ? researchStatus(r) + ' · ' : r.work?.unread ? (r.operations ? '办理结果 · ' : '新稿 · ') : r.state !== 'open' ? '已归档 · ' : r.conflict ? '时间冲突 · ' : ''}{!r.research || r.due ? time(r) : ''} {r.title}</summary>

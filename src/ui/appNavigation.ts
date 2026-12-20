@@ -1,4 +1,8 @@
 export type AppView =
+  | 'today'
+  | 'me'
+  | 'agenda'
+  | 'reminders'
   | 'conversation'
   | 'whale-chat'
   | 'harness'
@@ -30,10 +34,12 @@ export type AppView =
   | 'versions'
   | 'files'
 
-export type PrimaryDestination = 'conversation' | 'harness' | 'assistant-memory' | 'assistant-tasks' | 'tools' | 'settings'
+export type PrimaryDestination = 'today' | 'conversation' | 'harness' | 'assistant-memory' | 'assistant-tasks' | 'tools' | 'settings'
 
 /** 所有设置子页及工具页在两种导航中使用同一个归属。 */
 export function primaryDestination(view: AppView): PrimaryDestination {
+  if (view === 'today') return 'today'
+  if (view === 'agenda' || view === 'reminders') return 'assistant-tasks'
   if (view === 'conversation' || view === 'whale-chat' || view === 'sessions') return 'conversation'
   if (view === 'assistant-memory' || view === 'assistant-tasks') return view
   if (view === 'harness') return view

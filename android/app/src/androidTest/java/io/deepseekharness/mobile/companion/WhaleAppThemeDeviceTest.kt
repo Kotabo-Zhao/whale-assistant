@@ -94,7 +94,8 @@ class WhaleAppThemeDeviceTest {
                 assertEquals("conversation borders must follow family",JSONObject.quote(design.hex(design.line)),
                     js(requireNotNull(page),"getComputedStyle(document.body).getPropertyValue('--dsw-alias-border-l2').trim()"))
                 assertTrue("conversation motion stylesheet missing",js(requireNotNull(page),"document.getElementById('whale-family-design').textContent").contains("whale-surface-in"))
-                assertNull("separate native navigation must not exist",activity.findViewById<View>(io.deepseekharness.mobile.R.id.harness_tab_active))
+                val legacy = activity.resources.getIdentifier("harness_tab_active", "id", activity.packageName)
+                if (legacy != 0) assertNull("separate native navigation must not exist", activity.findViewById<View>(legacy))
                 capture(activity.window.decorView,"harness-$family-$mode")
                 inst.sendStatus(0,android.os.Bundle().apply{putString("harnessFamily","$family/$mode")})
             }

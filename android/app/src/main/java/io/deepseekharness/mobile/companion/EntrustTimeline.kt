@@ -119,7 +119,8 @@ internal object EntrustTimeline {
     }
 
     fun exportText(context: Context, body: String): JSONObject {
-        require(android.os.Build.VERSION.SDK_INT >= 29 && body.isNotBlank())
+        if (android.os.Build.VERSION.SDK_INT < 29) error("系统版本不支持直接导出到下载目录")
+        require(body.isNotBlank())
         val resolver = context.contentResolver
         val name = "Whale-${java.util.UUID.randomUUID().toString().take(8)}.txt"
         val uri = requireNotNull(resolver.insert(MediaStore.Downloads.EXTERNAL_CONTENT_URI, ContentValues().apply {

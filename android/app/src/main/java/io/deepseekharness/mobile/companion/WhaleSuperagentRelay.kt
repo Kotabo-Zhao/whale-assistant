@@ -80,6 +80,8 @@ internal object WhaleSuperagentRelay {
         }
     }
 
+    fun hasNotices(sessionId: String): Boolean = !sessionNotices[sessionId].isNullOrEmpty()
+
     fun drainNotices(sessionId: String = "whale-main"): List<String> {
         val list = sessionNotices[sessionId] ?: return emptyList()
         if (list.isEmpty()) return emptyList()

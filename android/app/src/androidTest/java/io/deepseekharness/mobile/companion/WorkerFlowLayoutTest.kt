@@ -27,8 +27,7 @@ class WorkerFlowLayoutTest {
         var originalStyle = "null"; var originalTheme = "null"
         try {
             until {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=事项]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
             originalStyle=js("document.documentElement.dataset.style"); originalTheme=js("document.documentElement.dataset.theme")
             js("""window.workerFlowOriginal=window.Capacitor.nativePromise;
@@ -41,7 +40,7 @@ class WorkerFlowLayoutTest {
                     return Promise.resolve({items,total:items.length,running:0,attention:1});
                   }
                   return window.workerFlowOriginal.apply(this,arguments);
-                };document.querySelector('button[aria-label=事项]').click();""")
+                };window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'assistant-tasks'}));""")
             until { js("!!document.querySelector('.worker-overview')") == "true" }
             until { js("document.querySelector('.worker-overview').innerText.includes('0')") == "true" }
             assertEquals("true",js("!!document.querySelector('.worker-card textarea')"))

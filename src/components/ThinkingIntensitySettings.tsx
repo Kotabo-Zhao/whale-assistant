@@ -1,19 +1,19 @@
 import { Brain } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
 import {
-  type ThinkingEffort,
+  type ThinkingPreference,
   explicitThinkingEffort,
   parseThinkingEffort,
-  readThinkingEffort,
-  saveThinkingEffort,
+  saveThinkingPreference,
 } from '../chat/thinkingIntensity'
 import { t } from '../i18n'
 import { runtimeBridge } from '../platform/native'
 
-const LEVELS: ReadonlyArray<{ id: ThinkingEffort; label: string; hint: string }> = [
+const LEVELS: ReadonlyArray<{ id: ThinkingPreference; label: string; hint: string }> = [
+  { id: 'auto', label: '自动选择', hint: '日常快答，难题多想一会儿' },
   { id: 'none', label: '关闭思考', hint: '不进行思考，直接回答' },
   { id: 'low', label: '低强度', hint: '简短想一下再回答' },
-  { id: 'high', label: '高强度', hint: '认真思考，这是当前默认' },
+  { id: 'high', label: '高强度', hint: '认真想清楚再回答' },
   { id: 'max', label: '最强思考', hint: '把思考拉到上限，回答更慢' },
 ]
 
@@ -22,7 +22,7 @@ const LEVELS: ReadonlyArray<{ id: ThinkingEffort; label: string; hint: string }>
  * 本机 localStorage 与原生偏好一起写，对话请求和后台任务读的是同一档。
  */
 export function ThinkingIntensitySettings() {
-  const [effort, setEffort] = useState<ThinkingEffort>(() => readThinkingEffort())
+  const [effort, setEffort] = useState<ThinkingPreference>(() => explicitThinkingEffort() ?? 'auto')
   const [failed, setFailed] = useState(false)
   const [pending, setPending] = useState(false)
   const chosen = useRef(false)
@@ -37,7 +37,7 @@ export function ThinkingIntensitySettings() {
       // 原生还没存过时，read() 也会报默认的高。不能把这个默认写回本机，
       // 否则下一次对话会把「没选过」变成「选了高」，桌宠短回复的旧行为就被改掉。
       if (result?.saved === true && parsed) {
-        saveThinkingEffort(parsed)
+        saveThinkingPreference(parsed)
         setEffort(parsed)
         return
       }
@@ -51,13 +51,13 @@ export function ThinkingIntensitySettings() {
     return () => { cancelled = true }
   }, [])
 
-  const choose = async (next: ThinkingEffort) => {
+  const choose = async (next: ThinkingPreference) => {
     chosen.current = true
     const previous = effort
     setFailed(false)
     setPending(true)
     setEffort(next)
-    if (!saveThinkingEffort(next)) {
+    if (!saveThinkingPreference(next)) {
       setEffort(previous)
       setFailed(true)
       setPending(false)
@@ -65,12 +65,10 @@ export function ThinkingIntensitySettings() {
     }
     try {
       const saved = await runtimeBridge.setThinkingEffort?.(next)
-      const parsed = parseThinkingEffort(saved?.effort)
-      if (parsed) {
-        saveThinkingEffort(parsed)
-        setEffort(parsed)
-      }
+      if (saved && saved.effort !== next) throw new Error('Preference not confirmed')
     } catch {
+      saveThinkingPreference(previous)
+      setEffort(previous)
       setFailed(true)
     } finally {
       setPending(false)
@@ -83,7 +81,7 @@ export function ThinkingIntensitySettings() {
         <span className="section-icon"><Brain size={19} /></span>
         <div>
           <h2 id="thinking-effort-settings">{t('思考强度')}</h2>
-          <p>{t('决定回答前想多久。默认是高强度，和现在的主对话一样。DeepSeek 没有单独的中档，中等会按高处理。')}</p>
+          <p>{t('默认自动平衡速度与用量，也可以选固定强度。')}</p>
         </div>
       </div>
       <div className="thinking-effort-options" role="radiogroup" aria-label={t('思考强度')}>

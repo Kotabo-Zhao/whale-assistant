@@ -32,11 +32,10 @@ class ToolWorkspaceFlowTest {
         var originalStyle = "null"; var originalTheme = "null"
         try {
             until {
-                inst.runOnMainSync { main.findViewById<android.view.View>(io.deepseekharness.mobile.R.id.harness_manage)?.takeIf { it.isShown }?.performClick() }
-                js("!!document.querySelector('button[aria-label=工具]')") == "true"
+                js(ManagementPages.ROOT_READY) == "true"
             }
             originalStyle=js("document.documentElement.dataset.style"); originalTheme=js("document.documentElement.dataset.theme")
-            js("document.querySelector('button[aria-label=工具]').click()")
+            js("window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'tools'}))")
             until { js("Array.from(document.querySelectorAll('.authored-tool-card')).some(b=>b.innerText.includes('界面验收：海星清单'))") == "true" }
             for (style in listOf("simple","cute")) for (mode in listOf("light","dark")) {
                 js("document.documentElement.dataset.style='$style';document.documentElement.dataset.theme='$mode';document.querySelector('.tool-creation-entry').scrollIntoView({block:'start'})")

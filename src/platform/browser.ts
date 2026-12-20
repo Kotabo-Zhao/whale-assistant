@@ -1,3 +1,4 @@
+import { dayPreview } from './dayPreview'
 import { validatePluginRequest } from './plugins'
 import type {
   AppUpdateChannel,
@@ -50,7 +51,7 @@ import type {
 import { ALWAYS_ALLOWED_ACCESSIBILITY_PACKAGES, DIAGNOSTIC_RETENTION_DEFAULT, MAX_STORAGE_DIRECTORIES, MODEL_PROVIDER_IDS } from './types'
 import { validateSelfCheckOperation, type SelfCheckOperation, type SelfCheckReport } from '../runtimeSelfCheck'
 import { assertMailboxSubdirectory, assertAccessibilityAutomationAction, assertAccessibilityAutomationAppConfigInput, assertAccessibilityAutomationRuleInput, assertAccessibilityPackageName, assertAccessibilityRuleId, assertAccessibilityRuleWriteMode, assertBooleanFlag, assertRuntimeVersionPinTarget, assertRuntimeVersionTarget, assertSessionId, assertStorageDirPath, validateAccessibilityPasswordInput, validateDeviceCommand, validateDeviceCommandParam, validateSettings, validateSettingsUpdate, validateRuntimeSource, validatePluginCleanupRequest } from './validation'
-import { explicitThinkingEffort, readThinkingEffort, saveThinkingEffort } from '../chat/thinkingIntensity'
+import { explicitThinkingEffort, readThinkingEffort, saveThinkingPreference } from '../chat/thinkingIntensity'
 
 const SETTINGS_KEY = 'dsh-mobile-settings-v1'
 /** 文档里的固定投递区路径；浏览器预览只用来**展示**，不声称它可用（见 getMailboxState）。 */
@@ -192,6 +193,7 @@ export function createBrowserBridge(): RuntimeBridge {
       : Promise.reject(new Error('不支持的应用语言')),
     // 浏览器预览没有窗口装饰可染色：如实按「已接受」返回，不做假的成功提示。
     // DOM 侧的主题落地由 src/theme.ts 自己完成，不经过这条桥。
+    getAppTheme: () => Promise.resolve({}),
     setAppTheme: mode => mode === 'system' || mode === 'light' || mode === 'dark'
       ? Promise.resolve()
       : Promise.reject(new Error('不支持的主题模式')),
@@ -564,7 +566,7 @@ export function createBrowserBridge(): RuntimeBridge {
     }),
     // 浏览器里没有可跳转的系统设置页；静默无操作，不抛错以免打断预览。
     openOverlaySettings: (): Promise<void> => Promise.resolve(),
-    companionDashboard: () => Promise.reject(new Error('浏览器预览不支持助手数据')),
+    companionDashboard: dayPreview(),
     openCompanionKnowledge: (): Promise<void> => Promise.reject(new Error('浏览器预览不支持原件详情')),
     exportCompanionBackup: () => Promise.reject(new Error('浏览器预览不支持备份')),
     openCompanionSettings: (): Promise<void> => Promise.reject(new Error('浏览器预览不支持助手设置')),
@@ -837,7 +839,7 @@ export function createBrowserBridge(): RuntimeBridge {
       return Promise.resolve({ effort: saved ?? readThinkingEffort(), saved: saved !== null })
     },
     setThinkingEffort: effort => {
-      const saved = saveThinkingEffort(effort)
+      const saved = saveThinkingPreference(effort)
       if (!saved) return Promise.reject(new Error('不支持的思考强度'))
       return Promise.resolve({ effort: saved })
     },

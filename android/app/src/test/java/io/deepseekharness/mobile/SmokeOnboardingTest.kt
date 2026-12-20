@@ -37,7 +37,9 @@ class SmokeOnboardingTest {
         assertTrue(account.contains("dsh-native-tab"))
         assertTrue(account.contains("detail:'settings'"))
         val chat = SmokeOnboarding.probeScript()
-        assertFalse(chat.contains("dsh-native-tab"))
+        assertTrue(chat.contains("dsh-native-tab"))
+        assertTrue(chat.contains("detail:'conversation'"))
+        assertTrue(account.contains(".tide-me"))
         assertFalse(chat.contains("detail:'settings'"))
         assertTrue(chat.contains("button.bottom-navigation-item"))
     }

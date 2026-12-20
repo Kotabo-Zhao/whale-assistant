@@ -148,6 +148,9 @@ internal object AutomationControlStore {
     fun apply(context: Context, action: AutomationControlAction): AutomationRuntime {
         val preferences = AutomationControlPreferences.from(context)
         val next = AutomationControlPolicy.next(preferences.read(), action)
+        if (action == AutomationControlAction.PAUSE || action == AutomationControlAction.EMERGENCY_STOP) {
+            GuideBridge.stopActive()
+        }
         preferences.write(next)
         return next
     }

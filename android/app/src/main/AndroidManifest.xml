@@ -2,6 +2,7 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.VIBRATE" />
     <!-- 用户主动点击桌宠语音键时录音，用于硅基流动免费 SenseVoiceSmall 语音识别。 -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <!-- 用户主动授权后，临时读取当日日历供本地简报显示。 -->
@@ -56,6 +57,7 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
 
     <queries>
+        <intent><action android:name="android.speech.RecognitionService" /></intent>
         <intent>
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
@@ -226,6 +228,7 @@
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
                 <action android:name="android.intent.action.USER_UNLOCKED" />
             </intent-filter>
         </receiver>
@@ -249,6 +252,11 @@
             android:theme="@style/AppTheme.Transparent" />
         <service android:name=".companion.WhaleScreenCollectService" android:exported="false"
             android:foregroundServiceType="mediaProjection" />
+        <service android:name=".accessibility.WhaleGuideTileService" android:exported="true"
+            android:label="随行助手" android:icon="@drawable/ic_overlay_ball"
+            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
+            <intent-filter><action android:name="android.service.quicksettings.action.QS_TILE" /></intent-filter>
+        </service>
         <service android:name=".companion.WhaleScreenTileService" android:exported="true"
             android:label="收藏这一屏" android:icon="@drawable/ic_overlay_ball"
             android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">

@@ -2,17 +2,23 @@
 
 [![Android 8.0+](https://img.shields.io/badge/Android-8.0%2B-3DDC84?logo=android&logoColor=white)](https://developer.android.com/)
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
-[![Kotlin](https://img.shields.io/badge/Kotlin-100%25%20Native-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
+[![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-0.6.0--whale.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-0.7.0--personal.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**运行在 Android 设备上的 100% 原生个人 Super Agent 与随身桌面萌宠。**  
-Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离线 ONNX 向量模型依赖，单 APK 约 63 MB），内嵌原生 **CPython 3.11（Chaquopy）** 与 **DeepSeek Harness** 核心工程防线，集成了 **127 项进程内原生工具**（18 项常驻下发，其余经意图排序搜索按需召回）、编程式工具调用（PTC）、**角色化多 Agent 小队协作与 3+1 并发后台 Worker**、动画 RPG 小队状态 HUD、自动收藏记忆与本机 SQLite 词法检索（支持可选接入云端 `/embeddings` 混合 RRF 检索）、**SoM 双模闭环无障碍极速控屏 v2**、远程 MCP（含 `tools` 与 `resources` 协议）/ Skill 扩展生态，以及支持双指无级缩放与右边缘拖拽收藏的原版「鲸鱼娘」悬浮桌宠——打开即聊，覆盖升级数据无损。
+**小鲸是 Android 上的个人助手。** 打开先看今天，说一句话就能记事、设提醒，或者接着处理上回的委托。用其他应用时，也可以叫小鲸指路，在确认后帮你点按。
+
+- 在首页输入「半小时后提醒我取件」，核对时间再保存。「＋」里可以随手记，也可以开启随行助手。
+- 用右上角的三个图标打开对话、安排和我的。长任务、资料库、工具与模型设置仍然可用。
+- 随行助手移植了 [Freefall 的部分控制逻辑](docs/FREEFALL_ANDROID.md)。遇到不确定的按钮、页面失效或需要本人判断时停下来。百词斩练习需单独同意，每轮最多五题。
+- [开发方案](docs/PERSONAL_AGENT.md) · [实测、限制和覆盖安装](docs/PERSONAL_VALIDATION.md) · [鲸鱼娘美术署名与使用限制](community/whale-art/NOTICE.md)
+
+<p align="center"><img src="docs/personal/home-light.webp" alt="今天，浅色界面" width="245" /> &nbsp; <img src="docs/personal/home-dark.webp" alt="今天，深色界面和待办提醒" width="245" /></p>
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `0.6.0-whale.1`（Lite 纯原生版，~63 MB） |
+| 应用版本 | `0.7.0-personal.1`（本地主版本号 149，CI 构建另计） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
@@ -20,9 +26,9 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 | 多 Agent 协作 | 5 职阶角色分工（军师 / 学者 / 工匠 / 圣骑 / 冒险者）+ 共享黑板（`whale_worker_board`，兼容 `put/write`、`get/read`）+ 5 角色 × 4 主题专属动画 HUD |
 | 界面主题 | `simple`（极简）/ `cute`（洛托姆水系图鉴）/ `phantom`（P5 怪盗红黑波普）/ `pixel`（16-Bit 像素幻想舞台 + 原生 Pixel Light/Dark 主题） |
 | 记忆与资料库 | **L1 核心记忆 + L2 知识资料库**分层架构 + `UnifiedRecallEngine` 多词拆解并行检索（SQLite WAL + 写时结构化分类 + L1/L2 双层薄地图 + 可选云端向量 RRF 融合） |
-| 语音引擎 | 界面精简为纯语音识别（STT）输入，默认离线调用 Android 原生 `SpeechRecognizer`；底层语音引擎保留本地 TTS 与可选硅基流动云端升级能力 |
-| 覆盖升级 | 每日构建固定 `whale-nightly-debug.keystore` + 递增 `versionCode`，支持无缝覆盖安装 |
-| 开源协议 | MIT（详见 [LICENSE](LICENSE)） |
+| 语音引擎 | 界面精简为纯语音识别（STT）输入，调用 Android 原生 `SpeechRecognizer`，联网情况由所选识别服务决定；底层语音引擎保留本地 TTS 与可选硅基流动云端升级能力 |
+| 覆盖升级 | 使用相同包名、相同签名及递增版本号，[先检查安装兼容性](android/README.md#签名策略覆盖安装一致性) |
+| 开源协议 | 代码见 [MIT](LICENSE)，第三方素材另见 [许可说明](THIRD_PARTY_NOTICES.md)，社区立绘限非商业使用 |
 
 ## 核心特性
 
@@ -82,7 +88,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 │  · simple / cute / phantom / pixel 四套风格 · 16-Bit 像素舞台     │
 │  · 动画 RPG 多 Agent 小队 HUD · App ↔ 桌宠双向同步 · 4 大设置分组 │
 └──────────────────────────▲───────────────────────────────────────┘
-                           │ MobileRuntimePlugin（140 个 Bridge 方法）
+                           │ MobileRuntimePlugin（142 个 Bridge 方法）
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│
@@ -98,7 +104,7 @@ Whale Assistant 采用纯原生 Lite 架构（零 PRoot / Ubuntu 容器、零离
 ## 安装与构建
 
 ### 直接安装（推荐）
-前往 [GitHub Releases](https://github.com/Kotabo-Zhao/whale-assistant/releases) 下载最新的 `whale-assistant-lite-*.apk` 直接安装或覆盖升级即可。
+前往 [GitHub Releases](https://github.com/Kotabo-Zhao/whale-assistant/releases) 查找已发布的 `whale-assistant-lite-*.apk`。本页描述源码功能，已发布版本可能不同。旧版若用本机调试证书签名，每日构建不能直接覆盖，请沿用原证书构建。不要为解决签名不一致而卸载旧版。
 
 ### 云端一键构建（零本地环境）
 若本机不想安装 Android SDK / NDK，只需在 GitHub 仓库的 **Actions → Daily Release** 手动触发 `daily-release.yml`（可选自定义 `tag_suffix`），CI 会自动完成前端构建、Lint、Vitest 单元测试、Android 单元测试并发布可安装的 Lite APK。
