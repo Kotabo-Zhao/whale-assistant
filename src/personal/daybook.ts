@@ -145,7 +145,7 @@ export function nextHour(now: number, hour: number, addDays = 0) {
   return date.getTime()
 }
 
-export function createReminder(text: string, value: string, repeat: 'once' | 'daily' | 'weekly', now: number) {
+export function createReminder(text: string, value: string, repeat: 'once' | 'daily' | 'weekly', now: number, originalTime?: number) {
   const date = new Date(value)
   const title = text.trim()
   if (!title || title.length > 200 || !Number.isFinite(date.getTime()) || localInput(date.getTime()) !== value) return null
@@ -153,7 +153,11 @@ export function createReminder(text: string, value: string, repeat: 'once' | 'da
     operation: 'recurringAdd', text: title, hour: date.getHours(), minute: date.getMinutes(),
     weekday: repeat === 'daily' ? 0 : date.getDay() || 7,
   }
-  return date.getTime() <= now + 10000 ? null : { operation: 'reminderAdd', text: title, at: date.getTime() }
+  // A minute-precision picker must not turn "in a minute" into two seconds at 12:34:58.
+  // Keep seconds only while the selection still represents the same local minute.
+  const at = originalTime !== undefined && Number.isSafeInteger(originalTime) && localInput(originalTime) === value
+    ? originalTime : date.getTime()
+  return at <= now + 10000 ? null : { operation: 'reminderAdd', text: title, at }
 }
 
 export function greeting(hour: number, en: boolean) {

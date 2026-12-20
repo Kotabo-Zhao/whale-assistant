@@ -14,19 +14,21 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
   const en = useLanguage() === 'en'
   const [text, setText] = useState(initial?.title ?? defaultTitle)
   const [now] = useState(Date.now)
-  const [at, setAt] = useState(() => localInput(initial?.at && initial.at > now ? initial.at : defaultTime ?? now + 1800000))
+  const firstTime = initial?.at && initial.at > now ? initial.at : defaultTime ?? now + 1800000
+  const [originalTime, setOriginalTime] = useState<number | undefined>(firstTime)
+  const [at, setAt] = useState(() => localInput(firstTime))
   const [repeat, setRepeat] = useState<Repeat>(initial?.kind === 'routines' ? (initial.weekday ? 'weekly' : 'daily') : defaultRepeat)
   const [invalid, setInvalid] = useState(false)
-  const update = (next: string) => { setAt(next); setInvalid(false) }
-  const presets: [string, number][] = [
-    [en ? 'In 15 min' : '15 分钟后', now + 900000],
-    [en ? 'In an hour' : '1 小时后', now + 3600000],
-    [en ? 'Tomorrow 9 am' : '明早 9 点', nextHour(now, 9, 1)],
+  const update = (next: string, exact?: number) => { setAt(next); setOriginalTime(exact); setInvalid(false) }
+  const presets: [string, () => number][] = [
+    [en ? 'In 15 min' : '15 分钟后', () => Date.now() + 900000],
+    [en ? 'In an hour' : '1 小时后', () => Date.now() + 3600000],
+    [en ? 'Tomorrow 9 am' : '明早 9 点', () => nextHour(Date.now(), 9, 1)],
   ]
   const showTime = repeat === 'once'
   const request = (event: FormEvent) => {
     event.preventDefault()
-    const plan = createReminder(text, at, repeat, Date.now())
+    const plan = createReminder(text, at, repeat, Date.now(), originalTime)
     if (!plan) { setInvalid(true); return }
     let data: Request = plan
     if (initial && initial.kind === 'tasks') {
@@ -47,7 +49,10 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
       <button type="button" key={value} aria-pressed={repeat === value} onClick={() => { setRepeat(value); setInvalid(false) }}>{schedule(value)}</button>)}</div>}
     {showTime ? <>
       <label>{en ? 'Date and time' : '哪天、几点'}<input type="datetime-local" required value={at} onChange={e => update(e.target.value)}/></label>
-      <div className="tide-chips">{presets.map(([label, time]) => <button type="button" key={label} onClick={() => update(localInput(time))}>{label}</button>)}</div>
+      <div className="tide-chips">{presets.map(([label, resolveTime]) => <button type="button" key={label} onClick={() => {
+        const time = resolveTime()
+        update(localInput(time), time)
+      }}>{label}</button>)}</div>
     </> : <div className="tide-form-row">
       {repeat === 'weekly' && <label>{en ? 'Day' : '星期'}<select value={new Date(at).getDay()} onChange={event => {
         const date = new Date(at)

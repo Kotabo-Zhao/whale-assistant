@@ -85,6 +85,16 @@ describe('the personal agenda', () => {
     expect(relativeTime(tomorrow(9, 5), now, false)).toBe('明天 09:05')
   })
 
+  it('preserves the full relative interval across a minute boundary and respects manual edits', () => {
+    const start = now + 58_000
+    const draft = localDraft('一分钟后提醒我出发', start)
+    if (draft?.panel !== 'remind') throw new Error('expected a reminder')
+    expect(createReminder(draft.title, localInput(draft.at), 'once', start, draft.at)?.at).toBe(start + 60_000)
+    const changed = localInput(now + 120_000)
+    expect(createReminder(draft.title, changed, 'once', start, draft.at)?.at).toBe(now + 120_000)
+    expect(createReminder(draft.title, localInput(draft.at), 'once', draft.at, draft.at)).toBeNull()
+  })
+
   it('does not duplicate a write after losing its acknowledgement', async () => {
     const companionDashboard = vi.fn().mockRejectedValue(new Error('transport closed'))
     const bridge = { companionDashboard } as unknown as RuntimeBridge
