@@ -89,7 +89,7 @@ jobs:
         run: |
           if [ ! -f android/gradle/wrapper/gradle-wrapper.jar ]; then
             mkdir -p .wrapper-bootstrap
-            (cd .wrapper-bootstrap && gradle wrapper --no-daemon)
+            (cd .wrapper-bootstrap && touch settings.gradle && gradle wrapper --no-daemon)
             cp .wrapper-bootstrap/gradle/wrapper/gradle-wrapper.jar android/gradle/wrapper/gradle-wrapper.jar
             rm -rf .wrapper-bootstrap
           fi
@@ -97,7 +97,10 @@ jobs:
 
       - name: Run Android unit tests & build Lite APK
         working-directory: android
-        run: ./gradlew testDebugUnitTest -PwhaleVersionCode=$((148 + GITHUB_RUN_NUMBER)) assembleDebug --no-daemon
+        run: |
+          VERSION_CODE=$((10000 + GITHUB_RUN_NUMBER))
+          echo "VERSION_CODE=$VERSION_CODE" >> "$GITHUB_ENV"
+          ./gradlew testDebugUnitTest -PwhaleVersionCode="$VERSION_CODE" assembleDebug --no-daemon
 
       - name: Prepare release artifacts
         id: meta
@@ -113,9 +116,15 @@ jobs:
           mkdir -p release-out
           APK_SRC="android/app/build/outputs/apk/debug/app-debug.apk"
           APKSIGNER=$(find "${ANDROID_SDK_ROOT:-$ANDROID_HOME}/build-tools" -name apksigner 2>/dev/null | sort -V | tail -n 1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --verbose --print-certs "$APK_SRC"
+          "$APKSIGNER" verify --verbose --print-certs "$APK_SRC"
+          VERSION_NAME=$(node -p "require('./package.json').version")
+          PACKAGE=$("$(dirname "$APKSIGNER")/aapt" dump badging "$APK_SRC" | sed -n '1p')
+          EXPECTED="package: name='io.deepseekharness.mobile' versionCode='$VERSION_CODE' versionName='$VERSION_NAME'"
+          if [[ "$PACKAGE" != "$EXPECTED"* ]]; then
+            echo "::error::Unexpected APK metadata. Expected $EXPECTED, found $PACKAGE"
+            exit 1
           fi
+          echo "VERSION_NAME=$VERSION_NAME" >> "$GITHUB_ENV"
           APK_NAME="whale-assistant-lite-${DATE_TAG}-${SHORT_SHA}.apk"
           cp "$APK_SRC" "release-out/${APK_NAME}"
           (cd release-out && sha256sum "${APK_NAME}" > SHA256SUMS.txt)
@@ -129,10 +138,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG="${{ steps.meta.outputs.tag }}"
-          TITLE="Whale Assistant Daily Build (${{ steps.meta.outputs.date }} · ${{ steps.meta.outputs.sha }})"
+          TITLE="Whale Assistant $VERSION_NAME Daily Build (${{ steps.meta.outputs.date }} · ${{ steps.meta.outputs.sha }})"
           NOTES=$(cat <<EOF
           ## 鲸鱼助手每日自动构建（Lite 纯原生版）
 
+          - **应用版本**：$VERSION_NAME（versionCode $VERSION_CODE）
           - **构建日期**：${{ steps.meta.outputs.date }}（北京时间）
           - **提交版本**：\`${{ steps.meta.outputs.sha }}\`
           - **安装包**：\`${{ steps.meta.outputs.apk }}\`（Kotlin + 内嵌 CPython 的原生 APK）
@@ -147,7 +157,7 @@ jobs:
             gh release edit "$TAG" --title "$TITLE" --notes "$NOTES"
           else
             gh release create "$TAG" release-out/* \
-              --title "$TITLE" \
+              --target "$GITHUB_SHA" --title "$TITLE" \
               --notes "$NOTES" \
               --prerelease
           fi

@@ -162,8 +162,14 @@ android {
         applicationId 'io.deepseekharness.mobile'
         minSdk 26
         targetSdk 35
-        versionCode ((project.findProperty('whaleVersionCode')?.toString()?.toInteger()) ?: 149)
-        versionName '0.7.0-personal.1'
+        // Daily 1.0.0 shipped as 10250. Reject stale CI overrides as well as local downgrades.
+        def baselineCode = 10261
+        def requestedCode = project.findProperty('whaleVersionCode')?.toString()?.toInteger()
+        if (requestedCode != null && requestedCode < baselineCode) {
+            throw new GradleException("whaleVersionCode must be at least $baselineCode for in-place upgrades")
+        }
+        versionCode (requestedCode ?: baselineCode)
+        versionName '1.0.1'
 
         buildConfigField 'String', 'DEFAULT_MANIFEST_URL', envBuildValue('DSH_RUNTIME_MANIFEST_URL')
         buildConfigField 'String', 'DEFAULT_MANIFEST_SHA256', envBuildValue('DSH_RUNTIME_MANIFEST_SHA256')

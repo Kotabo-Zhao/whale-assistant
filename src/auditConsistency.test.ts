@@ -100,12 +100,25 @@ describe('audit copy matches the code', () => {
   it('keeps the version badge, license line, and gitleaks title on Whale Assistant', () => {
     const version = read('android/app/build.gradle').match(/versionName\s+'([^']+)'/)?.[1]
     expect(version).toBeTruthy()
+    expect(JSON.parse(read('package.json')).version).toBe(version)
+    expect(read('docs/RELEASE_CHECKLIST.md')).toContain(version!)
     expect(read('README.md')).toContain('Version-' + version!.replaceAll('-', '--'))
     expect(read('android/README.md')).toContain(version!)
     expect(read('docs/ARCHITECTURE.md')).toContain(version!)
     expect(read('LICENSE')).toContain('Copyright (c) 2026 Whale Assistant contributors')
     expect(read('LICENSE')).not.toContain('DeepSeek Harness Mobile contributors')
     expect(read('.gitleaks.toml')).toContain('title = "Whale Assistant"')
+  })
+
+  it('keeps daily and local upgrades above the shipped 1.0.0 APK across branches', () => {
+    const gradle = read('android/app/build.gradle')
+    const workflow = read('.github/workflows/daily-release.yml')
+    const baseline = Number(gradle.match(/def baselineCode = (\d+)/)?.[1])
+    expect(baseline).toBeGreaterThan(10250)
+    expect(gradle).toContain('requestedCode < baselineCode')
+    expect(workflow).toContain('VERSION_CODE=$((10000 + GITHUB_RUN_NUMBER))')
+    expect(workflow).toContain('-PwhaleVersionCode="$VERSION_CODE"')
+    expect(workflow).toContain("versionCode='$VERSION_CODE' versionName='$VERSION_NAME'")
   })
 
   it('documents why cleartext stays on and names the four interface styles', () => {

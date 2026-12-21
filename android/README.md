@@ -1,6 +1,6 @@
 # Android 原生工程说明
 
-本目录是 **Whale Assistant（鲸鱼助手 `0.7.0-personal.1`）** 的 Capacitor 7 + Kotlin + Chaquopy Android 工程。目标 SDK 为 **API 35**，最低支持 **Android 8.0（API 26）**，仅打包 `arm64-v8a`。
+本目录是 **Whale Assistant（鲸鱼助手 `1.0.1`）** 的 Capacitor 7 + Kotlin + Chaquopy Android 工程。目标 SDK 为 **API 35**，最低支持 **Android 8.0（API 26）**，仅打包 `arm64-v8a`。
 
 当前发布形态是单一 APK：内嵌原生 **CPython 3.11（Chaquopy）** 与全部 Kotlin Super Agent 内核，不打包 PRoot 或 Ubuntu `rootfs.bundle`。包体大小随签名、依赖版本与构建方式而变。
 
@@ -39,7 +39,7 @@ pnpm run android:build:lite
 
 包名固定为 `io.deepseekharness.mobile`（`app/build.gradle` 的 `applicationId`）。
 
-1. **每日构建 / Debug（`whaleNightly`）**：未配置团队签名时，`debug` 变体默认使用仓库内置的固定测试密钥库 `android/app/whale-nightly-debug.keystore`，配合递增 `whaleVersionCode`（CI 使用 `148 + GITHUB_RUN_NUMBER`），可覆盖同一证书且版本号更低的安装。历史本机调试版与团队版可能使用不同签名。
+1. **每日构建 / Debug（`whaleNightly`）**：未配置团队签名时，`debug` 变体默认使用仓库内置的固定测试密钥库 `android/app/whale-nightly-debug.keystore`，配合递增 `whaleVersionCode`（CI 使用 `10000 + GITHUB_RUN_NUMBER`），可覆盖同一证书且版本号更低的安装。历史本机调试版与团队版可能使用不同签名。
 2. **正式 Release（团队签名，fail-closed）**：
    - 本地：在 `android/keystore.properties` 配置团队密钥库（模板见 `keystore.properties.example`，密钥库与密码严禁提交 Git）。
    - CI：通过环境变量 `DSH_KEYSTORE_BASE64` 与 `DSH_KEYSTORE_PASSWORD` 注入。
@@ -53,7 +53,7 @@ pnpm run android:build:lite
 - `./gradlew :app:assembleDebug -PwhaleLocalUpgrade=true` 沿用本机 Android SDK 的 debug 签名。需要原来签名时使用的密钥库，换一台机器重新生成的密钥通常不同。
 - `./gradlew :app:assembleDebug -PwhalePersonalSandbox=true` 单独安装到 `io.deepseekharness.mobile.personal`，与正式包数据隔离。两个构建参数不能同时开启。
 
-默认版本号为 149。设备版本更高时可另设 `-PwhaleVersionCode=<更大整数>`。以下命令在仓库根目录运行，要求设置 `ANDROID_HOME`，并准备 JDK、platform-tools 与 build-tools。检查时只临时读取已装应用的 APK，不读取应用内的私有数据。
+默认版本码为 10261，沿用 1.0.0（10250）的版本码序列。设备版本更高时可另设 `-PwhaleVersionCode=<更大整数>`。以下命令在仓库根目录运行，要求设置 `ANDROID_HOME`，并准备 JDK、platform-tools 与 build-tools。检查时只临时读取已装应用的 APK，不读取应用内的私有数据。
 
 ```sh
 python scripts/whale-upgrade.py android/app/build/outputs/apk/debug/app-debug.apk --serial DEVICE_SERIAL
