@@ -3,6 +3,7 @@ import { CheckCircle2, CircleDot, RefreshCw, Trash2, XCircle } from 'lucide-reac
 import { runtimeBridge } from '../platform/native'
 import { companionRows, type CompanionRequest, type CompanionRow } from '../platform/companion'
 import './AssistantTasks.css'
+import { WorkerLedger } from './WorkerLedger'
 import { AssistantBriefings } from './AssistantBriefings'
 
 type TaskState = 'candidate' | 'open' | 'done' | 'cancelled'
@@ -24,7 +25,7 @@ const localDateTime = (at = Date.now() + 60 * 60 * 1000): string => {
 
 /** User-facing task ledger backed by the same rows the Agent reads; it never fabricates tasks. */
 export function AssistantTasks({ onOpenSession }: { onOpenSession?: (id: string) => void }) {
-  const [section, setSection] = useState<'briefings' | 'todo'>(onOpenSession ? 'briefings' : 'todo')
+  const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession ? 'briefings' : 'todo')
   const [items, setItems] = useState<CompanionRow[]>([])
   const [filter, setFilter] = useState<TaskState | 'all'>('all')
   const [loading, setLoading] = useState(true)
@@ -118,9 +119,10 @@ export function AssistantTasks({ onOpenSession }: { onOpenSession?: (id: string)
       <p>{section === 'briefings' ? '交代给小鲸的事，有进展时会在这里告诉你。' : '核对从通知与资料中整理出的待办，安排提醒。'}</p></div>
       {section === 'todo' && <button className="icon-button" type="button" aria-label="刷新事项" disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}</header>
     {onOpenSession && <nav className="task-destinations" aria-label="事项工作区">
-      {([['briefings', '小鲸近况'], ['todo', '我的待办']] as const).map(([value, title]) =>
+      {([['briefings', '小鲸近况'], ['todo', '我的待办'], ['agents', '后台任务']] as const).map(([value, title]) =>
         <button key={value} type="button" aria-pressed={section === value} onClick={() => setSection(value)}>{title}</button>)}
     </nav>}
+    {section === 'agents' && <WorkerLedger />}
     {section === 'briefings' && onOpenSession && <AssistantBriefings onOpenSession={onOpenSession} />}
     {section === 'todo' && <><h3>我的待办</h3>
     <div className="assistant-task-filters" role="tablist" aria-label="事项状态筛选">{states.map(state => <button key={state.id} type="button" role="tab" aria-selected={filter === state.id} onClick={() => setFilter(state.id)}>{state.label}</button>)}</div>

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState, type SetStateAction } from 'react'
 
 // Each async upload keeps the setter for the session where it started.
-// Keep drafts in memory only and discard them when a session is removed.
-export function useSessionDraft<T>(sessions: { id: string }[], id: string, empty: T) {
-  const [drafts, setDrafts] = useState(() => new Map<string, T>())
+// Hydrate once, then let the archive persist changes alongside the corresponding sessions.
+export function useSessionDraft<T>(sessions: { id: string }[], id: string, empty: T, initial?: Record<string, T>) {
+  const [drafts, setDrafts] = useState(() => new Map<string, T>(Object.entries(initial ?? {})))
   const update = useCallback((action: SetStateAction<T>) => {
     setDrafts(prev => {
       const next = new Map(prev)
@@ -15,7 +15,8 @@ export function useSessionDraft<T>(sessions: { id: string }[], id: string, empty
     })
   }, [id, empty])
   useEffect(() => {
-    const removed = [...drafts.keys()].filter(key => !sessions.some(session => session.id === key))
+    const live = new Set(sessions.map(session => session.id))
+    const removed = [...drafts.keys()].filter(key => !live.has(key))
     if (removed.length) setDrafts(prev => {
       const next = new Map(prev)
       removed.forEach(key => next.delete(key))

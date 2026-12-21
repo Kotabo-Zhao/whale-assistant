@@ -100,7 +100,7 @@ describe('audit copy matches the code', () => {
   it('keeps the version badge, license line, and gitleaks title on Whale Assistant', () => {
     const version = read('android/app/build.gradle').match(/versionName\s+'([^']+)'/)?.[1]
     expect(version).toBeTruthy()
-    expect(JSON.parse(read('package.json')).version).toBe(version)
+    expect(JSON.parse(read('package.json'))).toMatchObject({ version })
     expect(read('docs/RELEASE_CHECKLIST.md')).toContain(version!)
     expect(read('README.md')).toContain('Version-' + version!.replaceAll('-', '--'))
     expect(read('android/README.md')).toContain(version!)

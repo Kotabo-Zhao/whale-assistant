@@ -16,6 +16,9 @@ export const WORK_PHRASES = [
   '正在写东西',
   '正在看屏幕',
   '正在安排后台',
+  '正在处理附件',
+  '正在转写语音',
+  '正在制作文件',
 ] as const
 
 export type WorkPhrase = (typeof WORK_PHRASES)[number]
@@ -42,6 +45,7 @@ export function phraseForTool(tool: string): WorkPhrase {
   if (!name || name === 'whale_call') return '正在想'
   if (/web_fetch|web_render|image_search|browser/.test(name)) return '正在读网页'
   if (/web_search|recall|memory|knowledge|owner|search/.test(name)) return '正在查资料'
+  if (name === 'whale_html_to_pdf') return '正在制作文件'
   if (/code_|py_|file_|html_to_pdf|remote_exec/.test(name)) return '正在写东西'
   if (/phone|virtual_screen|screen/.test(name)) return '正在看屏幕'
   if (/worker|execution_router/.test(name)) return '正在安排后台'
@@ -110,6 +114,7 @@ export function phraseFromPhase(raw: string): WorkPhrase | null {
     return category ? phraseForCategory(category, text) : '正在想'
   }
   if (category) return phraseForCategory(category, text)
+  if (/^(web|memory|file|code|phone|worker|tasks|confirm)$/.test(lower)) return phraseForCategory(lower, '')
   if (lower === 'thinking' || lower === 'reasoning') return '正在想'
   if (value.includes('生成') || value.includes('汇总') || value.includes('分析')) return '正在整理结果'
   if (value.includes('推理') || value.includes('规划') || value.includes('理解')) return '正在想'
@@ -123,6 +128,7 @@ export function workStatusLabel(input: {
   tool?: string
   approvalPending?: boolean
 }): WorkPhrase {
+  if (input.phase === 'cancelling') return '正在停下来'
   if (input.approvalPending) return '正在等你确认'
   const fromPhase = input.phase ? phraseFromPhase(input.phase) : null
   if (fromPhase) return fromPhase
@@ -196,6 +202,12 @@ export function localizeWorkLine(line: string): string {
       return t('正在写东西')
     case '正在看屏幕':
       return t('正在看屏幕')
+    case '正在处理附件':
+      return t('正在处理附件')
+    case '正在转写语音':
+      return t('正在转写语音')
+    case '正在制作文件':
+      return t('正在制作文件')
     case '正在安排后台':
       return t('正在安排后台')
     default:
@@ -226,6 +238,7 @@ export function workStatusDetail(input: {
   stepCount?: number
   approvalPending?: boolean
 }): string {
+  if (input.phase === 'cancelling' || input.phase === 'steering') return ''
   if (input.approvalPending) return '等待你的操作'
   const rawPhase = (input.phase || '').trim()
   if (rawPhase) {
@@ -270,3 +283,11 @@ export function workStatusCategory(input: { phase?: string; phrase: WorkPhrase }
   }
   return phraseCategory(input.phrase)
 }
+
+// Fixed artwork only. Engine details never become SVG paths or CSS selectors.
+export const signals = {
+  正在处理附件: 'upload', 正在转写语音: 'dictate', 正在制作文件: 'document',
+  正在想: 'think', 正在查资料: 'search', 正在读网页: 'read', 正在整理结果: 'sort',
+  正在等你确认: 'confirm', 正在调整: 'adjust', 正在停下来: 'stop', 正在写东西: 'write',
+  正在看屏幕: 'scan', 正在安排后台: 'route',
+} as const satisfies Record<WorkPhrase, string>

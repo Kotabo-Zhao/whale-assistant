@@ -659,6 +659,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         thinkingEffort: String? = null,
         isInternalWakeup: Boolean = false,
         execution: EntrustExecution? = null,
+        rebuildHistory: Boolean = false,
     ): ChatResult {
         val fenceTurnId = WhaleTurnFence.claim(sessionId)
         val guardedListener = WhaleTurnFence.guardListener(sessionId, fenceTurnId, listener)
@@ -688,6 +689,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 isInternalWakeup = isInternalWakeup,
                 execution = execution,
                 fenceTurnId = fenceTurnId,
+                rebuildHistory = rebuildHistory,
             )
         } finally {
             WhaleTurnFence.release(sessionId, fenceTurnId)
@@ -710,6 +712,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         isInternalWakeup: Boolean,
         execution: EntrustExecution?,
         fenceTurnId: String,
+        rebuildHistory: Boolean,
     ): ChatResult {
         bindThinkingEffort(thinkingEffort)
         val startedAt = System.currentTimeMillis()
@@ -1008,7 +1011,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             } else {
                 frozen = storedFrozen
             }
-            val rebuild = WhalePromptLayout.shouldRebuild(
+            val rebuild = rebuildHistory || WhalePromptLayout.shouldRebuild(
                 hasTranscript = transcriptState != null && (transcriptState?.messages?.length() ?: 0) > 0,
                 transcriptUserTurns = transcriptState?.clientTurnIndex ?: 0,
                 transcriptAssistantId = transcriptState?.lastAssistantTurnId.orEmpty(),

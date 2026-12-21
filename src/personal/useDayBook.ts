@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
+import { recentArchiveIds } from '../chat/archive'
 import type { RuntimeBridge } from '../platform/types'
 import { parseDayBook, recentSessions, type DayBook } from './daybook'
 
@@ -6,14 +7,16 @@ export function useDayBook(bridge: RuntimeBridge) {
   const [book, setBook] = useState<DayBook | null>(null)
   const [failure, setFailure] = useState(false)
   const [now, setNow] = useState(Date.now)
-  const [sessions, setSessions] = useState(recentSessions)
+  const [sessions, setSessions] = useState<{ id: string }[]>(recentSessions)
   const generation = useRef(0)
   const invalidate = useCallback(() => { generation.current++ }, [])
   const refresh = useCallback(async () => {
     if (document.hidden) return
     const current = ++generation.current
     setNow(Date.now())
-    const recent = recentSessions()
+    const ids = await recentArchiveIds().catch(() => undefined)
+    if (generation.current !== current) return
+    const recent = ids?.map(id => ({ id })) ?? recentSessions()
     setSessions(recent)
     try {
       const data = await bridge.companionDashboard({ operation: 'personalOverview', sessions: recent.map(s => s.id) })

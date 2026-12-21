@@ -17,7 +17,8 @@ it('只展示桌宠的总结，继续对话回到前台会话，不露出 Worker
   render(<AssistantTasks onOpenSession={open} />)
   expect(await screen.findByText(/两份安排我已经核对过/)).toBeInTheDocument()
   expect(screen.queryByText('RAW_WORKER_RECEIPT')).not.toBeInTheDocument()
-  expect(screen.queryByRole('button', { name: '后台任务' })).not.toBeInTheDocument()
+  expect(screen.getByRole('button', { name: '后台任务' })).toHaveAttribute('aria-pressed', 'false')
+  expect(bridge.companionDashboard).not.toHaveBeenCalledWith({ operation: 'workerList' })
   expect(bridge.companionDashboard).toHaveBeenCalledWith({ operation: 'assistantBriefings' })
   fireEvent.click(screen.getByRole('button', { name: '继续聊这件事' }))
   expect(open).toHaveBeenCalledWith('session-owner')
@@ -47,4 +48,13 @@ it('读取失败会重试，成功后只在有新转述时刷新', async () => {
     vi.useRealTimers()
   }
   expect(remove).toHaveBeenCalledOnce()
+})
+
+it('打开后台任务后从任务列表读取真实进度', async () => {
+  bridge.companionDashboard.mockImplementation(({ operation }: {operation: string}) =>
+    Promise.resolve({ items: operation === 'workerList' ? [{id:'w1',title:'汇总行程',status:'running'}] : [] }))
+  render(<AssistantTasks onOpenSession={vi.fn()} />)
+  fireEvent.click(screen.getByRole('button', {name:'后台任务'}))
+  expect(await screen.findByText('汇总行程')).toBeVisible()
+  expect(bridge.companionDashboard).toHaveBeenCalledWith({ operation:'workerList' })
 })

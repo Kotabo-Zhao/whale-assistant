@@ -5153,7 +5153,8 @@ class MobileRuntimePlugin : Plugin() {
                     fun executeTurn(run: io.deepseekharness.mobile.companion.EntrustExecution? = null) = engine.send(
                         if (run != null && (message.startsWith("/entrust resume ") || message.startsWith("/entrust carry ") || message.startsWith("/entrust recover ") || message.startsWith("/entrust resolved "))) "继续办理这件托付，先核实已有进度。" else message,
                         history,sessionId,listener,control = control,images = images,
-                        clientTurnIndex = clientTurnIndex,lastAssistantTurnId = lastAssistantTurnId,
+                        clientTurnIndex = clientTurnIndex, lastAssistantTurnId = lastAssistantTurnId,
+                        rebuildHistory = call.getBoolean("rebuildHistory", false) == true,
                         resetSession = resetSession,assistantTurnId = requestId,thinkingEffort = thinkingEffort,
                         execution = run,
                     )

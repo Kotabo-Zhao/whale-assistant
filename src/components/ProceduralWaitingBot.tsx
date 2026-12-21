@@ -1,28 +1,7 @@
-import { useEffect, useId, useRef } from 'react'
+import { useId, useMemo, useSyncExternalStore } from 'react'
 
 export type ProceduralBotStyle = 'simple' | 'cute' | 'phantom' | 'pixel'
 export type ProceduralBotState = 'thinking' | 'searching' | 'working' | 'phone' | 'confirm'
-
-class Spring {
-  v: number
-  target: number
-  vel = 0
-  private readonly k: number
-  private readonly d: number
-
-  constructor(initial: number, k = 160, d = 16) {
-    this.v = initial
-    this.target = initial
-    this.k = k
-    this.d = d
-  }
-
-  step(dt: number): number {
-    this.vel += ((this.target - this.v) * this.k - this.vel * this.d) * dt
-    this.v += this.vel * dt
-    return this.v
-  }
-}
 
 function mapCategoryToBotState(category: string, phrase: string): ProceduralBotState {
   const cat = category.trim().toLowerCase()
@@ -487,163 +466,24 @@ export function ProceduralWaitingBot({
   reduced?: boolean
 }) {
   const state = mapCategoryToBotState(category, phrase)
-  const svgRef = useRef<SVGSVGElement | null>(null)
-  const rawId = useId()
-  const uid = rawId.replace(/[^a-zA-Z0-9_-]/g, '')
-
-  useEffect(() => {
-    const svg = svgRef.current
-    if (!svg) return
-
-    const render = (f: FrameState) => {
-      svg.innerHTML =
-        style === 'simple'
-          ? drawSimple(state, f, uid)
-          : style === 'cute'
-            ? drawCute(state, f, uid)
-            : style === 'phantom'
-              ? drawPhantom(state, f)
-              : drawPixel(state, f)
+  const uid = useId().replace(/[^a-zA-Z0-9_-]/g, '')
+  const dark = useSyncExternalStore(observeTheme, isDarkTheme, () => false)
+  // Generate a stable pose only when artwork changes. CSS animates the retained SVG.
+  const artwork = useMemo(() => {
+    const f = { t: 0.24, yaw: 0, pitch: 0, eyeX: 0, eyeY: 0, blink: 0, squash: 1, tilt: 0, pulseT: 0.35, dark }
+    switch (style) {
+      case 'simple': return drawSimple(state, f, uid)
+      case 'cute': return drawCute(state, f, uid)
+      case 'phantom': return drawPhantom(state, f)
+      case 'pixel': return drawPixel(state, f)
     }
+  }, [style, state, dark, uid])
+  return <svg className="whale-procedural-bot" data-still={reduced} width="36" height="32"
+    viewBox="0 0 110 100" fill="none" aria-hidden="true" dangerouslySetInnerHTML={{ __html: artwork }} />
+}
 
-    if (reduced) {
-      render({ t: 0, yaw: 0, pitch: 0, eyeX: 0, eyeY: 0, blink: 0, squash: 1, tilt: 0, pulseT: 0.35, dark: isDarkTheme() })
-      return
-    }
-
-    const yaw = new Spring(0, 130, 14)
-    const pitch = new Spring(0, 130, 14)
-    const eyeX = new Spring(0, 260, 20)
-    const eyeY = new Spring(0, 260, 20)
-    const blink = new Spring(0, 520, 26)
-    const squash = new Spring(1, 210, 15)
-    const tilt = new Spring(0, 120, 13)
-
-    let t = 0
-    let nextCue = 0.12
-    let nextBlink = 1.8
-    let pulseT = 0
-    let lastTs = performance.now()
-    let rafId = 0
-    let blinkTimer: number | null = null
-
-    const updateCue = () => {
-      if (state === 'thinking') {
-        const a = Math.random() > 0.5 ? 0.45 : -0.35
-        yaw.target = a
-        pitch.target = -0.38
-        eyeX.target = a * 1.2
-        eyeY.target = -0.45
-        tilt.target = a * 9
-        nextCue = t + 1.4 + Math.random() * 0.9
-      } else if (state === 'searching') {
-        const dir = yaw.target > 0 ? -0.68 : 0.68
-        yaw.target = dir
-        pitch.target = 0
-        eyeX.target = dir * 1.15
-        eyeY.target = 0
-        tilt.target = dir * 5
-        nextCue = t + 0.95
-      } else if (state === 'working') {
-        yaw.target = (Math.random() - 0.5) * 0.4
-        pitch.target = 0.18
-        eyeX.target = (Math.random() - 0.5) * 0.8
-        eyeY.target = 0.22
-        tilt.target = (Math.random() - 0.5) * 5
-        squash.vel -= 0.45
-        nextCue = t + 0.36
-      } else if (state === 'phone') {
-        yaw.target = 0.4
-        pitch.target = (Math.random() - 0.5) * 0.45
-        eyeX.target = 0.65
-        eyeY.target = pitch.target
-        tilt.target = 3.5
-        squash.vel += 0.65
-        pulseT = 0.01
-        nextCue = t + 0.95
-      } else {
-        yaw.target = 0
-        pitch.target = -0.05
-        eyeX.target = 0
-        eyeY.target = -0.05
-        tilt.target = Math.sin(t * 2.5) * 5
-        squash.vel += 0.5
-        nextCue = t + 1.0
-      }
-    }
-
-    let disposed = false
-    let syncRaf = false
-    let callingRaf = false
-
-    const scheduleNext = () => {
-      if (disposed || syncRaf) return
-      callingRaf = true
-      rafId = window.requestAnimationFrame(now => {
-        if (callingRaf) {
-          syncRaf = true
-        }
-        if (disposed) return
-        tick(now)
-      })
-      callingRaf = false
-    }
-
-    const tick = (now: number) => {
-      if (disposed) return
-      const dt = Math.min(0.05, Math.max(0.001, (now - lastTs) / 1000))
-      lastTs = now
-      t += dt
-      if (t >= nextCue) updateCue()
-      if (t >= nextBlink) {
-        blink.target = 1
-        blinkTimer = window.setTimeout(() => { blink.target = 0 }, 110)
-        nextBlink = t + 2.3 + Math.random() * 2.5
-      }
-      if (pulseT > 0) {
-        pulseT += dt * 1.2
-        if (pulseT >= 1) pulseT = 0
-      }
-      yaw.step(dt)
-      pitch.step(dt)
-      eyeX.step(dt)
-      eyeY.step(dt)
-      blink.step(dt)
-      squash.step(dt)
-      tilt.step(dt)
-
-      render({
-        t,
-        yaw: yaw.v,
-        pitch: pitch.v,
-        eyeX: eyeX.v,
-        eyeY: eyeY.v,
-        blink: blink.v,
-        squash: squash.v,
-        tilt: tilt.v,
-        pulseT,
-        dark: isDarkTheme(),
-      })
-      scheduleNext()
-    }
-
-    scheduleNext()
-    return () => {
-      disposed = true
-      window.cancelAnimationFrame(rafId)
-      if (blinkTimer !== null) window.clearTimeout(blinkTimer)
-    }
-  }, [style, state, reduced, uid])
-
-  return (
-    <svg
-      ref={svgRef}
-      className="whale-procedural-bot"
-      width="36"
-      height="32"
-      viewBox="0 0 110 100"
-      fill="none"
-      aria-hidden="true"
-    />
-  )
+function observeTheme(notify: () => void) {
+  const observer = new MutationObserver(notify)
+  observer.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme'] })
+  return () => observer.disconnect()
 }
