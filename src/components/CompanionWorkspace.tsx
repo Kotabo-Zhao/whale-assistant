@@ -1,3 +1,4 @@
+import { PageHeader } from '../personal/PageHeader'
 import { knowledgeParseFailure } from '../knowledgeParseFailure'
 import { companionRows, type CompanionRow, type CompanionRequest } from '../platform/companion'
 import { useEffect, useRef, useState } from 'react'
@@ -159,8 +160,8 @@ function SharedOriginals({ note, open }: { note: Row; open: (row: Row) => void }
   </section>
 }
 
-export function CompanionWorkspace({ initialPanel = 'reminders', library = false, firstNote }: { initialPanel?: Panel; library?: boolean; firstNote?: { current: boolean } }) {
-  const [panel, setPanel] = useState<Panel>(initialPanel)
+export function CompanionWorkspace({ initialPanel = 'reminders', library = false, firstNote, back }: { back?: () => void; initialPanel?: Panel; library?: boolean; firstNote?: { current: boolean } }) {
+  const [panel, setPanel] = useState<Panel>(library && initialPanel === 'reminders' ? 'knowledge' : initialPanel)
   const [items, setItems] = useState<Row[]>([])
   const [recurring, setRecurring] = useState<Row[]>([])
   const [suggestions, setSuggestions] = useState<Row[]>([])
@@ -536,10 +537,11 @@ export function CompanionWorkspace({ initialPanel = 'reminders', library = false
     if (result) { setSelectedMemoryIds(new Set()); setMemorySelectionMode(false) }
   }
   return <section className={library ? "companion-workspace memory-workspace" : "companion-workspace"} aria-labelledby="companion-workspace-title">
-    <div className={library ? "workspace-heading page-heading memory-hub-header" : "workspace-heading"}><div>{library ? <><h1 id="companion-workspace-title">{t("记忆")}</h1><p className="library-intro">长期记忆与收藏资料统一检索，随手存下、按需召回。</p></> : <><h3 id="companion-workspace-title">助手工作台</h3><p>管理本地资料、长期记忆和提醒。</p></>}</div>
-      <button className="icon-button" type="button" aria-label="刷新助手数据" disabled={busy} onClick={() => setRevision(v => v + 1)}><RefreshCw size={18} /></button></div>
+    <PageHeader title={library ? t("记忆与笔记") : t("助手工作台")} id="companion-workspace-title" back={back}>
+      <button className="icon-button" type="button" aria-label="刷新助手数据" disabled={busy} onClick={() => setRevision(v => v + 1)}><RefreshCw size={18} /></button>
+    </PageHeader>
     <div className="workspace-tabs" role="tablist" aria-label="助手工作台分类">
-      {([{ id: 'knowledge', label: '资料', icon: <BookOpen size={17} /> }, { id: 'memory', label: '长期记忆', icon: <Brain size={17} /> }, { id: 'reminders', label: '提醒', icon: <Bell size={17} /> }] as const).map(tab => {
+      {([{ id: 'knowledge', label: '资料', icon: <BookOpen size={17} /> }, { id: 'memory', label: '长期记忆', icon: <Brain size={17} /> }, { id: 'reminders', label: '提醒', icon: <Bell size={17} /> }] as const).filter(tab => !library || tab.id !== 'reminders').map(tab => {
         const count = library && unifiedStats
           ? (tab.id === 'knowledge' ? unifiedStats.knowledgeCount : tab.id === 'memory' ? unifiedStats.memoryCount : null)
           : null

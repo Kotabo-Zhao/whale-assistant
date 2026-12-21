@@ -30,19 +30,27 @@ internal object SmokeOnboarding {
      * 写入引导完成标记。引导层还在就刷新一次，让首屏按已完成的标记重绘。
      * 「我的」页和聊天页会同时留在文档里（聊天只是隐藏），所以先认设置页。
      *
-     * 请求「我的」时直接点底栏按钮。无障碍树报出的 “Account” 中心点会落在系统手势条里，
+     * 只在主页面切换底栏。无障碍树报出的 “Account” 中心点会落在系统手势条里，
      * `input tap` 到不了按钮；点不到按钮时再走外壳已经在用的 `dsh-native-tab`。
      */
     fun probeScript(requestedPage: String = PAGE_CHAT): String {
-        val open = if (normalizePage(requestedPage) == PAGE_ACCOUNT) OPEN_ACCOUNT_JS else OPEN_CHAT_JS
+        val account = normalizePage(requestedPage) == PAGE_ACCOUNT
+        val open = if (account) OPEN_ACCOUNT_JS else OPEN_CHAT_JS
+        val destination = if (account) "me" else "whale-chat"
         return """
             (function(){
               try { localStorage.setItem('$ONBOARDING_STORAGE_KEY','1'); }
               catch (e) { return '$PAGE_PENDING'; }
               if (document.querySelector('.onboarding-dialog')) { location.reload(); return '$PAGE_ONBOARDING'; }
+              var page=document.querySelector('.app-shell[data-page]');
+              if (page && page.dataset.page!=='$destination'
+                  && history.state && history.state.parent && !document.querySelector('button.bottom-navigation-item')) {
+                history.back();
+                return '$PAGE_PENDING';
+              }
               $open
               if (document.querySelector('.account-workspace, .tide-me')) return '$PAGE_ACCOUNT';
-              if (document.querySelector('.whale-chat-screen')) return '$PAGE_CHAT';
+              if (document.querySelector('.app-shell[data-page=whale-chat] .whale-chat-screen')) return '$PAGE_CHAT';
               return '$PAGE_OTHER';
             })()
         """.trimIndent()
@@ -59,13 +67,13 @@ internal object SmokeOnboarding {
             "if (!opened) window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'settings'}));" +
             "}"
 
-    /** 从「我的」回到对话时点底栏，不另开导航入口。 */
+    /** 小鲸就是对话首页，切回后必须等到可见的聊天框。 */
     private const val OPEN_CHAT_JS =
-        "if (document.querySelector('.account-workspace, .tide-home')) {" +
+        "if (!document.querySelector('.app-shell[data-page=whale-chat]') && document.querySelector('.account-workspace, .tide-home')) {" +
             "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
             "for (var i=0;i<buttons.length;i++) {" +
             "var label=((buttons[i].getAttribute('aria-label')||'')+' '+(buttons[i].textContent||'')).toLowerCase();" +
-            "if (label.indexOf('对话')>=0 || label.indexOf('conversation')>=0) { buttons[i].click(); opened=true; break; }" +
+            "if (label.indexOf('小鲸')>=0 || label.indexOf('whale')>=0 || label.indexOf('对话')>=0 || label.indexOf('conversation')>=0) { buttons[i].click(); opened=true; break; }" +
             "}" +
             "if (!opened) window.dispatchEvent(new CustomEvent('dsh-native-tab',{detail:'conversation'}));" +
             "}"

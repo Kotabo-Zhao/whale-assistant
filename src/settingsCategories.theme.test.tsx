@@ -145,11 +145,21 @@ describe('设置分类卡片：取色跟着主题令牌走', () => {
     expect(chipValue('color', DARK)).toBe(DARK.get('--ink'))
   })
 
+  it('零模糊不创建背景滤镜层，关闭自定义模糊也会立即清除滤镜', () => {
+    applyCard({ ...DEFAULT_CARD, blur: 8 })
+    applyCard(DEFAULT_CARD)
+    const filter = document.documentElement.style.getPropertyValue('--card-filter')
+    expect(filter).toBe('none')
+    expect(chipValue('backdrop-filter', new Map(DARK).set('--card-filter', filter))).toBe('none')
+  })
+
   it('用户改卡片配色时芯片跟着改（这是用户报的那一条）', () => {
     const custom = new Map(DARK)
     custom.set('--card-color', '#123456')
     custom.set('--card-opacity', '60%')
-    custom.set('--card-blur', '8px')
+    applyCard({ ...DEFAULT_CARD, blur: 8 })
+    custom.set('--card-filter', document.documentElement.style.getPropertyValue('--card-filter'))
+    applyCard(DEFAULT_CARD)
     custom.set('--card-ink', '#f4f7fb')
 
     const background = chipValue('background', custom)
@@ -223,7 +233,7 @@ describe('设置分类卡片：DOM 与样式表对得上', () => {
    * `findBy*` 默认只等 1 s，而启动链把视图推到设置首页要将近 1 s（并行跑更慢），
    * 放宽的是等待，不是断言。
    */
-  it('首页的设置分组正是被 .account-group-toggle 命中的元素', async () => {
+  it('仅高级设置使用分类切换，样式跟随用户配置', async () => {
     render(<App />)
   await arriveAtSettingsHome()
       await screen.findByRole('heading', { name: '设置' }, { timeout: 5_000 })
@@ -231,11 +241,11 @@ describe('设置分类卡片：DOM 与样式表对得上', () => {
     expect(screen.queryByRole('button', { name: '运行与数据' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '设备控制' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: '高级设置' }))
-    const toggles = ['常用','AI 模型','人格与陪伴','外观与语言','设备控制','运行与数据'].map(name => screen.getByRole('button', { name }))
+    const toggles = ['设备控制','运行与数据'].map(name => screen.getByRole('button', { name }))
     expect(toggles.every(button => button.matches(CHIP_SELECTOR))).toBe(true)
     expect(toggles.filter(button => button.getAttribute('aria-expanded') === 'true')).toHaveLength(1)
-    fireEvent.click(toggles[2])
-    expect(toggles[2]).toHaveAttribute('aria-expanded', 'true')
+    fireEvent.click(toggles[1])
+    expect(toggles[1]).toHaveAttribute('aria-expanded', 'true')
     expect(toggles[0]).toHaveAttribute('aria-expanded', 'false')
   })
 })

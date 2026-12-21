@@ -7,57 +7,30 @@ vi.mock('./platform/native', () => ({ runtimeBridge: bridge }))
 
 import { App } from './App'
 
-/**
- * 设置首页：按用途分组的入口，以及分类芯片的筛选。
- *
- * 为什么要有这一组：入口按用途细分模型、外观、设备、运行、插件、文件、版本和诊断，
- * 芯片只决定这一屏显示哪些入口（不重读设置、不改任何状态），点下去走的还是同一条路。
- */
-/**
- * 设置首页出现的等待上限。
- *
- * 与 `src/__tests__/appTestHarness.ts:626` 的 `SETTINGS_NAV_TIMEOUT_MS` 同一个理由：
- * `findBy*` 默认只等 1 s，而启动链把视图推到设置首页要将近 1 s（并行跑更慢），
- * 于是失败信息看起来像「首页没渲染」，实际只是等待上限太短。放宽的是等待，不是断言。
- */
 const SETTINGS_HOME_TIMEOUT_MS = 5_000
 
-describe('设置首页：分组与分类筛选', () => {
+describe('设置和高级设置', () => {
   beforeEach(beforeEachAppTest)
 
-  afterEach(() => {
-    vi.restoreAllMocks()
-  })
+  afterEach(() => { vi.restoreAllMocks() })
 
-  /**
-   * 打开设置首页：**不需要点任何入口按钮**。
-   *
-   * 实测（见 `src/__tests__/renderProfile.test.tsx:170`、`renderCounts.test.tsx:279` 的注释）：
-   * 夹具里开着自动启动，启动链跑完会把视图推到设置首页；而启动链没跑完时同步查询必然失败。
-   * 所以这里只做两件事：等自动启动发生，再有界等待首页标题出现。
-   * 刻意不去点「打开应用设置」——那个按钮不是这条路径上的必经入口（点它反而找不到，见本轮踩坑）。
-   */
   async function openSettingsHome(): Promise<void> {
     render(<App />)
-  await arriveAtSettingsHome()
-      await screen.findByRole('heading', { name: '设置' }, { timeout: SETTINGS_HOME_TIMEOUT_MS })
+    await arriveAtSettingsHome()
+    await screen.findByRole('heading', { name: '设置' }, { timeout: SETTINGS_HOME_TIMEOUT_MS })
   }
 
-  it('首页先展开日常，模型与设备仍按分组收起', async () => {
+  it('应用设置保留外观、服务和更新，不重复其他主页的入口', async () => {
     await openSettingsHome()
-    expect(screen.getByRole('button', { name: /^资料/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^任务/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^工具/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /查看和切换已保存的对话/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /助手偏好/ })).toBeNull()
-    expandSettingsGroup('人格与陪伴')
-    expect(screen.getByRole('button', { name: /助手偏好/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /模型与密钥/ })).toBeNull()
-    expandSettingsGroup('AI 模型')
-    expect(screen.getByRole('button', { name: /模型与密钥/ })).toBeVisible()
-    expect(screen.queryByRole('button', { name: /设备 Shell 设置/ })).toBeNull()
-    expect(screen.queryByRole('button', { name: /Ubuntu 运行时/ })).toBeNull()
+    for (const name of ['主题', '界面语言', '工具', '主动服务与权限', '版本管理', '高级设置']) {
+      expect(screen.getByRole('button', { name })).toBeVisible()
+    }
+    for (const name of ['助手偏好', '记忆与笔记', '任务', '会话', '模型与密钥', '鲸鱼娘人格', '设备 Shell 设置', 'Ubuntu 运行时']) {
+      expect(screen.queryByRole('button', { name: new RegExp('^' + name) })).toBeNull()
+    }
+    expect(document.querySelector('.bottom-navigation')).toBeNull()
     expandSettingsGroup('运行与数据')
+    expect(screen.getByRole('heading', { name: '高级设置' })).toBeVisible()
     expect(screen.getByRole('button', { name: /Ubuntu 运行时/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /模型与密钥/ })).toBeNull()
     expandSettingsGroup('设备控制')
@@ -65,6 +38,18 @@ describe('设置首页：分组与分类筛选', () => {
     expect(screen.queryByRole('button', { name: /诊断与日志/ })).toBeNull()
     expandSettingsGroup('运行与数据')
     expect(screen.getByRole('button', { name: /诊断与日志/ })).toBeVisible()
+  })
+
+  it('旧的功能名仍能通过搜索直达对应页面', async () => {
+    await openSettingsHome()
+    const query = screen.getByRole('searchbox')
+    fireEvent.change(query, { target: { value: '会话' } })
+    fireEvent.keyDown(query, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: /^会话/ })).toBeVisible()
+    fireEvent.change(query, { target: { value: 'API Key' } })
+    fireEvent.keyDown(query, { key: 'Enter' })
+    expect(screen.getByRole('button', { name: /模型与密钥/ })).toBeVisible()
+    expect(screen.queryByRole('button', { name: /^会话/ })).toBeNull()
   })
 
   it.each([
@@ -94,8 +79,7 @@ describe('设置首页：分组与分类筛选', () => {
   it('「版本管理」是一级页：入口进得去，返回键回设置首页', async () => {
     await openSettingsHome()
 
-    expandSettingsGroup('运行与数据')
-    const versionsGroup = screen.getByRole('region', { name: '运行与数据' })
+    const versionsGroup = screen.getByRole('region', { name: '应用与更新' })
     fireEvent.click(within(versionsGroup).getByRole('button', { name: /版本管理/ }))
 
     // 版本面板已经不在「运行与后台」页里：这一屏自己是标题，页内有版本列表与两个操作。
@@ -123,29 +107,30 @@ describe('设置首页：分组与分类筛选', () => {
     // 所以用这条用例兜底：漏了词条这里会直接显示中文，一眼能看出来。
     window.localStorage.setItem('dsh-mobile-language-v1', 'en')
     render(<App />)
-  await arriveAtSettingsHome()
+    await arriveAtSettingsHome()
 
     await screen.findByRole('button', { name: 'Advanced settings' })
+    expect(screen.getByRole('button', { name: /^Theme/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /Version management/ })).toBeVisible()
     expandSettingsGroup('Runtime and data')
     const runtimeGroup = screen.getByRole('region', { name: 'Runtime and data' })
     expect(within(runtimeGroup).getByRole('button', { name: /Ubuntu runtime/ })).toBeVisible()
-    expect(within(runtimeGroup).getByRole('button', { name: /Version management/ })).toBeVisible()
     expect(within(runtimeGroup).getByRole('button', { name: /File management/ })).toBeVisible()
     expect(runtimeGroup.textContent ?? '').not.toMatch(/[\u4e00-\u9fff]/)
-    expandSettingsGroup('Appearance and language')
-    expect(screen.getByRole('button', { name: /^Theme/ })).toBeVisible()
     expandSettingsGroup('Device control')
     expect(screen.getByText('Device Shell settings')).toBeVisible()
   })
 
-  it('搜索能直接找到折叠的助手偏好，资料管理只打开主资料库', async () => {
+  it('搜索助手偏好能找到权限页，搜索记忆直达唯一的资料库', async () => {
     await openSettingsHome()
     expandSettingsGroup('设备控制')
     const query = screen.getByRole('searchbox', { name: '搜索设置' })
+    fireEvent.change(query, { target: { value: '助手偏好' } })
+    fireEvent.click(screen.getByRole('button', { name: '搜索入口' }))
+    expect(screen.getByRole('button', { name: /主动服务与权限/ })).toBeVisible()
     fireEvent.change(query, { target: { value: '记忆' } })
     fireEvent.click(screen.getByRole('button', { name: '搜索入口' }))
-    fireEvent.click(screen.getByRole('button', { name: /助手偏好/ }))
-    fireEvent.click(screen.getByRole('button', { name: '打开记忆' }))
+    fireEvent.click(screen.getByRole('button', { name: /^记忆与笔记/ }))
     expect(await screen.findByRole('tab', { name: '资料' })).toHaveAttribute('aria-selected', 'true')
   })
 
@@ -158,7 +143,7 @@ describe('设置首页：分组与分类筛选', () => {
     // 只输入不确认：列表不筛选——输入法组合中途不能被列表刷新打断。
     fireEvent.change(searchInput, { target: { value: '主题' } })
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('region', { name: '常用' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '应用与更新' })).toBeVisible()
 
     // 点搜索图标确认：应只保留外观与显示分组，隐藏其他分组如模型连接
     fireEvent.click(screen.getByRole('button', { name: '搜索入口' }))
@@ -172,7 +157,7 @@ describe('设置首页：分组与分类筛选', () => {
     fireEvent.click(clearButton)
     expect(searchInput).toHaveValue('')
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('region', { name: '常用' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '应用与更新' })).toBeVisible()
 
     // 回车确认无匹配词：显示空提示
     fireEvent.change(searchInput, { target: { value: '不存在的设置项xyz' } })
@@ -192,7 +177,7 @@ describe('设置首页：分组与分类筛选', () => {
     fireEvent.change(searchInput, { target: { value: '主' } })
     fireEvent.keyDown(searchInput, { key: 'Enter' })
     expect(screen.queryByRole('status')).toBeNull()
-    expect(screen.getByRole('region', { name: '常用' })).toBeVisible()
+    expect(screen.getByRole('region', { name: '应用与更新' })).toBeVisible()
 
     // 组合结束（候选词落定）后再回车，这才该提交。
     fireEvent.compositionEnd(searchInput, { target: { value: '主题' } })
@@ -238,8 +223,7 @@ describe('设置首页：分组与分类筛选', () => {
 
     fireEvent.click(launchButton)
 
-  await arriveAtSettingsHome()
-    expect(bridge.openHarness).toHaveBeenCalledWith(undefined)
+    await waitFor(() => expect(bridge.openHarness).toHaveBeenCalledWith(undefined))
     expect(bridge.openHarness.mock.calls[0]).toHaveLength(1)
     expect(bridge.openHarness.mock.calls[0][0]).not.toBeInstanceOf(Object)
   })

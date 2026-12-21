@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { primaryDestination, type AppView } from './appNavigation'
+import { appViews, hasMainTabs, needsDeviceStatus, primaryDestination, type AppView } from './appNavigation'
 
 describe('主导航归属', () => {
-  it.each<AppView>(['settings', 'settings-models', 'settings-runtime-keepalive', 'settings-diagnostics-log', 'environment', 'versions', 'files'])('%s 保持设置入口选中', view => {
-    expect(primaryDestination(view)).toBe('settings')
+  it('小鲸、安排、我的各有一个归属，详情不堆叠另一套底栏', () => {
+    expect(new Set(appViews.map(primaryDestination))).toEqual(new Set(['whale-chat', 'agenda', 'me']))
+    expect(appViews.filter(hasMainTabs).sort()).toEqual(['agenda', 'me', 'whale-chat'])
+    expect(primaryDestination('whale-chat')).toBe('whale-chat')
+    expect(primaryDestination('sessions')).toBe('whale-chat')
+    expect(primaryDestination('assistant-tasks')).toBe('agenda')
+    expect(primaryDestination('reminders')).toBe('me')
   })
-  it('会话管理返回助手区域，对话与插件保持独立', () => {
-    expect(primaryDestination('sessions')).toBe('conversation')
-    expect(primaryDestination('harness')).toBe('harness')
-    expect(primaryDestination('plugins')).toBe('tools')
-    expect(primaryDestination('tools')).toBe('tools')
-    expect(primaryDestination('assistant-memory')).toBe('assistant-memory')
-    expect(primaryDestination('assistant-tasks')).toBe('assistant-tasks')
+  it.each<AppView>(['settings', 'settings-models', 'settings-runtime-keepalive', 'settings-diagnostics-log',
+    'environment', 'versions', 'files', 'plugins', 'tools', 'assistant-memory', 'assistant-persona'])('%s 归到我的', view => {
+    expect(primaryDestination(view)).toBe('me')
+  })
+  it('普通页面不主动轮询设备状态', () => {
+    expect(appViews.filter(hasMainTabs).some(needsDeviceStatus)).toBe(false)
+    expect(needsDeviceStatus('settings')).toBe(false)
+    expect(needsDeviceStatus('settings-advanced')).toBe(true)
   })
 })

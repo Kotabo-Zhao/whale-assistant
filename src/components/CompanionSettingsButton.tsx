@@ -59,7 +59,7 @@ export function CompanionSettingsButton({
 }: {
   disabled: boolean
   openMemory?: () => void
-  section?: 'all' | 'information' | 'notifications'
+  section?: 'all' | 'information' | 'notifications' | 'quiet'
 }) {
   const [settings, setSettings] = useState<CompanionQuickSettings | null>(null)
   const [working, setWorking] = useState(false)
@@ -86,7 +86,8 @@ export function CompanionSettingsButton({
     }
   }
 
-  const visibleOptions = MASTER_OPTIONS.filter(opt => section === 'all' || opt.group === section)
+  const visibleOptions = MASTER_OPTIONS.filter(opt => section === 'quiet'
+    ? opt.key === 'quietHoursEnabled' : section === 'all' || opt.group === section)
 
   return (
     <section className="companion-settings" aria-label={t('助手偏好')}>
@@ -105,7 +106,7 @@ export function CompanionSettingsButton({
           />
         </label>
       ))}
-      <div className="companion-voice-actions">
+      {section !== 'quiet' && <div className="companion-voice-actions">
         {openMemory && (
           <button className="button button-secondary" type="button" onClick={openMemory}>
             {t('打开记忆')}
@@ -122,7 +123,7 @@ export function CompanionSettingsButton({
         >
           {t('系统权限与备份')}
         </button>
-      </div>
+      </div>}
       {message && <p className="status-text-error" role="alert">{t(message)}</p>}
     </section>
   )

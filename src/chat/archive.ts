@@ -13,6 +13,7 @@ export function buildIndex(sessions: WhaleChatSession[], activeSessionId: string
 }
 
 export function recovered(s: WhaleChatSession): WhaleChatSession {
+  if (!s.messages.some(m => m.delivery === 'queued' || m.delivery === 'sending')) return s
   return { ...s, messages: s.messages.map(m =>
     m.delivery === 'queued' || m.delivery === 'sending' ? { ...m, delivery: 'unknown', local: true } : m) }
 }
@@ -66,6 +67,7 @@ export async function openArchive() {
   try {
     const index = await readIndex(db)
     let initial: Snapshot | undefined
+    let persisted: Snapshot | undefined
     if (index) {
       if (!index.ids.length) throw new Error('Empty chat index')
       const data = db.transaction('chat').objectStore('chat')
@@ -74,15 +76,19 @@ export async function openArchive() {
           request<WhaleChatSession>(data.get('s:' + id) as IDBRequest<WhaleChatSession>), request<Draft | undefined>(data.get('d:' + id) as IDBRequest<Draft | undefined>),
         ])
         if (!session || session.id !== id || !Array.isArray(session.messages)) throw new Error('Missing chat record')
-        return { session: recovered(session), draft }
+        return { session, draft }
       }))
       const selected = rows.find(r => r.session.id === index.activeSessionId && !r.session.trashed)
         ?? rows.find(r => !r.session.trashed)
       if (!selected) throw new Error('Missing active conversation')
-      initial = { activeSessionId: selected.session.id, sessions: rows.map(r => r.session),
-        drafts: Object.fromEntries(rows.flatMap(r => r.draft ? [[r.session.id, r.draft]] : [])) as Record<string, Draft> }
+      const sessions = rows.map(r => r.session)
+      const drafts = Object.fromEntries(rows.flatMap(r => r.draft ? [[r.session.id, r.draft]] : [])) as Record<string, Draft>
+      const restored = sessions.map(recovered)
+      persisted = { activeSessionId: index.activeSessionId, sessions, drafts }
+      const unchanged = index.recent && restored.every((row, i) => row === sessions[i])
+      initial = { activeSessionId: selected.session.id, sessions: unchanged ? sessions : restored, drafts }
     }
-    return new Archive(db, initial)
+    return new Archive(db, initial, persisted)
   } catch (error) {
     db.close()
     throw error
@@ -90,9 +96,8 @@ export async function openArchive() {
 }
 
 export class Archive {
-  private previous?: Snapshot
   private chain = Promise.resolve()
-  constructor(private db: IDBDatabase, readonly initial?: Snapshot) {}
+  constructor(private db: IDBDatabase, readonly initial?: Snapshot, private previous = initial) {}
   close() { void this.chain.then(() => this.db.close()) }
   save(next: Snapshot) {
     const commit = this.chain.then(() => this.write(next))
@@ -101,8 +106,13 @@ export class Archive {
   }
   private async write(next: Snapshot) {
     const prev = this.previous
+    // Reading history must not serialize every transcript and image again. A draft map
+    // may be reconstructed by React but its unchanged entries retain their identity.
+    const indexChanged = !prev || prev.sessions !== next.sessions || prev.activeSessionId !== next.activeSessionId
+    if (!indexChanged && (prev.drafts === next.drafts ||
+      next.sessions.every(s => prev.drafts[s.id] === next.drafts[s.id]))) return
     const old = new Map(prev?.sessions.map(s => [s.id, s]))
-    const tx = this.db.transaction('chat', 'readwrite')
+    const tx = this.db.transaction('chat', 'readwrite', { durability: 'strict' })
     const store = tx.objectStore('chat')
     const done = new Promise<void>((resolve, reject) => {
       tx.oncomplete = () => resolve()
@@ -126,7 +136,7 @@ export class Archive {
         store.delete('s:' + id)
         store.delete('d:' + id)
       }
-      if (prev?.sessions !== next.sessions || prev.activeSessionId !== next.activeSessionId) {
+      if (indexChanged) {
         store.put(buildIndex(next.sessions, next.activeSessionId), 'index')
       }
     } catch {

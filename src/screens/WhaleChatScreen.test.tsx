@@ -59,6 +59,17 @@ describe('WhaleChatScreen', () => {
     })
   })
 
+  it('opens local quick actions directly inside chat, without sending a message', async () => {
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '下楼取快递' } })
+    fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
+    fireEvent.click(screen.getByRole('button', { name: '随手记' }))
+    expect(await screen.findByRole('dialog', { name: '随手记' })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '关闭' }))
+    expect(screen.getByRole('textbox')).toHaveValue('下楼取快递')
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('opens the session drawer from the header button', () => {
     render(
       <WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />,
@@ -396,6 +407,8 @@ describe('WhaleChatScreen', () => {
     await screen.findByText('已收到，正在为你处理。')
     expect(screen.getByRole('textbox')).toHaveValue('第一份草稿')
     press('会话列表')
+    expect(screen.queryByText('新建会话')).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '管理' }))
     fireEvent.click(screen.getByText('新建会话'))
     expect(screen.getByRole('textbox')).toHaveValue('')
     typeMessage('第二份草稿')
@@ -528,6 +541,7 @@ describe('cross-session composition', () => {
     fireEvent.click(screen.getByRole('button', { name: /本周计划.*草稿/ }))
     expect(input().value).toBe('明早出发')
     drawer()
+    fireEvent.click(screen.getByRole('button', { name: '管理' }))
     fireEvent.click(screen.getByRole('button', { name: '新建会话' }))
     expect(input().value).toBe('')
     drawer()
@@ -538,6 +552,7 @@ describe('cross-session composition', () => {
   it('quotes visible content without dispatching a request', () => {
     fireEvent.change(input(), { target: { value: '请安排路线' } })
     drawer()
+    fireEvent.click(screen.getByRole('button', { name: '管理' }))
     fireEvent.click(screen.getByRole('button', { name: '引用历史消息' }))
     const search = screen.getByRole('searchbox')
     fireEvent.change(search, { target: { value: '春游 ０９' } })

@@ -34,7 +34,8 @@ export function applyCard(value: CardAppearance): void {
   const checked = validateCard(value)
   const root = document.documentElement
   root.style.setProperty('--card-opacity', `${checked.opacity}%`)
-  root.style.setProperty('--card-blur', `${checked.blur}px`)
+  // A zero-radius blur still creates a backdrop layer in WebView.
+  root.style.setProperty('--card-filter', checked.blur ? `blur(${checked.blur}px)` : 'none')
   // 按钮与输入框共用这一条：两处控件各写一个变量，迟早出现「按钮透明了、输入框没跟上」。
   root.style.setProperty('--control-opacity', `${checked.controlOpacity}%`)
   if (checked.color) {

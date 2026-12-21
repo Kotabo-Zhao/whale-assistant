@@ -1,48 +1,72 @@
-export type AppView =
-  | 'today'
-  | 'me'
-  | 'agenda'
-  | 'reminders'
-  | 'conversation'
-  | 'whale-chat'
-  | 'harness'
-  | 'assistant-memory'
-  | 'assistant-tasks'
-  | 'assistant-persona'
-  | 'sessions'
-  | 'settings'
-  | 'settings-models'
-  | 'settings-runtime'
-  | 'settings-terminal'
-  | 'settings-device-shell'
-  | 'settings-diagnostics'
-  | 'settings-automation'
-  | 'settings-automation-accessibility'
-  | 'settings-automation-subscreen'
-  | 'settings-automation-params'
-  // 三级页：与二级页共用同一个 SettingsScreen，只是 [settingsPageOf] 映射到各自的 SettingsPage。
-  | 'settings-runtime-connection'
-  | 'settings-runtime-keepalive'
-  | 'settings-terminal-typography'
-  | 'settings-terminal-background'
-  | 'settings-diagnostics-log'
-  | 'settings-diagnostics-capability'
-  | 'settings-diagnostics-feedback'
-  | 'environment'
-  | 'tools'
-  | 'plugins'
-  | 'versions'
-  | 'files'
+export const appViews = [
+  'me',
+  'agenda',
+  'reminders',
+  'conversation',
+  'whale-chat',
+  'harness',
+  'assistant-memory',
+  'assistant-tasks',
+  'assistant-todos',
+  'assistant-persona',
+  'sessions',
+  'settings',
+  'settings-advanced',
+  'settings-services',
+  'settings-extensions',
+  'settings-models',
+  'settings-runtime',
+  'settings-terminal',
+  'settings-device-shell',
+  'settings-diagnostics',
+  'settings-automation',
+  'settings-automation-accessibility',
+  'settings-automation-subscreen',
+  'settings-automation-params',
+  'settings-runtime-connection',
+  'settings-runtime-keepalive',
+  'settings-terminal-typography',
+  'settings-terminal-background',
+  'settings-diagnostics-log',
+  'settings-diagnostics-capability',
+  'settings-diagnostics-feedback',
+  'environment',
+  'tools',
+  'plugins',
+  'versions',
+  'files',
+] as const
 
-export type PrimaryDestination = 'today' | 'conversation' | 'harness' | 'assistant-memory' | 'assistant-tasks' | 'tools' | 'settings'
+export type AppView = typeof appViews[number]
+const knownViews = new Set<string>(appViews)
+export function isAppView(value: unknown): value is AppView {
+  return typeof value === 'string' && knownViews.has(value)
+}
 
-/** 所有设置子页及工具页在两种导航中使用同一个归属。 */
+export function needsDeviceStatus(view: AppView) {
+  return view === 'settings-advanced' || view === 'settings-device-shell' || view.startsWith('settings-automation') ||
+    view.startsWith('settings-runtime') || view === 'conversation' || view === 'environment'
+}
+
+export type PrimaryDestination = 'whale-chat' | 'agenda' | 'me'
+
+/** Which main area owns this feature? A shortcut never becomes a fourth tab. */
 export function primaryDestination(view: AppView): PrimaryDestination {
-  if (view === 'today') return 'today'
-  if (view === 'agenda' || view === 'reminders') return 'assistant-tasks'
-  if (view === 'conversation' || view === 'whale-chat' || view === 'sessions') return 'conversation'
-  if (view === 'assistant-memory' || view === 'assistant-tasks') return view
-  if (view === 'harness') return view
-  if (view === 'tools' || view === 'plugins') return 'tools'
-  return 'settings'
+  switch (view) {
+    case 'whale-chat':
+    case 'sessions':
+    case 'conversation':
+    case 'harness':
+      return 'whale-chat'
+    case 'agenda':
+    case 'assistant-tasks':
+    case 'assistant-todos':
+      return 'agenda'
+    default:
+      return 'me'
+  }
+}
+
+export function hasMainTabs(view: AppView) {
+  return view === 'whale-chat' || view === 'agenda' || view === 'me'
 }

@@ -4,21 +4,21 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-1.0.1-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.2-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
-**小鲸是 Android 上的个人助手。** 打开先看今天，说一句话就能记事、设提醒，或者接着处理上回的委托。用其他应用时，也可以叫小鲸指路，在确认后帮你点按。
+**小鲸是 Android 上的个人助手。** 打开就能聊，发一句话就能记事、设提醒，或者接着处理上回的委托。用其他应用时，也可以叫小鲸指路，在确认后帮你点按。
 
 - 在首页输入「半小时后提醒我取件」，核对时间再保存。「＋」里可以随手记，也可以开启随行助手。
-- 用右上角的三个图标打开对话、安排和我的。长任务、资料库、工具与模型设置仍然可用。
+- 底部固定三个入口。在「小鲸」继续对话，在「安排」看提醒和委托进展，在「我的」管理记忆、对话服务与通知。
 - 随行助手移植了 [Freefall 的部分控制逻辑](docs/FREEFALL_ANDROID.md)。遇到不确定的按钮、页面失效或需要本人判断时停下来。百词斩练习需单独同意，每轮最多五题。
-- [开发方案](docs/PERSONAL_AGENT.md) · [实测、限制和覆盖安装](docs/PERSONAL_VALIDATION.md) · [鲸鱼娘美术署名与使用限制](community/whale-art/NOTICE.md)
+- [页面层级与返回规则](docs/UI_REBUILD.md) · [开发方案](docs/PERSONAL_AGENT.md) · [实测、限制和覆盖安装](docs/PERSONAL_VALIDATION.md) · [鲸鱼娘美术署名与使用限制](community/whale-art/NOTICE.md)
 
 <p align="center"><img src="docs/personal/home-light.webp" alt="今天，浅色界面" width="245" /> &nbsp; <img src="docs/personal/home-dark.webp" alt="今天，深色界面和待办提醒" width="245" /></p>
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `1.0.1`（本地版本码 10261，每日构建递增，可覆盖同签名的 1.0.0） |
+| 应用版本 | `1.0.2`（本地版本码 10262，每日构建递增，可覆盖同签名的 1.0.0 和 1.0.1） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
@@ -41,7 +41,7 @@
 - **多模态输入**：支持文字、系统原生语音识别输入、相册发图（前端 Canvas 压缩）与**视频自动抽取关键帧**发送。
 - **全双工中途插话与分段回复**：推理或工具执行期间不锁死输入，可随时插话修正（`RunControl.steer`）或一键中止（`cancel`，同时停掉后台任务）。长任务会先回一句开工确认，中途只在出结果、遇阻或改计划时报一句；快捷回复胶囊只在确有下一步时出现。对外发送、删除、安装和支付会先弹出确认卡。
 - **四套界面风格与深度打磨的 16-Bit 像素主题**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（16-Bit 像素幻想风，采用 Final Fantasy × 天野喜孝美术方向），支持主题强调色切换。像素主题内置双层视差像素微缩舞台（[`PixelDioramaStage`](src/components/PixelDioramaStage.tsx)）、~8fps 低功耗星尘氛围层（[`PixelAmbientBackdrop`](src/components/PixelAmbientBackdrop.tsx)）、12 格 ATB 战斗进度条以及 Android 原生独立 `WhaleFamilyPixelLight` / `WhaleFamilyPixelDark` 主题。
-- **4 大设置分组**：设置首页整合为 **常用 · AI 模型 · 人格与陪伴 · 外观与语言** 四大分组，支持角色人设卡与世界书增量微调。
+- **我的** 可以直接改性格、管理记忆与笔记、连接对话服务和调整通知。主题、语言、工具、权限与更新统一在「应用设置」里，设备诊断收进「高级设置」。
 
 ### 3. 角色化多 Agent 协作与动画 RPG 小队状态 HUD
 - **5 大专职小队角色 + 共享黑板接力**：[`WhaleNativeWorkerPool`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleNativeWorkerPool.kt) 内置 5 个专职 `AgentRole`——**军师（`planner`）**、**学者（`researcher`）**、**工匠（`operator`）**、**圣骑（`verifier`）** 与 **冒险者（`general`）**。派发后台任务时可按角色与 `handoff_key` 自动分工，执行结果自动写入共享黑板（`whale_worker_board`）供下游队员接力。

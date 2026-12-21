@@ -1,4 +1,7 @@
 import { useEffect, useState } from 'react'
+import { PageHeader } from '../personal/PageHeader'
+import { WhaleMark } from '../personal/WhaleMark'
+import { useLanguage } from '../i18n'
 import { runtimeBridge } from '../platform/native'
 import { readPngCard } from './sillyTavernCatalog'
 import './CompanionPersona.css'
@@ -167,6 +170,8 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
   const [busy, setBusy] = useState(false)
   const [json, setJson] = useState('')
   const [loading, setLoading] = useState(true)
+  const en = useLanguage() === 'en'
+  const [showEmotion, setShowEmotion] = useState(false)
   const [tab, setTab] = useState<'cards' | 'transfer'>('cards')
   const [wbKeys, setWbKeys] = useState('')
   const [wbContent, setWbContent] = useState('')
@@ -350,18 +355,33 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
     setMessage('JSON 已生成，可复制保存。')
   }
 
+  const fieldInput = (field: typeof fields[number]) => (
+    <label key={field.key}>
+      {field.label}
+      {field.key === 'name' ? (
+        <input
+          value={draft.name}
+          maxLength={80}
+          placeholder={field.hint}
+          onChange={event => setDraft({ ...draft, name: event.target.value })}
+        />
+      ) : (
+        <textarea
+          value={draft[field.key]}
+          maxLength={field.key === 'worldBook' ? 256000 : 16000}
+          rows={field.key === 'examples' ? 4 : 2}
+          placeholder={field.hint}
+          onChange={event => setDraft({ ...draft, [field.key]: event.target.value })}
+        />
+      )}
+    </label>
+  )
+  const core = ['name', 'personality', 'greeting']
   const currentEmotion = draft.id ? emotions[draft.id] : undefined
 
   return (
     <section className="persona-page" aria-labelledby="persona-title">
-      <header className="persona-hero page-heading">
-        <div>
-          <h2 id="persona-title">鲸鱼娘人格</h2>
-          <p>仅支持亲自编辑或让桌宠根据日常对话自主微调修正，角色设定与长期记忆独立保存。</p>
-        </div>
-        <button type="button" onClick={onBack}>返回</button>
-      </header>
-
+      <PageHeader title={en ? 'Your companion' : '小鲸的性格'} id="persona-title" back={onBack}/>
       <nav className="persona-tabs" aria-label="角色管理">
         <button type="button" aria-pressed={tab === 'cards'} onClick={() => setTab('cards')}>我的角色</button>
         <button type="button" aria-pressed={tab === 'transfer'} onClick={() => setTab('transfer')}>导入导出</button>
@@ -375,8 +395,7 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
             <>
               <div className="persona-section-heading">
                 <div>
-                  <h3>我的角色</h3>
-                  <p>当前启用角色会在每次对话生效；聊天中约定新称呼、口癖或语气时，鲸鱼娘也会自动增量修正。</p>
+                  <p>{en ? 'Choose a companion to edit.' : '选择角色，调整小鲸和你说话的方式。'}</p>
                 </div>
                 <button type="button" onClick={() => setDraft(blank())}>＋ 新建</button>
               </div>
@@ -392,7 +411,7 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
                       className={draft.id === card.id ? 'is-selected' : ''}
                       onClick={() => setDraft({ ...card })}
                     >
-                      <span className="persona-avatar">{card.name.slice(0, 1)}</span>
+                      {card.id === 'default' ? <WhaleMark size={38}/> : <span className="persona-avatar">{card.name.slice(0, 1)}</span>}
                       <strong>{card.name}</strong>
                       <small>{emo ? `${statusBase} · Lv.${emo.bondLevel} ${emo.moodLabel}` : statusBase}</small>
                     </button>
@@ -401,10 +420,11 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
               </div>
 
               {currentEmotion && (
-                <section className="persona-emotion-card" aria-label="情感与性格养成">
+                <details className="persona-emotion-card" open={showEmotion} onToggle={event => setShowEmotion(event.currentTarget.open)}>
+                  <summary>{en ? 'Personality and growth' : '情感与性格养成'}</summary>
+                  {showEmotion && <>
                   <div className="emotion-card-head">
                     <div className="emotion-card-title">
-                      <h3>情感与性格养成</h3>
                       <span className="emotion-mood-pill">
                         <i
                           className="emotion-mood-dot"
@@ -475,7 +495,8 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
                       </button>
                     </div>
                   </div>
-                </section>
+                  </>}
+                </details>
               )}
 
               {draft.lastRefineReason && (
@@ -487,35 +508,21 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
               <fieldset disabled={busy} className="persona-editor">
                 <legend>{draft.id ? '编辑角色卡' : '新建角色卡'}</legend>
 
-                <div className="persona-trait-bar" aria-label="一键叠加性格标签">
+                <details className="tide-persona-options">
+                  <summary>{en ? 'Tone suggestions' : '挑选语气风格'}</summary>
+                  <div className="persona-trait-bar" aria-label="一键叠加性格标签">
                   {QUICK_TRAITS.map(trait => (
                     <button key={trait} type="button" className="persona-trait-chip" onClick={() => appendTrait(trait)}>
                       ＋ {trait}
                     </button>
                   ))}
-                </div>
+                  </div>
+                </details>
 
-                {fields.map(field => (
-                  <label key={field.key}>
-                    {field.label}
-                    {field.key === 'name' ? (
-                      <input
-                        value={draft.name}
-                        maxLength={80}
-                        placeholder={field.hint}
-                        onChange={event => setDraft({ ...draft, name: event.target.value })}
-                      />
-                    ) : (
-                      <textarea
-                        value={draft[field.key]}
-                        maxLength={field.key === 'worldBook' ? 256000 : 16000}
-                        rows={field.key === 'examples' ? 4 : 2}
-                        placeholder={field.hint}
-                        onChange={event => setDraft({ ...draft, [field.key]: event.target.value })}
-                      />
-                    )}
-                  </label>
-                ))}
+                {fields.filter(field => core.includes(field.key)).map(fieldInput)}
+                <details className="tide-persona-options">
+                  <summary>{en ? 'Examples and advanced settings' : '角色背景、对话示例与高级设定'}</summary>
+                  {fields.filter(field => !core.includes(field.key)).map(fieldInput)}
 
                 <div className="persona-wb-quick">
                   <strong>快速追加世界书条目</strong>
@@ -532,7 +539,8 @@ export function CompanionPersona({ onBack }: { onBack: () => void }) {
                   <button type="button" onClick={addWorldBookEntry}>加入世界书</button>
                 </div>
 
-                <p>可在设定中使用 {'{{char}}'} 和 {'{{user}}'}；角色设定不会修改资料、记忆或工具权限。</p>
+                  <p>角色设定不会修改资料、记忆或工具权限。</p>
+                </details>
 
                 <div className="persona-actions">
                   <button type="button" onClick={save} disabled={!draft.name.trim()}>保存</button>

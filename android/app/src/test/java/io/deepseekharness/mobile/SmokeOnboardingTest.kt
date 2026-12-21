@@ -23,6 +23,10 @@ class SmokeOnboardingTest {
         val account = script.indexOf(".account-workspace")
         val chat = script.indexOf(".whale-chat-screen")
         assertTrue(account in 0 until chat)
+        assertTrue(script.contains(".app-shell[data-page=whale-chat] .whale-chat-screen"))
+        assertTrue(script.contains("history.back()"))
+        assertTrue(script.contains("page.dataset.page!=='whale-chat'"))
+        assertTrue(SmokeOnboarding.probeScript("account").contains("page.dataset.page!=='me'"))
     }
 
     @Test

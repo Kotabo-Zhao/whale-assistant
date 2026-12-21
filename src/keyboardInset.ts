@@ -58,10 +58,13 @@ export function observeKeyboardInset(
   view: KeyboardViewport | undefined,
   apply: (inset: number) => void,
   readInnerHeight: () => number,
+  readInnerWidth = () => window.innerWidth,
 ): () => void {
-  const emit = (inset: number): void => {
+  const emit = (inset: number, resized = false): void => {
     if (typeof document !== 'undefined' && document.documentElement) {
-      document.documentElement.dataset.keyboardOpen = inset > 0 ? 'true' : 'false'
+      const value = inset > 0 || resized ? 'true' : 'false'
+      const data = document.documentElement.dataset
+      if (data.keyboardOpen !== value) data.keyboardOpen = value
     }
     apply(inset)
   }
@@ -69,8 +72,21 @@ export function observeKeyboardInset(
     emit(0)
     return () => undefined
   }
+  // adjustResize can shrink both viewports together. The keyboard is then open
+  // even though it covers zero layout pixels. Remember the last full size in
+  // both orientations: the IME can stay open throughout a rotation.
+  const baselines = new Map<number, number>()
   const update = (): void => {
-    emit(keyboardInsetPx({ innerHeight: readInnerHeight(), visualHeight: view.height, visualOffsetTop: view.offsetTop }))
+    const height = readInnerHeight()
+    const nextWidth = readInnerWidth()
+    const editing = document.activeElement?.matches('textarea, input:not([type=button]), [contenteditable=true]')
+    const fullHeight = editing ? Math.max(height, baselines.get(nextWidth) ?? 0) : height
+    if (!baselines.has(nextWidth) && baselines.size >= 4) {
+      baselines.delete(baselines.keys().next().value!)
+    }
+    baselines.set(nextWidth, fullHeight)
+    const resized = !!editing && fullHeight - height >= MIN_KEYBOARD_INSET_PX
+    emit(keyboardInsetPx({ innerHeight: height, visualHeight: view.height, visualOffsetTop: view.offsetTop }), resized)
   }
   update()
   view.addEventListener('resize', update)

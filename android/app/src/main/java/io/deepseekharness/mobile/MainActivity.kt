@@ -36,11 +36,9 @@ import java.util.concurrent.Executors
 /**
  * Capacitor 外壳 Activity，承载管理界面（`src/` 的 React 页面）。
  *
- * 返回键语义与外壳的浏览器历史严格配合：
- *  - WebView 还有可回退的历史 → 先回退历史。外壳每次切换视图都会 `pushState`，
- *    回退后由页面的 `popstate` 把视图恢复成上一级（设置二级页 → 设置一级 → 主视图）；
- *  - 历史已经见底（外壳主视图）→ 把任务退到后台，而不是 `finish()` 掉 Activity：
- *    用户按返回只是要离开当前界面，不希望应用被结束掉，更不希望正在跑的本机运行时被拆掉。
+ * 先让应用收起最上层面板或回到上一页。系统通知、助手自动跳转等路径没有
+ * 触摸手势，部分 WebView 会在 canGoBack/goBack 中跳过这些历史项。
+ * 外壳还没就绪时沿用 WebView 回退。到达首页才把任务移到后台。
  *
  * 关于「双重处理」：Capacitor 7.4.3 的 `BridgeActivity` 没有实现 `onBackPressed`，
  * 也不注册任何 `OnBackPressedCallback`（已核对上游源码），因此这里注册的回调是返回键的
@@ -104,15 +102,20 @@ class MainActivity : BridgeActivity() {
             override fun handleOnBackPressed() {
                 if (harnessSurface.onBack()) return
                 val webView = bridge?.webView
-                if (webView != null && webView.canGoBack()) {
-                    webView.goBack()
+                if (webView == null) {
+                    moveTaskToBack(true)
                     return
                 }
-                // 管理页由对话进入且原视图仍有授权时，返回同一会话而不是重载。
-                if (harnessSurface.returnFromManage()) return
-                // 历史见底：整个任务退到后台。不调用 finish()，也不回调 super（那会走默认的 finish），
-                // 这样 Activity、WebView 历史与本机运行时原样保留，用户从最近任务回来还是原来的界面。
-                moveTaskToBack(true)
+                // The event is local to the Capacitor shell. It exposes no native API to guest pages.
+                webView.evaluateJavascript(
+                    "!window.dispatchEvent(new Event('whale:system-back',{cancelable:true}))"
+                ) { handled ->
+                    if (handled == "true" || isFinishing || isDestroyed || bridge?.webView !== webView) {
+                        return@evaluateJavascript
+                    }
+                    if (webView.canGoBack()) webView.goBack()
+                    else if (!harnessSurface.returnFromManage()) moveTaskToBack(true)
+                }
             }
         })
 

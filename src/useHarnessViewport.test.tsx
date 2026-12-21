@@ -49,3 +49,20 @@ it('reflows for viewport changes and hides content for an App dialog',async()=>{
 it('does not create a native surface in a browser',async()=>{
   state.native=false;render(<Frame/>);await paint();expect(state.write).not.toHaveBeenCalled()
 })
+
+it('publishes one hide across app-only pages and restores the native surface when needed', async () => {
+  const root = render(<Frame view="whale-chat"/>)
+  await paint()
+  for (const view of ['agenda', 'me', 'whale-chat', 'settings']) {
+    root.rerender(<Frame view={view}/>)
+    await paint()
+  }
+  expect(state.write).toHaveBeenCalledTimes(1)
+  root.rerender(<Frame/>)
+  await paint()
+  expect(state.write).toHaveBeenLastCalledWith(expect.objectContaining({ visible: true }))
+  root.rerender(<Frame view="whale-chat"/>)
+  await paint()
+  expect(state.write).toHaveBeenCalledTimes(3)
+  expect(state.write).toHaveBeenLastCalledWith(expect.objectContaining({ visible: false }))
+})

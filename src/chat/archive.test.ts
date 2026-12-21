@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest'
-import { alternate, buildIndex, recovered, selectAnswer } from './archive'
+import { describe, expect, it, vi } from 'vitest'
+import { alternate, Archive, buildIndex, recovered, selectAnswer } from './archive'
 import type { WhaleChatMessage } from './whaleMessageParts'
 
 describe('conversation recovery', () => {
@@ -32,4 +32,27 @@ describe('conversation recovery', () => {
     expect(selectAnswer(third,1).id).toBe('a')
     expect(selectAnswer(third,-1).id).toBe('b')
   })
+})
+
+it('does not rewrite a restored chat and only persists the changed draft', async () => {
+  const row = { id: 'one', title: 'hi', updatedAt: 10, messages: [] }
+  const draft = { text: 'first', images: [], files: [] }
+  const fixture = { activeSessionId: 'one', sessions: [row], drafts: { one: draft } }
+  const store = { put: vi.fn(), delete: vi.fn() }
+  const transaction = vi.fn(() => {
+    const tx = { objectStore: () => store, oncomplete: () => {} }
+    queueMicrotask(() => tx.oncomplete())
+    return tx
+  })
+  const db = new Archive({ transaction } as unknown as IDBDatabase, fixture)
+  await db.save({ ...fixture, drafts: { one: draft } })
+  expect(transaction).not.toHaveBeenCalled()
+  const next = { ...draft, text: 'changed' }
+  const changed = { ...fixture, drafts: { one: next } }
+  await Promise.all([db.save(changed), db.save(changed)])
+  expect(transaction).toHaveBeenCalledOnce()
+  expect(store.put).toHaveBeenCalledTimes(1)
+  expect(store.put).toHaveBeenCalledWith(next, 'd:one')
+  expect(store.delete).not.toHaveBeenCalled()
+  expect(recovered(row)).toBe(row)
 })

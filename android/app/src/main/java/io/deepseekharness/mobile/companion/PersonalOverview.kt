@@ -48,7 +48,9 @@ internal object PersonalOverview {
                     .put("session", it.optString("owner")).put("at", it.optLong("at"))
             })
         }
+        val preferences = CompanionStore(context)
         return result.put("issues", issues).put("notifications", CompanionReminderHealth.read(context).name)
+            .put("quietStart", preferences.quietHoursStart).put("quietEnd", preferences.quietHoursEnd)
     }
 
     /** Keep the original review snapshot for optimistic concurrency. Never expose task internals. */

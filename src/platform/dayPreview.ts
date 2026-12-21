@@ -5,17 +5,23 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
   type PreviewRow = {id: string; text: string; at: number; hour?: number; minute?: number; weekday?: number}
   const reminders: PreviewRow[] = []
   const notes: PreviewRow[] = []
+  let quietStart = 1320, quietEnd = 480
   const item = (row: PreviewRow) => ({ ...row, title: row.text, nextAt: row.at, state: 'scheduled', review: JSON.stringify(row), _review: JSON.stringify(row) })
   const respond = (request: Record<string, unknown>): Record<string, unknown> => {
     const op = typeof request.operation === 'string' ? request.operation : ''
     const text = typeof request.text === 'string' ? request.text.trim() : ''
     const query = typeof request.query === 'string' ? request.query : ''
     if (op === 'reminderHealth') return { notificationStatus: 'PREVIEW' }
+    if (op === 'quietHoursSet' && typeof request.start === 'number' && typeof request.end === 'number') {
+      quietStart = request.start
+      quietEnd = request.end
+      return { ok: true }
+    }
     if (op === 'personalOverview' || op === 'reminderList') {
       const once = reminders.filter(row => row.hour === undefined).map(item)
       const routines = reminders.filter(row => row.hour !== undefined).map(item)
-      if (op === 'reminderList') return { items: once, recurring: routines, notificationStatus: 'PREVIEW' }
-      return { notifications: 'PREVIEW', reminders: once, routines, errands: [], tasks: [], updates: [], issues: [] }
+      if (op === 'reminderList') return { items: once, recurring: routines, quietStart, quietEnd, notificationStatus: 'PREVIEW' }
+      return { notifications: 'PREVIEW', quietStart, quietEnd, reminders: once, routines, errands: [], tasks: [], updates: [], issues: [] }
     }
     if (op === 'knowledgeAdd' && text) {
       if (notes.some(note => note.text === text)) return { ok: false }

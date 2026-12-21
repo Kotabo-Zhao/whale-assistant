@@ -1,4 +1,9 @@
+import { useTranscriptWindow } from '../chat/useTranscriptWindow'
+import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { WhaleDesk } from './WhaleDesk'
+import { GuideSetup } from '../personal/GuideSetup'
+import { ChatWelcome } from '../personal/ChatWelcome'
+import { invalidateDayBook } from '../personal/useDayBook'
 import { ChatLocalReview } from '../personal/ChatLocalReview'
 import { localDraft, type LocalDraft } from '../personal/localDraft'
 import { WhaleMark } from '../personal/WhaleMark'
@@ -9,15 +14,13 @@ import { ContextPicker } from '../components/ContextPicker'
 import { appendExcerpts } from '../chat/excerpts'
 import { useSessionDraft } from '../chat/useSessionDraft'
 import { alternate, openArchive, selectAnswer, type Archive, type Draft } from '../chat/archive'
-import { ThemeEmblem } from "../components/ThemeEmblem"
+import { ChatBar } from '../personal/ChatBar'
+import { Sheet } from '../personal/Sheet'
+import { useBackLayer } from '../ui/useNavigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import MarkdownIt from 'markdown-it'
-import texmath from 'markdown-it-texmath'
-import katex from 'katex'
-import 'katex/dist/katex.min.css'
+import { ChatMarkdown } from '../chat/ChatMarkdown'
 import {
   Search,
-  ArrowLeft,
   ArrowDown,
   ArrowUp,
   ExternalLink,
@@ -33,10 +36,10 @@ import {
   Hammer,
   ImagePlus,
   MessageSquarePlus,
-  MessagesSquare,
+  Compass,
+  NotebookPen,
   Mic,
   Pencil,
-  Play,
   RotateCcw,
   Plus,
   CircleCheckBig,
@@ -56,10 +59,9 @@ import {
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
-import { PixelDioramaStage } from '../components/PixelDioramaStage'
 import { AgentPartyHud } from '../components/AgentPartyHud'
 import { inferPartyRole, type PartyMemberItem } from '../chat/agentParty'
-import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
+import { CuteIcon } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
 import { explicitThinkingEffort } from '../chat/thinkingIntensity'
 import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusCategory, workStatusDetail, workStatusLabel } from '../chat/workingStatus'
@@ -118,13 +120,6 @@ interface ActionReceipt {
   undoKind?: 'delete' | 'restore'
 }
 
-const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> = [
-  { label: '今日待办', text: '帮我梳理一下今天最重要的三件事，按优先级排个顺序。', icon: 'tasks' },
-  { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-  { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-  { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
-]
-
 const projectCommand = /^\/(mission|execute|pin|facts|unpin|resume|discard)(?:\s|$)/
 const projectActions = [
   ['mission', '项目推演'], ['execute', '自主执行'], ['pin', '记住约束'], ['facts', '查看约束'],
@@ -137,27 +132,6 @@ const QUICK_SLASH_ACTIONS = [
   { id: 'recall', label: '查记忆', prefix: '查一下我之前让你记住的偏好和近期重要事项。', sendNow: true },
   { id: 'workshop', label: '造小工具', prefix: '帮我在功能工坊创作并立即启用一个离线小工具：', sendNow: false },
 ] as const
-
-function buildTimeAwareStarters(): ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> {
-  const hour = new Date().getHours()
-  if (hour >= 5 && hour < 11) {
-    return [
-      { label: '早安规划', text: '帮我看看今天的日程和未完成待办，按优先级排个上午行动清单。', icon: 'tasks' },
-      { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-      { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-      { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
-    ]
-  }
-  if (hour >= 19 || hour < 5) {
-    return [
-      { label: '晚间复盘', text: '帮我复盘一下今天还没完成的待办，顺手把需要明天做的重新排一下。', icon: 'tasks' },
-      { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-      { label: '明日提醒', text: '帮我给明天早上定个闹钟或提醒，先问我几点起。', icon: 'notifications' },
-      { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-    ]
-  }
-  return STARTER_PROMPTS
-}
 
 function stripStreamingMarker(text: string): string {
   const idx = text.indexOf('<!--whale_next')
@@ -419,7 +393,6 @@ function loadActiveSessionId(sessions: WhaleChatSession[]): string {
 }
 
 export interface WhaleChatScreenProps {
-  back?: () => void
   bridge: RuntimeBridge
   onNavigate: (view: AppView) => void
   isVisible?: boolean
@@ -464,7 +437,7 @@ export function WhaleChatScreen(props: WhaleChatScreenProps) {
   return <ChatView {...props} archive={archive ?? undefined} />
 }
 
-function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true, connect, notifications, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
+function ChatView({ bridge, onNavigate, isVisible = true, connected = true, connect, notifications, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
   const en = useLanguage() === 'en'
   const [focusErrand, focusOnErrand] = useState<string>()
   const consumedRequest = useRef<ChatRequest | null>(null)
@@ -478,108 +451,36 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
   const [historyError, setHistoryError] = useState(false)
   const [query, setQuery] = useState('')
   const [tab, setTab] = useState<'chats' | 'archive' | 'results' | 'trash'>('chats')
-  const [pageSize, setPageSize] = useState(40)
   const [preview, setPreview] = useState('')
   const [actions, setActions] = useState('')
   const [startingVoice, setStartingVoice] = useState(false)
   const [reviewVoice, setReviewVoice] = useState(() => localStorage.getItem('whale.voice.review') === '1')
+  useEffect(() => {
+    if (isVisible) setReviewVoice(localStorage.getItem('whale.voice.review') === '1')
+  }, [isVisible])
   const [deleting, setDeleting] = useState('')
   const [uploading, setUploading] = useState(false)
   const [cancelStalled, setCancelStalled] = useState(false)
+  const [renamingId, setRenamingId] = useState<string | null>(null)
   const [sessionsOpen, setSessionsOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState(false)
+  const [savingLocal, setSavingLocal] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
-  const [liveMood, setLiveMood] = useState<{ mood: string; moodLabel: string; bondLevel: number; interactions: number } | null>(null)
-  const [headerUsage, setHeaderUsage] = useState<{
-    cachePct: number
-    bgCachePct: number
-    estimatedYuan: number
-    totalTokens: number
-    compressPct: number
-  } | null>(null)
-  const [usagePopoverOpen, setUsagePopoverOpen] = useState(false)
-  const usageHudRef = useRef<HTMLDivElement>(null)
-  const [bondUpNotice, setBondUpNotice] = useState(false)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [managing, setManaging] = useState(false)
   useEffect(() => {
-    if (!usagePopoverOpen) return
-    const onPointerDown = (event: PointerEvent) => {
-      if (usageHudRef.current && !usageHudRef.current.contains(event.target as Node | null)) {
-        setUsagePopoverOpen(false)
-      }
-    }
-    const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setUsagePopoverOpen(false)
-    }
-    document.addEventListener('pointerdown', onPointerDown)
-    document.addEventListener('keydown', onKeyDown)
-    return () => {
-      document.removeEventListener('pointerdown', onPointerDown)
-      document.removeEventListener('keydown', onKeyDown)
-    }
-  }, [usagePopoverOpen])
-  const refreshHeaderUsage = useCallback(async () => {
-    if (!bridge.companionDashboard) return
-    try {
-      const res = await bridge.companionDashboard({ operation: 'usageSummary' }) as Record<string, unknown> | null
-      if (!res || typeof res !== 'object') return
-      const ratio = typeof res.chatCacheHitRatio === 'number' && res.chatCacheHitRatio > 0
-        ? res.chatCacheHitRatio
-        : (typeof res.cacheHitRatio === 'number' ? res.cacheHitRatio : 0)
-      const bgRatio = typeof res.backgroundCacheHitRatio === 'number' ? res.backgroundCacheHitRatio : 0
-      const yuan = typeof res.estimatedYuan === 'number' ? res.estimatedYuan : 0
-      const total =
-        (typeof res.chatTokens === 'number' ? res.chatTokens : 0) +
-        (typeof res.workerTokens === 'number' ? res.workerTokens : 0) +
-        (typeof res.bgTokens === 'number' ? res.bgTokens : 0) +
-        (typeof res.phoneTokens === 'number' ? res.phoneTokens : 0) +
-        (typeof res.petTokens === 'number' ? res.petTokens : 0)
-      const totalFallback = typeof res.totalTokens === 'number' ? res.totalTokens : 0
-      const compRatio = typeof res.compressionRatio === 'number' ? res.compressionRatio : 0
-      setHeaderUsage({
-        cachePct: Math.round(Math.max(0, Math.min(1, ratio)) * 100),
-        bgCachePct: Math.round(Math.max(0, Math.min(1, bgRatio)) * 100),
-        estimatedYuan: Math.max(0, yuan),
-        totalTokens: total > 0 ? total : totalFallback,
-        compressPct: Math.round(Math.max(0, Math.min(1, compRatio)) * 100),
-      })
-    } catch { /* ignore */ }
-  }, [bridge])
-
-  const refreshLiveMood = useCallback(async () => {
-    if (!bridge.companionDashboard) return
-    try {
-      const res = await bridge.companionDashboard({ operation: 'personaEmotionActive' })
-      const emo = res.emotion as { mood?: unknown; moodLabel?: unknown; bondLevel?: unknown; interactions?: unknown } | undefined
-      if (emo && typeof emo.moodLabel === 'string' && typeof emo.bondLevel === 'number') {
-        const nextMood = {
-          mood: typeof emo.mood === 'string' ? emo.mood : 'CALM',
-          moodLabel: emo.moodLabel,
-          bondLevel: emo.bondLevel,
-          interactions: typeof emo.interactions === 'number' ? emo.interactions : 0,
-        }
-        setLiveMood(prev => {
-          if (prev && nextMood.bondLevel > prev.bondLevel) {
-            setBondUpNotice(true)
-            window.setTimeout(() => setBondUpNotice(false), 2600)
-          }
-          return nextMood
-        })
-      }
-    } catch {
-      // ignore if native bridge unavailable in web preview
-    }
-  }, [bridge])
-  useEffect(() => {
-    if (style !== 'simple' && isVisible) {
-      void refreshLiveMood()
-      void refreshHeaderUsage()
-    }
-  }, [style, isVisible, refreshLiveMood, refreshHeaderUsage])
+    if (sessionsOpen) return
+    setTab('chats')
+    setManaging(false)
+    setQuery('')
+    setDeleting('')
+    setRenamingId(null)
+  }, [sessionsOpen])
   useEffect(() => {
     void bridge.companionDashboard?.({ operation: 'chatPresence', visible: isVisible && document.visibilityState === 'visible' })
   }, [bridge, isVisible])
   const [slashOpen, setSlashOpen] = useState(false)
   const [moreCommands, setMoreCommands] = useState(false)
-  const [renamingId, setRenamingId] = useState<string | null>(null)
   const [renameDraft, setRenameDraft] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const [taskSheetOpen, setTaskSheetOpen] = useState(false)
@@ -617,7 +518,6 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
   const livePartsRef = useRef<WhaleMsgPart[]>([])
   const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
   const [activeSteerIds, setActiveSteerIds] = useState<string[]>([])
-  const [showScrollBottom, setShowScrollBottom] = useState(false)
   const [activeWorkers, setActiveWorkers] = useState<PartyMemberItem[]>([])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
   const petSyncCursorRef = useRef<number>((() => {
@@ -631,17 +531,23 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
-  const overlayHistoryPushedRef = useRef(false)
-  const anyOverlayOpen = !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
+  const anyOverlayOpen = guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
-  const [syncedBondStage, setSyncedBondStage] = useState('')
   const activeRequestRef = useRef<string | null>(null)
   const quickTaskActiveRef = useRef(false)
   const turnIndexRef = useRef<Record<string, number>>({})
   const awaitingAckAtRef = useRef(0)
   const [followUps, setFollowUps] = useState<FollowUp[]>([])
-  const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  // A native dialog restores focus to the previous input. After a successful save
+  // release it so the keyboard doesn't reopen on top of the main navigation.
+  const dismissAfterSave = useRef(false)
+  useEffect(() => {
+    if (!review && dismissAfterSave.current) {
+      dismissAfterSave.current = false
+      inputRef.current?.blur()
+    }
+  }, [review])
   useEffect(() => {
     const el = inputRef.current
     if (!el) return
@@ -653,25 +559,6 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     el.style.height = `${Math.min(el.scrollHeight, 112)}px`
   }, [input])
   const fileInputRef = useRef<HTMLInputElement>(null)
-  const md = useMemo(() => {
-    const inst = new MarkdownIt({ html: false, linkify: true, breaks: true })
-    inst.use(texmath, {
-      engine: katex,
-      delimiters: ['dollars', 'brackets'],
-      katexOptions: { throwOnError: false, strict: false },
-    })
-    inst.renderer.rules.fence = (tokens, idx) => {
-      const token = tokens[idx]
-      const lang = (token.info || '').trim().split(/\s+/)[0] || 'text'
-      const rawCode = token.content || ''
-      const escaped = inst.utils.escapeHtml(rawCode)
-      const encoded = encodeURIComponent(rawCode)
-      return `<div class="whale-code-block"><div class="whale-code-head"><span class="whale-code-lang">${inst.utils.escapeHtml(lang)}</span><button type="button" class="whale-code-copy-btn" data-code="${encoded}">${inst.utils.escapeHtml(t('复制代码'))}</button></div><pre><code>${escaped}</code></pre></div>`
-    }
-    inst.renderer.rules.table_open = () => '<div class="whale-table-wrap"><table>'
-    inst.renderer.rules.table_close = () => '</table></div>'
-    return inst
-  }, [])
   useEffect(() => {
     if (!voiceNote || voiceNote === '__recording__' || voiceNote === '__transcribing__') return
     const timer = window.setTimeout(() => setVoiceNote(''), 4500)
@@ -684,97 +571,43 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     return () => window.clearTimeout(timer)
   }, [uploadNotice])
 
+  useBackLayer(isVisible && anyOverlayOpen, () => {
+    setGuideOpen(false)
+    setReview(null)
+    setTaskSheetOpen(false)
+    setPickerOpen(false)
+    setOpenPage(null)
+    setPreview('')
+    setWorkspaceOpen(false)
+    setSessionsOpen(false)
+    setDetailsOpen(false)
+    setSlashOpen(false)
+  }, savingLocal)
   useEffect(() => {
-    if (anyOverlayOpen && !overlayHistoryPushedRef.current) {
-      overlayHistoryPushedRef.current = true
-      try {
-        window.history.pushState({ ...(window.history.state ?? {}), whaleChatOverlay: true }, '')
-      } catch { /* ignore */ }
-    } else if (!anyOverlayOpen && overlayHistoryPushedRef.current) {
-      overlayHistoryPushedRef.current = false
-      if (window.history.state && (window.history.state as { whaleChatOverlay?: boolean }).whaleChatOverlay) {
-        try { window.history.back() } catch { /* ignore */ }
-      }
-    }
-  }, [anyOverlayOpen])
-
-  useEffect(() => {
-    const onPopState = () => {
-      if (!overlayHistoryPushedRef.current) return
-      overlayHistoryPushedRef.current = false
-      if (taskSheetOpen) { setTaskSheetOpen(false); return }
-      if (pickerOpen) { setPickerOpen(false); return }
-      if (openPage !== null) { setOpenPage(null); return }
-      if (preview) { setPreview(''); return }
-      if (workspaceOpen) { setWorkspaceOpen(false); return }
-      if (sessionsOpen) { setSessionsOpen(false); return }
-      if (slashOpen) { setSlashOpen(false); return }
-    }
-    window.addEventListener('popstate', onPopState)
-    return () => window.removeEventListener('popstate', onPopState)
-  }, [taskSheetOpen, pickerOpen, openPage, workspaceOpen, sessionsOpen, slashOpen, preview])
+    if (isVisible) return
+    setGuideOpen(false)
+    setReview(null)
+    setSessionsOpen(false)
+    setDetailsOpen(false)
+    setSlashOpen(false)
+    setPreview('')
+    setPickerOpen(false)
+    setWorkspaceOpen(false)
+    setOpenPage(null)
+    setTaskSheetOpen(false)
+  }, [isVisible])
 
   useEffect(() => {
     const onTakeover = (ev: Event) => {
       const detail = (ev as CustomEvent<{ takeoverId: string; url: string; reason: string; kind: string }>).detail
       if (detail?.takeoverId) setBrowserTakeover(detail)
     }
-    const onEmotion = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ mood: string; moodLabel: string; bondStage: string; bondLevel?: number }>).detail
-      if (detail?.mood) {
-        setLiveMood(prev => ({
-          mood: detail.mood,
-          moodLabel: detail.moodLabel || prev?.moodLabel || '平静陪伴',
-          bondLevel: typeof detail.bondLevel === 'number' ? detail.bondLevel : (prev?.bondLevel ?? 1),
-          interactions: prev?.interactions ?? 0,
-        }))
-        if (detail.bondStage) setSyncedBondStage(detail.bondStage)
-      }
-    }
     window.addEventListener('whale:browser-takeover', onTakeover)
-    window.addEventListener('whale:emotion-sync', onEmotion)
     return () => {
       window.removeEventListener('whale:browser-takeover', onTakeover)
-      window.removeEventListener('whale:emotion-sync', onEmotion)
     }
   }, [])
-  const renderedHtmlCache = useRef<Map<string, { text: string; html: string }>>(new Map())
   const widgetExtractCache = useRef<Map<string, { text: string; parsed: ReturnType<typeof extractWhaleWidgets> }>>(new Map())
-  // 修复 CommonMark / markdown-it 在中文紧邻全角标点时 **「...」** 或 **...**： 无法触发加粗的问题（跳过代码块）
-  const normalizeCjkBold = (raw: string): string => {
-    if (!raw.includes('**')) return raw
-    return raw
-      .split(/(```[\s\S]*?```|`[^`\n]+`)/g)
-      .map((seg, idx) => {
-        if (idx % 2 === 1) return seg
-        return seg.replace(/\*\*([^*\n]+?)\*\*/g, (match, inner: string) => {
-          const first = inner[0] || ''
-          const last = inner[inner.length - 1] || ''
-          if (/[「」『』《》【】（）()“”‘’'"：；，。！？、:!;,.?]/.test(first + last)) {
-            return `**\u200B${inner}\u200B**`
-          }
-          return match
-        })
-      })
-      .join('')
-  }
-  const renderCachedMarkdown = (id: string, text: string): string => {
-    const key = `${id}:${text.length}`
-    const cache = renderedHtmlCache.current
-    const hit = cache.get(key)
-    if (hit !== undefined && hit.text === text) {
-      cache.delete(key)
-      cache.set(key, hit)
-      return hit.html
-    }
-    const html = md.render(normalizeCjkBold(text))
-    if (cache.size >= 160) {
-      const oldest = cache.keys().next().value
-      if (oldest !== undefined) cache.delete(oldest)
-    }
-    cache.set(key, { text, html })
-    return html
-  }
   const extractCachedWidgets = (id: string, text: string): ReturnType<typeof extractWhaleWidgets> => {
     const key = `${id}:${text.length}`
     const cache = widgetExtractCache.current
@@ -891,10 +724,10 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     return (
       <div key={key} className="whale-part-block">
         {extracted.cleanMarkdown && (
-          <div
+          <ChatMarkdown
             className={`whale-msg-bubble whale-markdown${part.kind === 'ack' ? ' is-ack' : ''}${part.kind === 'final' ? ' is-final' : ''}`}
-            dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(key, extracted.cleanMarkdown) }}
-          />
+            text={extracted.cleanMarkdown}
+            />
         )}
         {part.kind === 'final' && part.unverified && part.unverified.length > 0 && (
           <p className="whale-unverified">未验证：{part.unverified.map(s => s.replace(/\*\*|__/g, '')).join('；')}</p>
@@ -917,6 +750,8 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     [sessions, activeId],
   )
   const messages = currentSession.messages
+  const reader = useTranscriptWindow(currentSession.id, messages, isVisible, sending)
+  const { begin, end } = reader
   // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
   // 避免流式气泡画在后发的用户消息上面。
   const locked = sending || startingVoice || recording || transcribing || uploading || followUps.length > 0
@@ -928,14 +763,14 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
       .sort((a,b) => Number(!!b.pinned) - Number(!!a.pinned) || b.updatedAt - a.updatedAt)
   }, [sessions, sessionsOpen, tab, query])
   const transcript = useMemo(() => orderTranscript([
-    ...messages.slice(-pageSize).map(message => ({
+    ...messages.slice(begin, end).map(message => ({
       id: message.id,
       role: message.role,
       message,
     })),
     ...(sending ? [{ id: 'live-assistant', role: 'assistant' as const, open: true }] : []),
-  ]), [messages, sending, pageSize])
-  const settledMessages = transcript.flatMap(row => (row.message ? [row.message] : []))
+  ]), [messages, sending, begin, end])
+  const settledMessages = useMemo(() => transcript.flatMap(row => row.message ? [row.message] : []), [transcript])
   const userByTurnId = useMemo(() => {
     const map = new Map<string, WhaleChatMessage>()
     for (const m of settledMessages) {
@@ -943,7 +778,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     }
     return map
   }, [settledMessages])
-  const showLiveReply = transcript.some(row => row.open)
+  const showLiveReply = end === messages.length && transcript.some(row => row.open)
   const showArchiveHint = !sending && looksLikeArchivableContent(input) && !input.startsWith('帮我把下面内容存入')
 
   useEffect(() => {
@@ -999,34 +834,10 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     }
   }, [flushSessionsToStorage])
 
-  const autoFollowRef = useRef(true)
   useLayoutEffect(() => {
-    autoFollowRef.current = true
-    setPageSize(40)
     setActions('')
     setPreview('')
   }, [activeId])
-  const programmaticUntilRef = useRef(0)
-  const lastUserTouchRef = useRef(0)
-  const touchStartYRef = useRef<number | null>(null)
-  useLayoutEffect(() => {
-    const el = listRef.current
-    if (!el || !autoFollowRef.current) return
-    const pinBottom = () => {
-      const node = listRef.current
-      if (!node || !autoFollowRef.current) return
-      programmaticUntilRef.current = performance.now() + 90
-      node.scrollTop = node.scrollHeight
-    }
-    pinBottom()
-    const raf1 = window.requestAnimationFrame(() => {
-      pinBottom()
-    })
-    return () => {
-      window.cancelAnimationFrame(raf1)
-    }
-  }, [messages, liveParts, streamingText, streamingSteps, sending, isVisible])
-
   useEffect(() => {
     if (!bridge.addWhaleChatListener) return
     let disposed = false
@@ -1228,17 +1039,8 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     setActiveId(session.id)
     setSessionsOpen(false)
     setSlashOpen(false)
-    const id = session.messages[index]?.id
-    if (!id) return
-    window.requestAnimationFrame(() => {
-      autoFollowRef.current = false
-      setPageSize(Math.max(40, session.messages.length - index + 3))
-      window.requestAnimationFrame(() => {
-        const row = document.getElementById('chat-' + id)
-        row?.scrollIntoView?.({ block: 'center' })
-        row?.focus({ preventScroll: true })
-      })
-    })
+    setQuery('')
+    reader.focus(session.id, session.messages, index)
   }
 
   const commitRename = (id: string) => {
@@ -1273,124 +1075,105 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
       delete winWithPending.__whalePendingAsk
       window.setTimeout(() => dispatchAskDetail(queued), 20)
     }
-    const pullPetTurns = async () => {
-      try {
-        const cursor = petSyncCursorRef.current
-        const res = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sinceMs: cursor })
-        const rows = Array.isArray(res?.messages) ? (res.messages as Array<{ id?: string; role?: string; text?: string; source?: string; atMs?: number; sessionId?: string }>) : []
-        const petRows = rows.filter(r => r.source === 'pet' && typeof r.id === 'string' && typeof r.text === 'string' && (r.role === 'user' || r.role === 'assistant') && Number(r.atMs ?? 0) > cursor)
-        if (petRows.length === 0) return
-        const maxAt = Math.max(...petRows.map(r => Number(r.atMs ?? 0)))
-        if (maxAt > petSyncCursorRef.current) {
-          petSyncCursorRef.current = maxAt
-          try { window.localStorage.setItem('whale.petSyncCursor.v1', String(maxAt)) } catch { /* ignore */ }
+    return () => window.removeEventListener('whale-miniapp-ask', onMiniAppAsk)
+  }, [])
+
+  useVisiblePoll(isVisible, 4000, async () => {
+    try {
+      const cursor = petSyncCursorRef.current
+      const res = await bridge.companionDashboard?.({ operation: 'sharedChatRead', sinceMs: cursor })
+      const rows = Array.isArray(res?.messages) ? (res.messages as Array<{ id?: string; role?: string; text?: string; source?: string; atMs?: number; sessionId?: string }>) : []
+      const petRows = rows.filter(r => r.source === 'pet' && typeof r.id === 'string' && typeof r.text === 'string' && (r.role === 'user' || r.role === 'assistant') && Number(r.atMs ?? 0) > cursor)
+      if (petRows.length === 0) return
+      const maxAt = Math.max(...petRows.map(r => Number(r.atMs ?? 0)))
+      if (maxAt > petSyncCursorRef.current) {
+        petSyncCursorRef.current = maxAt
+        try { window.localStorage.setItem('whale.petSyncCursor.v1', String(maxAt)) } catch { /* ignore */ }
+      }
+      setSessions(prev => {
+        if (prev.length === 0) return prev
+        const inboxId = 'pet-inbox'
+        const defaultTargetId = inboxId
+        const bySession = new Map<string, typeof petRows>()
+        for (const row of petRows) {
+          const rowSessionId = typeof row.sessionId === 'string' && prev.some(s => s.id === row.sessionId)
+            ? row.sessionId
+            : defaultTargetId
+          const bucket = bySession.get(rowSessionId) ?? []
+          bucket.push(row)
+          bySession.set(rowSessionId, bucket)
         }
-        setSessions(prev => {
-          if (prev.length === 0) return prev
-          const inboxId = 'pet-inbox'
-          const defaultTargetId = inboxId
-          const bySession = new Map<string, typeof petRows>()
-          for (const row of petRows) {
-            const rowSessionId = typeof row.sessionId === 'string' && prev.some(s => s.id === row.sessionId)
-              ? row.sessionId
-              : defaultTargetId
-            const bucket = bySession.get(rowSessionId) ?? []
-            bucket.push(row)
-            bySession.set(rowSessionId, bucket)
+        const targets = bySession.has(inboxId) && !prev.some(s => s.id === inboxId)
+          ? [...prev, { ...createSession(t('桌宠收件箱')), id: inboxId }] : prev
+        return targets.map(sess => {
+          const incoming = bySession.get(sess.id)
+          if (!incoming || incoming.length === 0) return sess
+          const seenIds = new Set(sess.messages.map(m => m.id))
+          const recentWindow = sess.messages.slice(-4)
+          const additions: WhaleChatMessage[] = []
+          for (const r of incoming) {
+            if (seenIds.has(r.id!)) continue
+            const atMs = Number(r.atMs ?? Date.now())
+            const dupRecent = recentWindow.some(m =>
+              m.role === r.role &&
+              m.text.trim() === r.text!.trim() &&
+              typeof m.createdAt === 'number' &&
+              Math.abs(m.createdAt - atMs) <= 15_000,
+            )
+            if (dupRecent) continue
+            seenIds.add(r.id!)
+            additions.push({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: atMs })
           }
-          const targets = bySession.has(inboxId) && !prev.some(s => s.id === inboxId)
-            ? [...prev, { ...createSession(t('桌宠收件箱')), id: inboxId }] : prev
-          return targets.map(sess => {
-            const incoming = bySession.get(sess.id)
-            if (!incoming || incoming.length === 0) return sess
-            const seenIds = new Set(sess.messages.map(m => m.id))
-            const recentWindow = sess.messages.slice(-4)
-            const additions: WhaleChatMessage[] = []
-            for (const r of incoming) {
-              if (seenIds.has(r.id!)) continue
-              const atMs = Number(r.atMs ?? Date.now())
-              const dupRecent = recentWindow.some(m =>
-                m.role === r.role &&
-                m.text.trim() === r.text!.trim() &&
-                typeof m.createdAt === 'number' &&
-                Math.abs(m.createdAt - atMs) <= 15_000,
-              )
-              if (dupRecent) continue
-              seenIds.add(r.id!)
-              additions.push({ id: r.id!, role: r.role as 'user' | 'assistant', text: r.text!, createdAt: atMs })
-            }
-            if (additions.length === 0) return sess
-            return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions] }
-          })
+          if (additions.length === 0) return sess
+          return { ...sess, updatedAt: Date.now(), messages: [...sess.messages, ...additions] }
         })
-      } catch { /* ignore in browser */ }
-    }
-    void pullPetTurns()
-    const onVis = () => { if (document.visibilityState === 'visible') void pullPetTurns() }
-    const onFocus = () => { void pullPetTurns() }
-    const pollTimer = window.setInterval(() => {
-      if (isVisible && document.visibilityState === 'visible') void pullPetTurns()
-    }, 4000)
-    document.addEventListener('visibilitychange', onVis)
-    window.addEventListener('focus', onFocus)
-    return () => {
-      window.clearInterval(pollTimer)
-      window.removeEventListener('whale-miniapp-ask', onMiniAppAsk)
-      document.removeEventListener('visibilitychange', onVis)
-      window.removeEventListener('focus', onFocus)
-    }
-  }, [bridge, activeId, isVisible])
+      })
+    } catch { /* ignore in browser */ }
+  })
 
   const lastWorkersSigRef = useRef('')
-  useEffect(() => {
-    const pollWorkers = async () => {
-      try {
-        const res = await bridge.companionDashboard?.({ operation: 'workerList' })
-        const rawList = Array.isArray(res?.workers) ? res.workers : (Array.isArray(res?.items) ? res.items : [])
-        const mapped: PartyMemberItem[] = (rawList as Array<Record<string, unknown>>)
-          .flatMap(w => {
-            const id = typeof w.id === 'string' ? w.id : ''
-            if (!id) return []
-            const rawStatus = typeof w.status === 'string' && w.status
-              ? w.status
-              : (typeof w.state === 'string' && w.state ? w.state : '')
-            const rawStage = typeof w.stage === 'string' ? w.stage : ''
-            const attention = typeof w.attention === 'string' ? w.attention : (typeof w.question === 'string' ? w.question : '')
-            const normalizedStatus = attention || rawStage === 'person/answer' || rawStage === 'person/blocked'
-              ? 'attention'
-              : rawStatus
-            const finishedAtMs = typeof w.finishedAtMs === 'number' ? w.finishedAtMs : (typeof w.updatedAt === 'number' ? w.updatedAt : 0)
-            const isRecentDone = ['completed', 'done'].includes(normalizedStatus) && finishedAtMs > 0 && Date.now() - finishedAtMs <= 8000
-            const keep = Boolean(attention) || isRecentDone || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(normalizedStatus)
-            if (!keep) return []
-            const rawStep = typeof w.currentStep === 'string' ? w.currentStep : (typeof w.progress === 'string' ? w.progress : '')
-            const title = (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26)
-            return [{
-              id,
-              title,
-              status: isRecentDone ? 'completed' : normalizedStatus,
-              attention,
-              step: visibleWorkerStep(rawStep),
-              role: inferPartyRole(w.role, title, rawStep),
-              roleLabel: typeof w.roleLabel === 'string' ? w.roleLabel : undefined,
-              round: typeof w.round === 'number' ? w.round : undefined,
-              elapsedSec: typeof w.elapsedSec === 'number' ? w.elapsedSec : undefined,
-              handoffKey: typeof w.handoffKey === 'string' && w.handoffKey ? w.handoffKey : undefined,
-            }]
-          })
-        const sig = mapped.map(w => `${w.id}:${w.status}:${w.role}:${w.round ?? 0}:${w.title}:${w.attention}:${w.step}`).join('|')
-        if (sig !== lastWorkersSigRef.current) {
-          lastWorkersSigRef.current = sig
-          setActiveWorkers(mapped)
-        }
-      } catch { /* ignore */ }
-    }
-    void pollWorkers()
-    const timer = window.setInterval(() => {
-      if (isVisible && document.visibilityState === 'visible') void pollWorkers()
-    }, 6000)
-    return () => window.clearInterval(timer)
-  }, [bridge, isVisible])
+  useVisiblePoll(isVisible, 6000, async () => {
+    try {
+      const res = await bridge.companionDashboard?.({ operation: 'workerList' })
+      const rawList = Array.isArray(res?.workers) ? res.workers : (Array.isArray(res?.items) ? res.items : [])
+      const mapped: PartyMemberItem[] = (rawList as Array<Record<string, unknown>>)
+        .flatMap(w => {
+          const id = typeof w.id === 'string' ? w.id : ''
+          if (!id) return []
+          const rawStatus = typeof w.status === 'string' && w.status
+            ? w.status
+            : (typeof w.state === 'string' && w.state ? w.state : '')
+          const rawStage = typeof w.stage === 'string' ? w.stage : ''
+          const attention = typeof w.attention === 'string' ? w.attention : (typeof w.question === 'string' ? w.question : '')
+          const normalizedStatus = attention || rawStage === 'person/answer' || rawStage === 'person/blocked'
+            ? 'attention'
+            : rawStatus
+          const finishedAtMs = typeof w.finishedAtMs === 'number' ? w.finishedAtMs : (typeof w.updatedAt === 'number' ? w.updatedAt : 0)
+          const isRecentDone = ['completed', 'done'].includes(normalizedStatus) && finishedAtMs > 0 && Date.now() - finishedAtMs <= 8000
+          const keep = Boolean(attention) || isRecentDone || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(normalizedStatus)
+          if (!keep) return []
+          const rawStep = typeof w.currentStep === 'string' ? w.currentStep : (typeof w.progress === 'string' ? w.progress : '')
+          const title = (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26)
+          return [{
+            id,
+            title,
+            status: isRecentDone ? 'completed' : normalizedStatus,
+            attention,
+            step: visibleWorkerStep(rawStep),
+            role: inferPartyRole(w.role, title, rawStep),
+            roleLabel: typeof w.roleLabel === 'string' ? w.roleLabel : undefined,
+            round: typeof w.round === 'number' ? w.round : undefined,
+            elapsedSec: typeof w.elapsedSec === 'number' ? w.elapsedSec : undefined,
+            handoffKey: typeof w.handoffKey === 'string' && w.handoffKey ? w.handoffKey : undefined,
+          }]
+        })
+      const sig = mapped.map(w => `${w.id}:${w.status}:${w.role}:${w.round ?? 0}:${w.title}:${w.attention}:${w.step}`).join('|')
+      if (sig !== lastWorkersSigRef.current) {
+        lastWorkersSigRef.current = sig
+        setActiveWorkers(mapped)
+      }
+    } catch { /* ignore */ }
+  })
 
   useEffect(() => {
     if (!sending || streamingPhase !== 'cancelling') { setCancelStalled(false); return }
@@ -1557,6 +1340,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
       const draft = localDraft(baseText, Date.now())
       if (draft) {
         if (!input.trim()) setInput(baseText)
+        if (draft.title.trim()) inputRef.current?.blur()
         setReview({ draft, source: baseText, session: targetSessionId })
         setSlashOpen(false)
         return
@@ -1662,8 +1446,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
       prompt: attachedDocs.length ? baseText : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
     }
-    autoFollowRef.current = true
-    setShowScrollBottom(false)
+    reader.latest()
     if (options?.skipAppendUser) {
       if (options.queuedId) {
         updateSessionMessages(targetSessionId, prev => prev.map(m => m.id === options.queuedId
@@ -1809,10 +1592,6 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
         setProjectRunning(false)
         setActiveTask(null)
         setActiveSteerIds([])
-        if (style !== 'simple') {
-          void refreshLiveMood()
-          void refreshHeaderUsage()
-        }
       }
     }
   }
@@ -1857,18 +1636,17 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
   const currentDraft = useRef(false)
   const hasDraft = !!input.trim() || !!pendingImages.length || !!pendingFiles.length
   currentDraft.current = hasDraft || sending
-  const simple = style === 'simple'
-  const showCommands = slashOpen && (!simple || moreCommands || input === '/')
-  const voiceOnly = simple && (recording || transcribing || (!hasDraft && !sending))
+  const showCommands = slashOpen && (moreCommands || input === '/')
+  const voiceOnly = (recording || transcribing || (!hasDraft && !sending))
   const taskButton = <button
     type="button"
-    className={simple ? 'whale-assist-pill' : 'whale-task-trigger-btn'}
+    className="whale-assist-pill"
     title={t('发起任务')}
     aria-expanded={taskSheetOpen}
     disabled={sending || projectRunning}
     onClick={() => { setSlashOpen(false); setTaskPrefill(null); setTaskSheetOpen(true) }}
   >
-    {simple ? <CircleCheckBig size={18} aria-hidden="true"/> : <Play size={12} aria-hidden="true" />}
+    <CircleCheckBig size={18} aria-hidden="true"/>
     <span>{t('任务')}</span>
   </button>
   // A hidden chat remains mounted to receive replies. It must never keep the microphone.
@@ -2036,114 +1814,39 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
     return <Hammer size={14} aria-hidden="true" />
   }
 
+  const greeting = messages.length === 0 && !sending && !projectRunning
+  const prepareLocal = (panel: 'remind' | 'note') => {
+    const source = input.trim()
+    const title = source.length <= (panel === 'remind' ? 200 : 4000) ? source : ''
+    const draft: LocalDraft = panel === 'remind'
+      ? { panel, title, at: Date.now() + 1_800_000 } : { panel, title }
+    setSlashOpen(false)
+    if (title) inputRef.current?.blur()
+    setReview({ draft, source: title, session: currentSession.id })
+  }
+
   return (
-    <section className="whale-chat-screen" aria-label={t('鲸鱼助手对话')}>
+    <section className="whale-chat-screen" data-greeting={greeting} aria-label={t('鲸鱼助手对话')}>
+      {isVisible && guideOpen && <Sheet title={en ? 'On screen' : '随行助手'} manageBack={false} onClose={() => setGuideOpen(false)}>
+        <GuideSetup bridge={bridge} onNavigate={onNavigate} onClose={() => setGuideOpen(false)}/>
+      </Sheet>}
       {isVisible && review && review.session === currentSession.id && <ChatLocalReview bridge={bridge}
-        draft={review.draft} onClose={() => setReview(null)}
+        draft={review.draft} onBusy={setSavingLocal} onClose={() => setReview(null)}
         notifications={notifications ?? (() => onNavigate('reminders'))}
         saved={text => {
+          dismissAfterSave.current = true
+          if (review.draft.panel === 'remind') {
+            invalidateDayBook(bridge)
+            window.dispatchEvent(new CustomEvent('whale:ui-refresh'))
+          }
           setInput(previous => previous.trim() === review.source ? '' : previous)
           setReview(null)
           setUploadNotice(text)
         }}/>}
-      <header className="whale-chat-header is-minimal">
-        <div className="whale-chat-brand">
-          {back && <button className="whale-icon-chip" type="button" onClick={back} aria-label={en ? 'Home' : '回到首页'}><ArrowLeft size={20}/></button>}
-          {style === 'simple' ? <WhaleMark size={31}/> : <img src={activeAvatar} alt="" className="whale-chat-brand-avatar" />}
-          <span className="whale-chat-brand-name">{style === 'simple' ? (en ? 'Whale' : '小鲸') : isPhantom ? t('怪盗团') : t('鲸鱼娘')}</span>
-          {style !== 'simple' && liveMood && (
-            <span
-              className={`whale-chat-mood-pill${bondUpNotice ? ' is-levelup' : ''}`}
-              title={`${liveMood.moodLabel} · 羁绊 Lv.${liveMood.bondLevel}（已互动 ${liveMood.interactions} 轮）`}
-            >
-              <i className={`whale-mood-dot is-${liveMood.mood.toLowerCase()}`} aria-hidden="true" />
-              <span>{liveMood.moodLabel}</span>
-              <small>Lv.{liveMood.bondLevel}</small>
-            </span>
-          )}
-        </div>
-        {style !== 'simple' && headerUsage && (
-          <div className="whale-header-hud-wrap" ref={usageHudRef}>
-            <button
-              type="button"
-              className={`whale-header-hud${usagePopoverOpen ? ' is-open' : ''}`}
-              aria-expanded={usagePopoverOpen}
-              aria-label={t('缓存命中与计费')}
-              title={`${t('缓存命中')} ${headerUsage.cachePct}% · ¥${headerUsage.estimatedYuan.toFixed(3)}`}
-              onClick={() => setUsagePopoverOpen(v => !v)}
-            >
-              <svg className="whale-hud-ring" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true">
-                <circle className="whale-hud-track" cx="10" cy="10" r="7.5" fill="none" strokeWidth="2.4" />
-                <circle
-                  className="whale-hud-arc"
-                  cx="10"
-                  cy="10"
-                  r="7.5"
-                  fill="none"
-                  strokeWidth="2.4"
-                  strokeLinecap="round"
-                  strokeDasharray="47.12"
-                  strokeDashoffset={(47.12 * (1 - headerUsage.cachePct / 100)).toFixed(2)}
-                />
-              </svg>
-              <span className="whale-hud-pct">{headerUsage.cachePct}%</span>
-              <span className="whale-hud-sep" aria-hidden="true" />
-              <span className="whale-hud-cost">¥{headerUsage.estimatedYuan < 0.01 && headerUsage.estimatedYuan > 0 ? headerUsage.estimatedYuan.toFixed(3) : headerUsage.estimatedYuan.toFixed(2)}</span>
-            </button>
-            {usagePopoverOpen && (
-              <div className="whale-hud-popover" role="dialog" aria-label={t('实时缓存与计费')}>
-                <div className="whale-hud-pop-row">
-                  <span>{t('对话缓存命中')}</span>
-                  <strong>{headerUsage.cachePct}%</strong>
-                </div>
-                <div className="whale-hud-pop-bar"><i style={{ width: `${headerUsage.cachePct}%` }} /></div>
-                <div className="whale-hud-pop-row">
-                  <span>{t('后台缓存命中')}</span>
-                  <strong>{headerUsage.bgCachePct}%</strong>
-                </div>
-                <div className="whale-hud-pop-row">
-                  <span>{t('今日预估费用')}</span>
-                  <strong>¥{headerUsage.estimatedYuan.toFixed(4)}</strong>
-                </div>
-                <div className="whale-hud-pop-row">
-                  <span>{t('今日累计用量')}</span>
-                  <strong>{headerUsage.totalTokens >= 1000 ? `${(headerUsage.totalTokens / 1000).toFixed(1)}k` : headerUsage.totalTokens} tokens</strong>
-                </div>
-              </div>
-            )}
-          </div>
-        )}
-        <div className="whale-chat-shortcuts" aria-label={t('常用功能入口')}>
-          {!simple && <button
-            type="button"
-            className={`whale-icon-chip${workspaceOpen ? ' is-active' : ''}`}
-            title={t('AI 工作目录')}
-            aria-label={t('AI 工作目录')}
-            onClick={() => setWorkspaceOpen(true)}
-          >
-            <CuteIcon name="workspace" size={20} />
-          </button>}
-          <button
-            type="button"
-            className={`whale-icon-chip${sessionsOpen ? ' is-active' : ''}`}
-            title={t('会话列表')}
-            aria-label={t('会话列表')}
-            aria-expanded={sessionsOpen}
-            onClick={() => { setDeleting(''); setSessionsOpen(open => !open) }}
-          >
-            {style !== 'simple' ? <CuteIcon name="chat" size={21} /> : <MessagesSquare size={17} />}
-          </button>
-          <button
-            type="button"
-            className="whale-icon-chip"
-            title={t('新对话')}
-            aria-label={t('新对话')}
-            disabled={locked} onClick={startNewSession}
-          >
-            {style !== 'simple' ? <CuteIcon name="new-chat" size={21} /> : <MessageSquarePlus size={17} />}
-          </button>
-        </div>
-      </header>
+      <ChatBar bridge={bridge} disabled={locked} details={isVisible && detailsOpen}
+        onDetails={value => { setSlashOpen(false); setDetailsOpen(value) }}
+        sessions={() => { setSlashOpen(false); setDeleting(''); setManaging(false); setSessionsOpen(true) }}
+        start={() => { setSlashOpen(false); startNewSession() }}/>
 
       {activeWorkers.length > 0 && (
         <AgentPartyHud
@@ -2180,32 +1883,38 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
         />
       )}
 
-      {sessionsOpen && (
-        <aside className="whale-sessions-drawer" aria-label={t('本地会话管理')}>
+      {isVisible && sessionsOpen && (
+        <Sheet title={en ? 'Chat history' : '历史对话'} onClose={() => setSessionsOpen(false)} manageBack={false}>
+        <aside className="tide-conversations" aria-label={t('本地会话管理')}>
           <div className="whale-sessions-head">
-            <strong>{t('对话会话')} ({sessions.length})</strong>
-            <button type="button" className="whale-session-new-btn" disabled={locked} onClick={startNewSession}>
-              <MessageSquarePlus size={14} aria-hidden="true" />
-              {t('新建会话')}
+            <input className="archive-search" type="search" placeholder={t('搜索标题或消息')} aria-label={t('搜索标题或消息')}
+              value={query} onChange={event => setQuery(event.target.value)} />
+            <button type="button" aria-expanded={managing} onClick={() => {
+              setRenamingId(null)
+              setDeleting('')
+              setTab('chats')
+              setManaging(!managing)
+            }}>
+              {managing ? (en ? 'Done' : '完成') : (en ? 'Manage' : '管理')}
             </button>
           </div>
-          <button type="button" className="whale-session-new-btn whale-find-history" onClick={openPicker}>
-            <Search size={16} aria-hidden="true" />
-            {t('引用历史消息')}
-          </button>
-          <input className="archive-search" type="search" placeholder={t('搜索标题或消息')} aria-label={t('搜索标题或消息')}
-            value={query} onChange={event => setQuery(event.target.value)} />
-          <div className="chat-controls">
-            <button aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>{t('对话')}</button>
-            <button aria-pressed={tab === 'archive'} onClick={() => setTab('archive')}>{t('归档')}</button>
-            <button aria-pressed={tab === 'results'} onClick={() => setTab('results')}>{t('成果与收藏')}</button>
-            <button aria-pressed={tab === 'trash'} onClick={() => setTab('trash')}>{t('回收站')}</button>
-            <button onClick={() => { setSessionsOpen(false); onNavigate('files') }}>{t('文件')}</button>
-          </div>
-          <label className="review-voice"><input type="checkbox" checked={reviewVoice} onChange={e => {
-            setReviewVoice(e.target.checked)
-            localStorage.setItem('whale.voice.review', e.target.checked ? '1' : '0')
-          }} />{t('语音转写后先编辑')}</label>
+          {managing && <>
+            <div className="chat-controls">
+              <button type="button" className="whale-session-new-btn" disabled={locked} onClick={startNewSession}>
+                <MessageSquarePlus size={15} aria-hidden="true"/>{t('新建会话')}
+              </button>
+              <button type="button" aria-label={t('引用历史消息')} onClick={openPicker}>
+                <Search size={16} aria-hidden="true"/>{en ? 'Quote' : '引用历史'}
+              </button>
+              <button onClick={() => { setSessionsOpen(false); onNavigate('files') }}>{t('文件')}</button>
+            </div>
+            <div className="chat-controls">
+              <button aria-pressed={tab === 'chats'} onClick={() => setTab('chats')}>{t('对话')}</button>
+              <button aria-pressed={tab === 'archive'} onClick={() => setTab('archive')}>{t('归档')}</button>
+              <button aria-pressed={tab === 'results'} onClick={() => setTab('results')}>{t('成果与收藏')}</button>
+              <button aria-pressed={tab === 'trash'} onClick={() => setTab('trash')}>{t('回收站')}</button>
+            </div>
+          </>}
           {locked && <small>{t('请先结束当前操作再切换会话')}</small>}
           <ul className="whale-sessions-list">
             {tab === 'results' ? matching.flatMap(session => session.messages.map((m,index) => ({m,index,session})))
@@ -2218,6 +1927,15 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
               const active = session.id === currentSession.id
               const saved = drafts[session.id]
               const hasDraft = saved?.text.trim() || saved?.images.length || saved?.files.length
+              const generic = !session.title.trim() || ['新对话', 'New chat', 'New conversation'].includes(session.title)
+              const term = query.trim().toLowerCase()
+              const hit = term ? session.messages.findIndex(m => m.text.toLowerCase().includes(term)) : -1
+              const content = session.messages[hit]?.text
+              const cursor = content?.toLowerCase().indexOf(term) ?? -1
+              const excerpt = cursor < 0 ? '' : content.slice(Math.max(0, cursor - 8), cursor + term.length + 32)
+                .replace(/^[#*>\s]+/, '').replace(/\s+/g, ' ')
+              const snippet = generic ? (session.messages.find(m => m.role === 'user') ?? session.messages[0])?.text
+                .slice(0, 100).trim().split('\n')[0].replace(/^[#*>\s]+/, '') : undefined
               return (
                 <li key={session.id} className={active ? 'is-active' : ''}>
                   {deleting === session.id ? <div className="chat-controls">
@@ -2251,14 +1969,12 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
                         type="button"
                         className="whale-session-select"
                         disabled={locked}
-                        onClick={() => {
-                          const term = query.trim().toLowerCase()
-                          focusMessage(session, term ? session.messages.findIndex(m => m.text.toLowerCase().includes(term)) : -1)
-                        }}
+                        onClick={() => focusMessage(session, hit)}
                       >
-                        <span>{session.pinned && '★ '}{session.title}</span>
+                        <span className="tide-session-title">{session.pinned && '★ '}{excerpt || snippet || session.title || t('新对话')}</span>
                         <small>{hasDraft ? t('草稿') + ' · ' : ''}{session.messages.length} {t('条')}</small>
                       </button>
+                      {managing && <div className="tide-conversation-actions">
                       <button
                         type="button"
                         className="whale-session-action"
@@ -2291,8 +2007,9 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
                           setQuery('')
                         }}
                       >
-                        <Trash2 size={13} />
+                        <Trash2 size={15} />
                       </button>
+                      </div>}
                     </>
                   )}
                 </li>
@@ -2300,6 +2017,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
             })}
           </ul>
         </aside>
+        </Sheet>
       )}
 
       {historyError && <button role="alert" className="chat-warning" onClick={flushSessionsToStorage}>{t('记录尚未保存，请检查空间并点此重试')}</button>}
@@ -2309,118 +2027,16 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
       </div>}
       <div
         className="whale-chat-stream"
-        ref={listRef}
-        onTouchStart={event => {
-          lastUserTouchRef.current = performance.now()
-          touchStartYRef.current = event.touches[0]?.clientY ?? null
-        }}
-        onTouchMove={event => {
-          const startY = touchStartYRef.current
-          const curY = event.touches[0]?.clientY
-          if (startY !== null && curY !== undefined && curY - startY > 12) {
-            autoFollowRef.current = false
-            programmaticUntilRef.current = 0
-          }
-        }}
-        onWheel={event => {
-          lastUserTouchRef.current = performance.now()
-          if (event.deltaY < 0) {
-            autoFollowRef.current = false
-            programmaticUntilRef.current = 0
-          }
-        }}
-        onPointerDown={() => { lastUserTouchRef.current = performance.now() }}
-        onScroll={event => {
-          const now = performance.now()
-          if (now < programmaticUntilRef.current) return
-          const el = event.currentTarget
-          const dist = el.scrollHeight - (el.scrollTop + el.clientHeight)
-          // 防止流式结束 DOM 高度突变引发浏览器瞬时 scrollTop=0 误判：仅在用户近期有触控/滚轮交互时允许解除自动跟底
-          if (autoFollowRef.current && dist > 120 && now - lastUserTouchRef.current > 1200) {
-            programmaticUntilRef.current = now + 200
-            el.scrollTop = el.scrollHeight
-            return
-          }
-          autoFollowRef.current = dist <= 120
-          setShowScrollBottom(dist > 200)
-        }}
+        ref={reader.list}
+        {...reader.scroll}
         onClick={handleCodeCopyClick}
       >
-        {messages.length > pageSize && <button className="chat-older" onClick={() => {
-          autoFollowRef.current = false
-          const el = listRef.current
-          const before = el?.scrollHeight ?? 0
-          setPageSize(size => size + 40)
-          window.requestAnimationFrame(() => { if (el) el.scrollTop += el.scrollHeight - before })
-        }}>{t('查看更早消息')}</button>}
+        {begin > 0 && <button type="button" className="chat-older" onClick={reader.earlier}>{t('查看更早消息')}</button>}
         {settledMessages.length === 0 ? (
-          <div className="whale-chat-empty">
-            <div className="whale-hero-stage">
-              {style !== 'simple' && <ThemeEmblem style={style} />}
-              {style === 'simple' ? <WhaleMark size={72} bedtime={new Date().getHours() >= 22 || new Date().getHours() < 6}/> : isPixel ? (
-                <>
-                  <PixelDioramaStage />
-                  <div className="whale-pixel-amano-divider" aria-hidden="true">
-                    <svg width="210" height="10" viewBox="0 0 105 5" shapeRendering="crispEdges">
-                      <rect x="0" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
-                      <rect x="42" y="1" width="3" height="3" fill="#9fd3ff" />
-                      <rect x="51" y="0" width="3" height="5" fill="#f5e2a6" />
-                      <rect x="50" y="1" width="5" height="3" fill="#d8b467" />
-                      <rect x="52" y="2" width="1" height="1" fill="#ffffff" />
-                      <rect x="60" y="1" width="3" height="3" fill="#9fd3ff" />
-                      <rect x="67" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
-                    </svg>
-                  </div>
-                </>
-              ) : (
-                <img
-                  src={activeAvatar}
-                  alt=""
-                  width={88}
-                  height={88}
-                  className="whale-chat-hero-mark"
-                />
-              )}
-            </div>
-            {style !== 'simple' && <span className="whale-cute-greeting">{isPhantom ? t('预告信已送达——今天要攻略哪座殿堂？') : t('主人，小鲸鱼一直都在哦～')}</span>}
-            <h2>{style === 'simple' ? (en ? 'What can I take care of?' : '想让我帮你做点什么？') : t('今天想一起做点什么？')}</h2>
-            {style !== 'simple' && !connected && connect && <button className="tide-connect-chat" type="button" onClick={connect}>{en ? 'Connect for conversations' : '开启智能对话'}</button>}
-            {style !== 'simple' && <div className="whale-quick-hub" aria-label={t('快捷空间')}>
-              <button type="button" className="whale-hub-pill" onClick={() => onNavigate('assistant-memory')}>
-                <CuteIcon name="memory" size={19} />
-                {t('记忆与资料')}
-              </button>
-              <button type="button" className="whale-hub-pill" onClick={() => onNavigate('assistant-tasks')}>
-                <CuteIcon name="tasks" size={19} />
-                {t('事项与日程')}
-              </button>
-              <button type="button" className="whale-hub-pill" onClick={() => onNavigate('tools')}>
-                <CuteIcon name="workshop" size={19} />
-                {t('功能工坊')}
-              </button>
-            </div>}
-            <WhaleDesk focusId={focusErrand} bridge={bridge} sessionIds={JSON.stringify(sessions.map(s => s.id))} resume={setActiveId}
-              draft={text => setInput(prev => [prev, text].filter(Boolean).join('\n'))}>
-            {style === 'simple' ? null : <div className="whale-starter-grid">
-              {buildTimeAwareStarters().map(item => (
-                <button
-                  key={item.label}
-                  type="button"
-                  className="whale-starter-card"
-                  disabled={sending}
-                  onClick={() => void sendText(item.text)}
-                >
-                  <CuteIcon name={item.icon} size={28} className="whale-starter-icon" />
-                  <strong>{t(item.label)}</strong>
-                  <span>{item.text}</span>
-                </button>
-              ))}
-            </div>}
-            </WhaleDesk>
-          </div>
+          isVisible && greeting && <ChatWelcome bridge={bridge} input={inputRef} navigate={onNavigate}/>
         ) : (
           settledMessages.map(msg => {
-            const msgIdx = messages.indexOf(msg)
+            const msgIdx = messages.indexOf(msg, begin)
             const editions = msg.variants
             const choose = (step: number) => {
               delete turnIndexRef.current[currentSession.id]
@@ -2467,20 +2083,20 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
                               const segments = splitNaturalBubbles(extracted.cleanMarkdown)
                               if (segments.length === 1) {
                                 return (
-                                  <div
+                                  <ChatMarkdown
                                     className="whale-msg-bubble whale-markdown"
-                                    dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(msg.id, segments[0]) }}
-                                  />
+                                    text={segments[0]}
+                                    />
                                 )
                               }
                               return (
                                 <div className="whale-msg-bubble-stack">
                                   {segments.map((seg, sIdx) => (
-                                    <div
+                                    <ChatMarkdown
                                       key={`${msg.id}-seg-${sIdx}`}
                                       className={`whale-msg-bubble whale-markdown${sIdx > 0 ? ' is-follow-bubble' : ''}`}
-                                      dangerouslySetInnerHTML={{ __html: renderCachedMarkdown(`${msg.id}-seg-${sIdx}`, seg) }}
-                                    />
+                                      text={seg}
+                                      />
                                   ))}
                                 </div>
                               )
@@ -2758,6 +2374,8 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
             )
           })
         )}
+        {end < messages.length && <button className="chat-older" type="button" onClick={reader.newer}>
+          {en ? 'Newer messages' : '查看后续消息'}</button>}
         {showLiveReply && (
             <div className="whale-msg whale-msg-assistant" data-live-reply="true">
               {projectRunning && activeTask?.sessionId === currentSession.id && (
@@ -2837,17 +2455,17 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
                 </details>
               )}
               {streamingText && (
-                <div
-                  className="whale-msg-bubble whale-markdown whale-streaming"
-                  dangerouslySetInnerHTML={{ __html: md.render(normalizeCjkBold(stripStreamingMarker(streamingText))) }}
-                />
+                <ChatMarkdown className="whale-msg-bubble whale-markdown whale-streaming" text={stripStreamingMarker(streamingText)} />
               )}
             </div>
         )}
       </div>
 
       <div className="whale-composer-dock">
-      {settledMessages.length > 0 && !sending && !projectAction && (
+      {isVisible && greeting && !slashOpen && <WhaleDesk focusId={focusErrand} bridge={bridge}
+        sessionIds={JSON.stringify(sessions.map(s => s.id))} resume={setActiveId}
+        draft={text => setInput(prev => [prev, text].filter(Boolean).join('\n'))}/>}
+      {isVisible && settledMessages.length > 0 && !sending && !projectAction && (
         <WhaleDesk key={currentSession.id} focusId={focusErrand} active={currentSession.id} revision={messages.length}
           bridge={bridge} sessionIds={JSON.stringify(sessions.map(s => s.id))} resume={setActiveId}
           recover={!input.trim() && !pendingImages.length && !pendingFiles.length && !resolvingApprovalId && !projectRunning
@@ -2882,7 +2500,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
         </div>
       )}
       {((showArchiveHint && !projectAction) || slashOpen) && (
-        <div className="whale-composer-assist" aria-label={t('快捷指令与归档建议')}>
+        <div className="whale-composer-assist" data-quick={slashOpen && !showCommands} aria-label={t('快捷指令与归档建议')}>
           {showArchiveHint && (
             <button
               type="button"
@@ -2896,18 +2514,24 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
               {style !== 'simple' ? <CuteIcon name="memory" size={19} /> : <BookmarkCheck size={14} aria-hidden="true" />}
             </button>
           )}
-          {slashOpen && simple && !showCommands && <>
+          {slashOpen && !showCommands && <>
             <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); fileInputRef.current?.click() }}>
               <ImagePlus size={17} aria-hidden="true"/>{en ? 'Attach' : '添加文件或照片'}</button>
+            <button type="button" className="whale-assist-pill" onClick={() => prepareLocal('remind')}>
+              <BellRing size={17} aria-hidden="true"/>{en ? 'Remind me' : '提醒我'}</button>
+            <button type="button" className="whale-assist-pill" onClick={() => prepareLocal('note')}>
+              <NotebookPen size={17} aria-hidden="true"/>{en ? 'Quick note' : '随手记'}</button>
+            <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); setGuideOpen(true) }}>
+              <Compass size={17} aria-hidden="true"/>{en ? 'On screen' : '随行助手'}</button>
             {taskButton}
-            <button type="button" className="whale-assist-pill" onClick={openPicker}>
-              <Search size={17} aria-hidden="true"/>{en ? 'History' : '引用对话'}</button>
-            {hasDraft && <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); void toggleVoiceRecord() }}>
-              <Mic size={17} aria-hidden="true"/>{t('语音输入')}</button>}
             <button type="button" className="whale-assist-pill" onClick={() => setMoreCommands(true)}>
               <Ellipsis size={17} aria-hidden="true"/>{en ? 'More' : '更多'}</button>
           </>}
-          {showCommands && simple && <>
+          {showCommands && <>
+            <button type="button" className="whale-assist-pill" onClick={openPicker}>
+              <Search size={17} aria-hidden="true"/>{en ? 'Quote conversation' : '引用对话'}</button>
+            {hasDraft && <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); void toggleVoiceRecord() }}>
+              <Mic size={17} aria-hidden="true"/>{t('语音输入')}</button>}
             <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); setWorkspaceOpen(true) }}>
               <FolderOpen size={17} aria-hidden="true"/>{t('AI 工作目录')}</button>
             <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); onNavigate('assistant-memory') }}>
@@ -2988,14 +2612,6 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
         </div>
       )}
 
-      {liveMood && (
-        <div className="whale-live-mood-strip" data-mood={liveMood.mood}>
-          <span className="whale-live-mood-pill">
-            {liveMood.moodLabel}{syncedBondStage ? ` · ${syncedBondStage}` : ''}
-          </span>
-        </div>
-      )}
-
       {(uploading || transcribing) && <WorkingIndicator active label={uploading ? '正在处理附件' : '正在转写语音'} />}
 
       {!transcribing && (voiceNote || uploadNotice) && (
@@ -3024,20 +2640,12 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
         </div>
       )}
 
-      {showScrollBottom && (
+      {reader.away && (
         <button
           type="button"
           className="whale-scroll-bottom-btn"
           aria-label={t('回到底部')}
-          onClick={() => {
-            autoFollowRef.current = true
-            setShowScrollBottom(false)
-            programmaticUntilRef.current = performance.now() + 600
-            lastUserTouchRef.current = 0
-            if (listRef.current) {
-              listRef.current.scrollTo({ top: listRef.current.scrollHeight, behavior: 'smooth' })
-            }
-          }}
+          onClick={reader.latest}
         >
           <ArrowDown size={15} />
           <span>{t('回到底部')}</span>
@@ -3109,25 +2717,14 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
           disabled={sending}
           onClick={() => { setMoreCommands(false); setSlashOpen(open => !open) }}
         >
-          {style !== 'simple' ? <CuteIcon name="slash" size={20} /> : <Plus size={21} />}
+          <Plus size={21} />
         </button>
-        {!simple && taskButton}
-        {!simple && <button
-          type="button"
-          className="whale-img-btn"
-          aria-label={t('发送图片或视频')}
-          title={t('发送图片或视频')}
-          disabled={projectRunning}
-          onClick={() => fileInputRef.current?.click()}
-        >
-          <CuteIcon name="appearance" size={20} />
-        </button>}
         <textarea
           ref={inputRef}
           readOnly={projectRunning}
           rows={1}
           value={input}
-          placeholder={projectRunning ? t('任务进行中，可随时停止') : sending ? t('补充或修正当前方向…') : (style === 'simple' ? (en ? 'Ask Whale…' : '告诉我你的想法…') : isPhantom ? t('向怪盗团发一条 SNS…') : t('和鲸鱼娘聊聊…'))}
+          placeholder={projectRunning ? t('任务进行中，可随时停止') : sending ? t('补充或修正当前方向…') : (en ? 'Ask Whale…' : '告诉我你的想法…')}
           aria-label={t('输入消息')}
           onChange={event => {
             const val = event.target.value
@@ -3144,7 +2741,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
             }
           }}
         />
-        {(!simple || voiceOnly) && <button
+        {voiceOnly && <button
           type="button"
           className={`whale-mic-btn${recording ? ' is-recording' : ''}`}
           disabled={startingVoice || transcribing || uploading}
@@ -3152,7 +2749,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
           title={recording ? (reviewVoice ? t('停止并转写') : currentDraft.current || !connected ? (en ? 'Stop and add to draft' : '结束录音并加入草稿') : t('停止录音并发送')) : t('语音输入')}
           onClick={() => { void toggleVoiceRecord() }}
         >
-          {recording ? <Square size={14} /> : (style !== 'simple' ? <CuteIcon name="mic" size={21} /> : <Mic size={20} />)}
+          {recording ? <Square size={14} /> : <Mic size={20} />}
         </button>}
         {sending && (
           <button
@@ -3173,7 +2770,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
             aria-label={t('发送')}
             title={t('发送')}
           >
-            {style !== 'simple' ? <CuteIcon name="send" size={21} /> : <ArrowUp size={18} />}
+            <ArrowUp size={18} />
           </button>
         )}
       </form></div>
@@ -3201,7 +2798,7 @@ function ChatView({ bridge, onNavigate, back, isVisible = true, connected = true
                 <button type="button" aria-label={t('关闭')} onClick={() => setOpenPage(null)}><X size={14} /></button>
               </div>
             </header>
-            <div className="whale-page-modal-body whale-markdown" dangerouslySetInnerHTML={{ __html: md.render(openPage.body) }} />
+            <ChatMarkdown className="whale-page-modal-body whale-markdown" text={openPage.body} />
           </div>
         </div>
       )}

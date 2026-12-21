@@ -16,7 +16,7 @@ import react from '@vitejs/plugin-react'
  *   `dist/index.html` 里 `<script type="module">` 与 `rel="modulepreload"` 指向了哪些文件。
  */
 const RUNTIME_PACKAGE = /[\\/]node_modules[\\/](react|react-dom|scheduler)[\\/]/
-const MARKDOWN_PACKAGE = /[\\/]node_modules[\\/](markdown-it|markdown-it-texmath|katex)[\\/]/
+const MARKDOWN_PACKAGE = /[\\/]node_modules[\\/]markdown-it[\\/]/
 const ICON_PACKAGE = /[\\/]node_modules[\\/]lucide-react[\\/]/
 
 function manualChunks(id: string): string | undefined {
@@ -24,6 +24,7 @@ function manualChunks(id: string): string | undefined {
   const file = id.split('?')[0]
   if (file.endsWith('.css')) return undefined
   if (RUNTIME_PACKAGE.test(id)) return 'react'
+  if (/[\\/]node_modules[\\/](markdown-it-texmath|katex)[\\/]/.test(id)) return 'math'
   if (MARKDOWN_PACKAGE.test(id)) return 'markdown'
   if (ICON_PACKAGE.test(id)) return 'icons'
   return undefined

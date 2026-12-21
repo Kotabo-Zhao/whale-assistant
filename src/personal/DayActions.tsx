@@ -42,8 +42,8 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
   }
   const schedule = (repeat: Repeat) => repeat === 'once' ? (en ? 'Once' : '单次') : repeat === 'daily' ? (en ? 'Daily' : '每天') : (en ? 'Weekly' : '每周')
   const options: Repeat[] = initial ? (initial.kind === 'routines' ? ['daily', 'weekly'] : ['once']) : ['once', 'daily', 'weekly']
-  return <form onSubmit={request} className="tide-form">
-    <label>{en ? 'Remind me about' : '提醒我做什么'}<input type="text" required maxLength={200} data-focus={initial ? undefined : true} value={text}
+  return <form onSubmit={request} className="tide-form tide-reminder-form">
+    <label>{en ? 'Remind me about' : '提醒我做什么'}<input type="text" required maxLength={200} data-focus={initial || defaultTitle.trim() ? undefined : true} value={text}
       onChange={e => setText(e.target.value)} placeholder={en ? 'Pick up my parcel' : '比如，下楼取快递'} readOnly={initial?.kind === 'tasks'}/></label>
     {options.length > 1 && <div className="tide-segments">{options.map(value =>
       <button type="button" key={value} aria-pressed={repeat === value} onClick={() => { setRepeat(value); setInvalid(false) }}>{schedule(value)}</button>)}</div>}
@@ -77,7 +77,7 @@ export function NoteForm({ submit, busy, initial = '' }: { submit: Persist; busy
     event.preventDefault()
     void submit({ operation: 'knowledgeAdd', text: text.trim() }, en ? 'Saved to your library.' : '已存到你的资料库。')
   }}>
-    <textarea data-focus maxLength={4000} rows={6} value={text} placeholder={en ? 'A thought, a list, a place to go…' : '一句灵感、一份清单、想去的地方…'}
+    <textarea data-focus={initial.trim() ? undefined : true} maxLength={4000} rows={6} value={text} placeholder={en ? 'A thought, a list, a place to go…' : '一句灵感、一份清单、想去的地方…'}
       aria-label={en ? 'Note' : '随手记内容'} onChange={e => setText(e.target.value)}/>
     <div className="tide-small"><ShieldCheck size={16}/>{en ? 'Saves to this device without sending a message.' : '保存到资料库，不会作为对话发送。'}</div>
     <button className="tide-cta" disabled={!text.trim() || busy}><NotebookPen size={18}/>{en ? 'Save note' : '存下这笔'}</button>
@@ -96,6 +96,10 @@ export function Details({ row, now, edit, submit, busy, chat, more }: {
     <div className="tide-small">{row.kind === 'routines' ? <Repeat2 size={17}/> : <Clock size={17}/>}
       {[entryLabel(row, now, en), relativeTime(row.at, now, en, true)].filter(Boolean).join(' · ')}</div>
     {row.hint && <p>{row.hint}</p>}
+    {row.kind === 'routines' && row.state === 'failed' &&
+      <button className="tide-secondary" disabled={busy} onClick={() => void submit({
+        operation: 'recurringRetry', id: row.id,
+      }, en ? 'Reminder rescheduled.' : '已重新安排。')}>{en ? 'Retry' : '重新安排'}</button>}
     {reminder && row.review && <>
       <button className="tide-cta" disabled={busy} onClick={edit}><Clock size={17}/>{en ? 'Edit reminder' : '修改提醒'}</button>
       {!confirm ? <button className="tide-secondary" onClick={() => ask(true)}><Trash2 size={16}/>{en ? 'Remove' : '移除提醒'}</button>

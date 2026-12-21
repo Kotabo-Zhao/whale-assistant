@@ -1,18 +1,15 @@
-import { saveAccentMode, saveInterfaceStyle, saveThemeMode, useInterfaceStyle } from './theme'
+import { saveAccentMode, saveInterfaceStyle, saveThemeMode } from './theme'
 import './components/WorkspaceShell.css'
-import type { AppView } from './ui/appNavigation'
+import { needsDeviceStatus, type AppView } from './ui/appNavigation'
 import { AppNavigation } from './components/AppNavigation'
 import { useHarnessViewport } from './useHarnessViewport'
 import { Capacitor } from '@capacitor/core'
 import appMark from './assets/app-mark.png'
 import whaleWave from './assets/whale-wave.svg'
-import whaleChanBadge from './assets/whale-chan-badge.png'
-import phantomAvatar from './assets/phantom-avatar.png'
-import pixelWhaleAvatar from './assets/whale-pixel-avatar.png'
-import { CuteIcon } from './components/CuteIcon'
+import { PageHeader } from './personal/PageHeader'
+import { pageState } from './personal/history'
 import { saveLanguage, t, useLanguage } from './i18n'
 import { formatByteCount as formatBytes, formatDuration, useDownloadTelemetry } from './downloadTelemetry'
-import { CompanionSettingsButton } from './components/CompanionSettingsButton'
 import { AutomationQuickHealCard } from './components/AutomationQuickHealCard'
 import { AutomationRuleForm, type AutomationRuleDefaults } from './components/AutomationRuleForm'
 import { AutomationDisclaimer } from './components/AutomationDisclaimer'
@@ -23,18 +20,22 @@ import { ThinkingIntensitySettings } from './components/ThinkingIntensitySetting
 import { DiagnosticLogPanel, HarnessLogPanel } from './ui/logs'
 import type { FilesRoot } from './screens/FilesScreen'
 import { PermissionGuideDialog, ResetDialog, UpdateDialog } from './screens/Dialogs'
-import { QuietDayCard, type QuietOverview } from './components/QuietDayCard'
+import { Sheet } from './personal/Sheet'
+import { NotificationPage } from './personal/NotificationPage'
 import { keepAliveGuideResolved, overlayFailureGuide, overlayGuideResolved, type PermissionGuide } from './ui/permissionGuide'
 import { dismissFgsHint, keepAliveDenied, markFgsHintShown, overlayDenied, readFgsHintRecord, shouldShowFgsHint, type FgsHintFeature } from './ui/fgsHint'
-import { lazy, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
+import { lazy, memo, Suspense, type ReactNode, useCallback, useEffect, useRef, useState } from 'react'
 import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
 
-import { pageState } from './personal/history'
+import { useNavigation, useEdgeBack, useBackLayer } from './ui/useNavigation'
+import { invalidateDayBook } from './personal/useDayBook'
 import { MyPage } from './personal/MyPage'
-import { PersonalHome } from './personal/PersonalHome'
+import { PlanPage } from './personal/PlanPage'
 import { WhaleMark } from './personal/WhaleMark'
 import type { ChatRequest } from './personal/daybook'
-const WhaleChatScreen = lazy(() => import('./screens/WhaleChatScreen').then(m => ({ default: m.WhaleChatScreen })))
+const loadChat = () => import('./screens/WhaleChatScreen').then(m => ({ default: m.WhaleChatScreen }))
+const WhaleChatScreen = memo(lazy(loadChat))
+const WhalePowerHub = lazy(() => import('./components/WhalePowerHub').then(m => ({ default: m.WhalePowerHub })))
 const ToolsWorkspace = lazy(() => import('./components/ToolsWorkspace').then(m => ({ default: m.ToolsWorkspace })))
 const AssistantTasks = lazy(() => import('./components/AssistantTasks').then(m => ({ default: m.AssistantTasks })))
 const CompanionPersona = lazy(() => import('./components/CompanionPersona').then(m => ({ default: m.CompanionPersona })))
@@ -240,23 +241,21 @@ function settingsPageOf(view: AppView): SettingsPage | null {
  * 副屏设置并进「自动化设置」页之后，设置区内不再有自带读写生命周期的独立页。
  */
 function isSettingsView(view: AppView): boolean {
-  return view === 'settings' || settingsPageOf(view) !== null
+  return view === 'settings' || view === 'settings-advanced' || settingsPageOf(view) !== null
 }
 
-/** 按用户用途分类；分类只影响入口展示，不改动设置草稿。 */
-type SettingsHomeGroup = 'daily' | 'assistant' | 'workspace' | 'device' | 'models' | 'appearance' | 'notifications'
-
-const SETTINGS_HOME_GROUPS: { id: SettingsHomeGroup; label: string }[] = [
-  { id: 'daily', label: '常用' },
-  { id: 'models', label: 'AI 模型' },
-  { id: 'assistant', label: '人格与陪伴' },
-  { id: 'appearance', label: '外观与语言' },
-  { id: 'device', label: '设备控制' },
-  { id: 'workspace', label: '运行与数据' },
-]
-
-/** 入口点下去要去哪：设置二级页，或外壳一级页。 */
-type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'assistant' | 'language' | 'notifications' }
+// A feature has one visible home. Old names and direct links stay searchable.
+const SETTINGS_HOME_GROUPS = [
+  { id: 'appearance', label: '外观与语言', scope: 'main' },
+  { id: 'assistant', label: '服务与权限', scope: 'main' },
+  { id: 'system', label: '应用与更新', scope: 'main' },
+  { id: 'device', label: '设备控制', scope: 'advanced' },
+  { id: 'workspace', label: '运行与数据', scope: 'advanced' },
+  { id: 'daily', label: '常用', scope: 'search' },
+  { id: 'models', label: 'AI 模型', scope: 'search' },
+] as const
+type SettingsHomeGroup = typeof SETTINGS_HOME_GROUPS[number]['id']
+type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'language' }
 
 interface SettingsHomeEntry {
   /** 稳定标识：只用于 React key、图标与测试定位；改标题不影响它，也不参与匹配。 */
@@ -283,7 +282,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   {
     id: 'library',
     group: 'daily',
-    title: '资料',
+    title: '记忆与笔记',
     hint: '查看、搜索和整理已保存的资料',
     keywords: ['资料', '笔记', '知识', 'library', 'knowledge'],
     target: { kind: 'view', view: 'assistant-memory' },
@@ -300,7 +299,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   },
   {
     id: 'tools-home',
-    group: 'daily',
+    group: 'assistant',
     title: '工具',
     hint: '已启用的工具与插件',
     keywords: ['工具', '插件', 'tools', 'plugin'],
@@ -326,7 +325,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     icon: <KeyRound size={20} />,
   },
   {
-    id: 'assistant-persona', group: 'assistant', title: '鲸鱼娘人格',
+    id: 'assistant-persona', group: 'daily', title: '鲸鱼娘人格',
     hint: '角色卡、性格、情境与示例对话',
     keywords: ['人格', '人设', '角色卡', '鲸鱼娘', 'persona', 'character'],
     target: { kind: 'view', view: 'assistant-persona' }, icon: <Bot size={20} />,
@@ -363,10 +362,10 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     icon: <FolderInput size={20} />,
   },
 
-  // —— 版本管理：磁盘上有哪几份运行时、现在用哪一份。
+  // Updates are available without exposing device settings.
   {
     id: 'versions',
-    group: 'workspace',
+    group: 'system',
     title: '版本管理',
     hint: '检查应用更新与提醒设置',
     keywords: ['版本', 'version', '运行时版本', '上一版本', '回退', '切回', '切换', '回滚', '降级', '升级', '更新', 'dsh', 'previous', 'rollback', 'switch', 'retained'],
@@ -411,8 +410,14 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     target: { kind: 'page', page: 'diagnostics' },
     icon: <ScrollText size={20} />,
   },
-  { id: 'assistant-preference', group: 'assistant', title: '助手偏好', hint: '记忆、通知与提醒',
-    keywords: ['助手', '记忆', '通知', '提醒', 'memory', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'preference', key: 'assistant' } },
+  { id: 'extensions', group: 'workspace', title: '扩展与用量', hint: '技能、外部服务和详细用量',
+    keywords: ['扩展', '用量', '缓存', '算力', 'mcp', 'skills', 'token', 'usage', 'cache'], icon: <Wrench size={20}/>, target: { kind: 'view', view: 'settings-extensions' } },
+  { id: 'services', group: 'assistant', title: '主动服务与权限', hint: '陪伴方式、语音和操作权限',
+    keywords: ['助手偏好', '桌宠', '陪伴', '语音', '权限', '服务', 'voice', 'permissions', 'pet'], icon: <SlidersHorizontal size={20}/>, target: { kind: 'view', view: 'settings-services' } },
+  { id: 'quiet', group: 'daily', title: '通知与免打扰', hint: '安静时段、系统通知和打扰统计',
+    keywords: ['通知', '提醒', '免打扰', 'quiet', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'view', view: 'reminders' } },
+  { id: 'advanced', group: 'system', title: '高级设置', hint: '设备控制、后台和诊断',
+    keywords: ['高级', 'advanced'], icon: <Settings2 size={20}/>, target: { kind: 'view', view: 'settings-advanced' } },
   { id: 'app-language', group: 'appearance', title: '界面语言', hint: '选择应用显示语言',
     keywords: ['语言', '中文', '英语', 'language', 'english'], icon: <Languages size={20}/>, target: { kind: 'preference', key: 'language' } },
 ]
@@ -434,103 +439,6 @@ function matchesSettingsHomeQuery(entry: SettingsHomeEntry, query: string): bool
   const haystack = `${entry.title} ${t(entry.title)} ${entry.hint} ${t(entry.hint)} ${group?.label} ${t(group?.label ?? '')} ${entry.keywords.join(' ')}`.toLowerCase()
   return tokens.every(token => haystack.includes(token))
 }
-
-/** 外壳视图的全部取值：历史状态与地址片段只接受这里的值，其余一律回落到主视图。 */
-const APP_VIEWS: AppView[] = [
-  'today', 'agenda', 'me', 'reminders',
-  'whale-chat',
-  'conversation',
-  'harness',
-  'assistant-memory',
-  'assistant-tasks',
-  'assistant-persona',
-  'sessions',
-  'settings',
-  'settings-models',
-  'settings-runtime',
-  'settings-terminal',
-  'settings-terminal-typography',
-  'settings-terminal-background',
-  'settings-device-shell',
-  'settings-diagnostics',
-  'settings-diagnostics-log',
-  'settings-diagnostics-capability',
-  'settings-diagnostics-feedback',
-  'settings-automation',
-  'settings-automation-accessibility',
-  'settings-automation-subscreen',
-  'settings-automation-params',
-  'environment',
-  'plugins',
-  'tools',
-  'versions',
-  'files',
-]
-
-/**
- * 主视图：外壳历史栈的栈底，应用启动时也总是落在这里。
- *
- * 回到主视图之后再按返回键，WebView 已经没有可回退的历史（canGoBack() 为 false），
- * 原生侧据此把任务退到后台，而不是结束应用；从设置二级页到主视图的每一级都能原路退回。
- */
-const ROOT_VIEW: AppView = 'today'
-
-/** 写进 history.state 的视图字段名。 */
-const VIEW_STATE_KEY = 'dshView'
-
-function isAppView(value: unknown): value is AppView {
-  return typeof value === 'string' && (APP_VIEWS as string[]).includes(value)
-}
-
-/** 只认本应用写入的历史状态：其它来源（含 null）一律视为未知，不把外部状态当成视图。 */
-function viewFromHistoryState(state: unknown): AppView | null {
-  if (typeof state !== 'object' || state === null) return null
-  const value = (state as Record<string, unknown>)[VIEW_STATE_KEY]
-  return isAppView(value) ? value : null
-}
-
-/** 当前地址去掉片段后的部分：主视图回写历史时用它，避免把上一个视图的片段留在地址栏里。 */
-function currentPath(): string {
-  return `${window.location.pathname}${window.location.search}`
-}
-
-/**
- * 视图与地址片段的唯一映射：主视图保持根地址干净，其余视图用 `#视图名`。
- * 地址与视图一一对应，回退或前进后不会出现「界面在一级、地址还停在二级」。
- */
-function viewAddress(view: AppView): string {
-  return view === ROOT_VIEW ? currentPath() : `#${view}`
-}
-
-function viewFromHash(hash: string): AppView | null {
-  const value = hash.startsWith('#') ? hash.slice(1) : hash
-  return isAppView(value) ? value : null
-}
-
-/**
- * 导航入口：切换视图时必须同时写一条历史记录。
- *
- * 外壳过去只改 React 状态，WebView 里不存在任何可回退的历史（canGoBack() 恒为 false），
- * Android 的返回键与返回手势抵达时 Capacitor 外壳会直接结束 Activity —— 用户看到的就是
- * 「在设置二级页按返回直接退出应用」。写入历史后，返回键先回退到上一条记录，
- * 再由 popstate 把视图恢复成上一级。
- */
-function pushViewEntry(view: AppView, from: AppView): void {
-  const state = view === 'plugins' && from === 'tools' ? { [VIEW_STATE_KEY]: view, toolsParent: true } : { [VIEW_STATE_KEY]: view }
-  if (pageState().personalPanel) window.history.replaceState(state, '', viewAddress(view))
-  else window.history.pushState(state, '', viewAddress(view))
-}
-
-/**
- * 把当前这条历史记录校正成指定视图（不新增记录）。
- *
- * 用于首屏对齐，以及回退到无法识别的记录（如 WebView 恢复历史、外部写入）时把地址
- * 拉回视图，保证两者的对应关系在任何时刻都成立。
- */
-function replaceViewEntry(view: AppView): void {
-  window.history.replaceState({ [VIEW_STATE_KEY]: view }, '', viewAddress(view))
-}
-
 
 interface Notice {
   id: number
@@ -1260,8 +1168,8 @@ function EnvironmentScreen({ busy, bundledSource, runtime, onBack, onInstall, on
 }
 
 interface SettingsHomeScreenProps {
-  lastGroup: SettingsHomeGroup | null
-  onGroupChange: (group: SettingsHomeGroup | null) => void
+  back: () => void
+  advanced: boolean
   busy: string | null
   keepAlive: KeepAliveState
   runtime: RuntimeState
@@ -1270,7 +1178,6 @@ interface SettingsHomeScreenProps {
   onLaunch: () => void
   onOpenPage: (page: SettingsPage) => void
   onOpenView: (view: AppView) => void
-  quietLoad?: () => Promise<QuietOverview | null>
 }
 
 /**
@@ -1278,7 +1185,7 @@ interface SettingsHomeScreenProps {
  *
  * 筛选只决定这一屏显示哪些入口，不改变任何行为：点下去走的是同一条路。
  */
-function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView, quietLoad }: SettingsHomeScreenProps) {
+function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView }: SettingsHomeScreenProps) {
   /** 过滤词只活在组件里：离开设置首页即清空，下次进来不该被上次的搜索框卡住。 */
   const [query, setQuery] = useState('')
   const [preference, setPreference] = useState<string | null>(null)
@@ -1288,28 +1195,20 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
   /** 输入法是否正在组合（中文/日文等）。组合中途的 Enter 是「确认候选词」，不是「提交搜索」——
       照抄 `ApplicationPicker` 的既有范式：不放行会被吞掉候选词，正好破坏本组件想保护的输入。 */
   const [isComposing, setIsComposing] = useState(false)
-  const [expanded, setExpanded] = useState<SettingsHomeGroup | null>(() => {
-    const state: unknown = window.history.state
-    if (state && typeof state === 'object' && 'settingsGroup' in state) {
-      if (state.settingsGroup === null) return null
-      return SETTINGS_HOME_GROUPS.find(group => group.id === state.settingsGroup)?.id ?? 'assistant'
-    }
-    return lastGroup
-  })
-  function toggleGroup(id: SettingsHomeGroup) {
-    const next = expanded === id ? null : id
-    setExpanded(next)
-    onGroupChange(next)
-    window.history.replaceState({ ...window.history.state, settingsGroup: next }, '')
+  const [expanded, setExpanded] = useState<SettingsHomeGroup>(() =>
+    pageState().settingsGroup === 'workspace' ? 'workspace' : 'device')
+  const toggleGroup = (id: SettingsHomeGroup) => {
+    setExpanded(id)
+    window.history.replaceState({ ...pageState(), settingsGroup: id }, '')
   }
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const [advanced, setAdvanced] = useState(() => expanded === 'device' || expanded === 'workspace')
-  /** 每个分组只留命中的入口；整组都没命中就连标题一起不渲染，避免空标题刷屏。 */
+  const searching = appliedQuery.trim() !== ''
   const groups = SETTINGS_HOME_GROUPS
-    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry => entry.group === group.id && matchesSettingsHomeQuery(entry, appliedQuery)) }))
+    .filter(group => searching || group.scope === (advanced ? 'advanced' : 'main'))
+    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry =>
+      entry.group === group.id && (!searching || matchesSettingsHomeQuery(entry, appliedQuery))) }))
     .filter(item => item.entries.length > 0)
   const matched = groups.reduce((total, item) => total + item.entries.length, 0)
-  const searching = appliedQuery.trim() !== ''
 
   /** 兼容原生直接写入 DOM 的输入；限制长度并同步草稿，分类同时复位。 */
   const applySearch = (value: string): void => {
@@ -1337,28 +1236,10 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
     else setPreference(value => value === entry.id ? null : entry.id)
   }
 
-  const interfaceStyle = useInterfaceStyle()
-  const en = useLanguage() === 'en'
+  const activePreference = SETTINGS_HOME_ENTRIES.find(entry => entry.id === preference)
   return (
     <div className="screen settings-screen account-workspace">
-      <div className="screen-heading management-heading">
-        <div>
-          <h1>{t("设置")}</h1>
-        </div>
-        <div className="heading-actions account-heading-actions">
-          {interfaceStyle === 'pixel'
-            ? <img className="whale-signature is-maid-badge is-pixel-sprite" src={pixelWhaleAvatar} alt="" width={34} height={34} />
-            : interfaceStyle === 'phantom'
-            ? <img className="whale-signature is-maid-badge" src={phantomAvatar} alt="" width={34} height={34} />
-            : interfaceStyle === 'cute'
-              ? <img className="whale-signature is-maid-badge" src={whaleChanBadge} alt="" width={34} height={34} />
-              : <img className="whale-signature" src={whaleWave} alt="" width={53} height={32} />}
-          {!searching && <button type="button" className="account-advanced-toggle" aria-controls="account-categories" aria-expanded={advanced}
-            onClick={() => { setAdvanced(value => !value); if (expanded === 'device' || expanded === 'workspace') toggleGroup(expanded) }}>
-            <SlidersHorizontal size={18}/><strong>{t('高级设置')}</strong>
-          </button>}
-        </div>
-      </div>
+      <PageHeader title={advanced ? t('高级设置') : t('设置')} back={back}/>
       {/* 搜索框固定在入口列表上方：入口一多，用户第一反应是找框，而不是往下翻。
           刻意不做边输边筛：输入法组合中途触发筛选会把候选词顶掉，改为点搜索图标或回车确认。 */}
       <div className="account-controls">
@@ -1405,8 +1286,6 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         </div>
       </div>
 
-      {/* 收起时保留隐藏容器：aria-controls 指向的元素始终存在（与 harness-log-body 同一约定）。 */}
-      {/* 结果条用 role="status"：输入时读屏能听到「找到几个」，而不是列表安静地变了一下。 */}
       {searching && (
         <p className="settings-note" role="status">
           {matched === 0
@@ -1415,57 +1294,43 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         </p>
       )}
 
-      {!searching && <nav id="account-categories" className="account-sections" data-advanced={advanced} aria-label={t('设置分类')}>
-        {SETTINGS_HOME_GROUPS.filter(group => advanced || !['device', 'workspace'].includes(group.id)).map(group => <button key={group.id} type="button" className="account-group-toggle"
-          aria-label={t(group.label)} aria-expanded={expanded === group.id} aria-controls={'settings-group-' + group.id} onClick={() => toggleGroup(group.id)}>
-          {interfaceStyle !== 'simple'
-            ? <CuteIcon name={group.id === 'daily' ? 'memory' : group.id === 'assistant' ? 'assistant' : group.id === 'workspace' ? 'workspace' : group.id === 'models' ? 'models' : group.id === 'notifications' ? 'notifications' : group.id === 'appearance' ? 'appearance' : 'device'} size={24} />
-            : (group.id === 'daily' ? <BookOpen size={18}/> : group.id === 'assistant' ? <Bot size={18}/> : group.id === 'workspace' ? <HardDrive size={18}/> : group.id === 'models' ? <KeyRound size={18}/> : group.id === 'notifications' ? <Bell size={18}/> : group.id === 'appearance' ? <Image size={18}/> : <SlidersHorizontal size={18}/>)}
-          <strong>{t(group.label)}</strong></button>)}
+      {advanced && !searching && <nav className="account-sections" aria-label={t('设置分类')}>
+        {groups.map(({ group }) => <button type="button" className="account-group-toggle" key={group.id}
+          aria-expanded={expanded === group.id} aria-controls={'settings-group-' + group.id} onClick={() => toggleGroup(group.id)}>
+          {group.id === 'device' ? <Smartphone size={18}/> : <HardDrive size={18}/>}
+          <strong>{t(group.label)}</strong>
+        </button>)}
       </nav>}
       <div className="settings-directory">
-      {groups.map(({ group, entries }) => (
-        <section className="management-list" id={'settings-group-' + group.id} key={group.id} aria-label={t(group.label)} hidden={!searching && (expanded !== group.id || !advanced && ['device', 'workspace'].includes(group.id))}>
-          {searching && <h2 className="management-group-title">{t(group.label)}</h2>}
-          {(searching || expanded === group.id) && <div>
-          {entries.map(entry => entry.target.kind === 'preference' ? <div key={entry.id} className="account-preference">
-            <button className="management-row" type="button" aria-expanded={preference === entry.id} onClick={() => openEntry(entry)}>
-              <span className="management-icon">{entry.icon}</span><span className="management-copy"><strong>{t(entry.title)}</strong>
-              <small>{t(entry.hint)}</small></span><ChevronRight size={18}/></button>
-            {preference === entry.id && (entry.target.key === 'language' ? <LanguageSettings /> :
-              <CompanionSettingsButton disabled={busy !== null} section="all" openMemory={entry.target.key === 'assistant' ? () => onOpenView('assistant-memory') : undefined} />)}
-          </div> : (
-            <button className="management-row" key={entry.id} type="button" onClick={() => openEntry(entry)}>
-              <span className="management-icon">{entry.icon}</span>
-              <span className="management-copy">
-                <strong>{t(entry.title)}</strong>
-                <small>{badgeOf(entry) === '' ? hintOf(entry) : `${hintOf(entry)} · ${badgeOf(entry)}`}</small>
-              </span>
-              <ChevronRight size={18} />
-            </button>
-          ))}
-          {group.id === 'workspace' && !searching && (
-            <button className="button button-secondary compact-button directory-runtime-action" type="button" onClick={onLaunch} disabled={busy !== null || !runtimeInstalled(runtime)}>
-          {busy === 'launch' ? <Loader2 className="spin" size={18} /> : runtime.updateAvailable ? <RefreshCw size={18} /> : <Bot size={18} />}
-          {runtime.updateAvailable ? t("更新运行环境") : t("打开对话")}
-        </button>
-          )}
-          </div>}
-        </section>
-      ))}
+        {groups.map(({ group, entries }) => {
+          const visible = searching || !advanced || expanded === group.id
+          return <section className="management-list" id={'settings-group-' + group.id} key={group.id}
+            aria-label={t(group.label)} hidden={!visible}>
+            {searching && <h2 className="management-group-title">{t(group.label)}</h2>}
+            {visible && entries.map(entry => {
+              const badge = badgeOf(entry)
+              return <button className="management-row" key={entry.id} type="button" onClick={() => openEntry(entry)}
+                aria-haspopup={entry.target.kind === 'preference' ? 'dialog' : undefined}>
+                <span className="management-icon">{entry.icon}</span>
+                <span className="management-copy">
+                  <strong>{t(entry.title)}</strong>
+                  {(advanced || searching) && <small>{badge ? hintOf(entry) + ' · ' + badge : hintOf(entry)}</small>}
+                </span>
+                <ChevronRight size={18}/>
+              </button>
+            })}
+            {visible && group.id === 'workspace' && !searching &&
+              <button className="button button-secondary compact-button directory-runtime-action" type="button"
+                onClick={onLaunch} disabled={busy !== null}>
+                {busy === 'launch' ? <Loader2 className="spin" size={18}/> : runtime.updateAvailable ? <RefreshCw size={18}/> : <Bot size={18}/>}
+                {runtime.updateAvailable ? t('更新运行环境') : t('打开对话')}
+              </button>}
+          </section>
+        })}
       </div>
-      {!searching && quietLoad && (interfaceStyle !== 'simple' || advanced
-        ? <QuietDayCard load={quietLoad} />
-        : <details className="tide-quiet"><summary><Bell size={18}/>{en ? 'How often did I interrupt you?' : '这周打扰你几次？'}<ChevronRight size={18}/></summary><QuietDayCard load={quietLoad}/></details>)}
-      {!searching && (advanced || interfaceStyle !== 'simple') && (
-        <div className="account-autonomy-dock">
-          <WhaleAutonomyCard
-            onOpenOverlay={() => onOpenPage('runtime')}
-            onOpenAccessibility={() => onOpenPage('automation-accessibility')}
-            onOpenNotifications={() => { void runtimeBridge.openCompanionSettings() }}
-          />
-        </div>
-      )}
+      {activePreference?.target.kind === 'preference' && <Sheet title={t(activePreference.title)} onClose={() => setPreference(null)}>
+        <LanguageSettings/>
+      </Sheet>}
     </div>
   )
 }
@@ -2400,25 +2265,15 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
 
   const parent = SETTINGS_PAGE_META[page].parent
   const parentTitle = parent ? t(SETTINGS_PAGE_META[parent].title) : t("设置")
-  const backLabel = parent ? t("返回{0}", parentTitle) : t("返回设置")
+  const backLabel = pageState().parent === 'me' ? t("返回") : parent ? t("返回{0}", parentTitle) : t("返回设置")
 
   return (
     <div className="screen settings-screen settings-detail-page" data-page={page}>
-      <div className="screen-heading management-heading settings-detail-heading">
-        <div>
-          <div className="heading-title-row">
-            <h1>{t(SETTINGS_PAGE_META[page].title)}</h1>
-            {busy === 'save-settings' && (
-              <span className="auto-save-pill saving" role="status">
-                <Loader2 size={13} className="spin" /> {t("保存中...")}
-              </span>
-            )}
-          </div>
-        </div>
-        <button className="button button-secondary page-parent" type="button" aria-label={backLabel} title={backLabel} onClick={onBack}>
-          <ArrowLeft size={17} /><span>{parentTitle}</span>
-        </button>
-      </div>
+      <PageHeader title={t(SETTINGS_PAGE_META[page].title)} back={onBack} backLabel={backLabel}>
+        {busy === 'save-settings' && <span className="auto-save-pill saving" role="status">
+          <Loader2 size={13} className="spin" /> {t("保存中...")}
+        </span>}
+      </PageHeader>
 
       {/*
         * 单行输入里的回车一律不当「保存整页」：Android 输入法的完成键就是回车，
@@ -2744,7 +2599,6 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
               <ExternalLink size={18} />{t("前往系统设置开启")}</button>
           )}
           {fgsHint === 'overlayBall' && <FgsHintBanner feature="overlayBall" onOpenGuide={onOpenFgsGuide} onDismiss={onDismissFgsHint} />}
-          <CompanionSettingsButton disabled={busy !== null} />
         </section>}
         {page === 'runtime' && (
         <section className="settings-section" aria-labelledby="keep-alive-settings">
@@ -3514,27 +3368,16 @@ export function App() {
     inset => { document.documentElement.style.setProperty('--keyboard-inset', `${inset}px`) },
     () => window.innerHeight,
   ), [])
-  const [activeView, setActiveViewState] = useState<AppView>(ROOT_VIEW)
-  const [chatEverMounted, setChatEverMounted] = useState(false)
-  const homeInput = useRef('')
+  const { activeView, activeViewRef, setActiveView, replaceActiveView, backToView, selectTab } = useNavigation()
+  // Chat is the landing surface. Start downloading its local code while the native shell boots.
+  useEffect(() => { void loadChat().catch(() => undefined) }, [])
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
   const [chatRunning, setChatRunning] = useState(false)
   const [unread, setUnread] = useState(false)
   const consumeChatRequest = useCallback(() => setChatRequest(null), [])
   useEffect(() => {
-    if (activeView === 'whale-chat') setChatEverMounted(true)
+    if (activeView === 'assistant-tasks' || activeView === 'assistant-todos') invalidateDayBook(runtimeBridge)
   }, [activeView])
-  /**
-   * 当前视图的同步真值：导航与历史回退都先改它再改状态。
-   * 同一视图重复导航（例如启动成功后再次切到设置）由此判重，不会往历史里堆冗余记录。
-   */
-  const activeViewRef = useRef<AppView>(activeView)
-  /**
-   * 当前这条历史记录被压入时所在的视图，也就是真实的上一级。
-   * 未知时为 null：历史回退/前进之后无法再知道相邻记录是谁。
-   */
-  const previousViewRef = useRef<AppView | null>(null)
-  const lastSettingsGroup = useRef<SettingsHomeGroup | null>('daily')
   const [runtime, setRuntime] = useState<RuntimeState>(EMPTY_RUNTIME)
   const [settings, setSettings] = useState<RuntimeSettings | null>(null)
   /**
@@ -3556,9 +3399,9 @@ export function App() {
    */
   const backgroundRefreshInFlight = useRef(false)
   const backgroundRefreshStartedAt = useRef(0)
-  /** 内嵌会话由原生页面盖住外壳。这时不再每 5 秒读 Shizuku、无障碍、保活和悬浮球。 */
+  // Poll device services only while a screen displays them.
   const shellPollPaused = useRef(false)
-  shellPollPaused.current = activeView === 'harness'
+  shellPollPaused.current = !needsDeviceStatus(activeView)
   const stopShellPoll = useRef<() => void>(() => {})
   const startShellPoll = useRef<() => void>(() => {})
   const shellPollWasPaused = useRef(false)
@@ -3675,12 +3518,8 @@ export function App() {
   const [booting, setBooting] = useState(true)
   const firstNote = useRef(false)
   const [onboardingOpen, setOnboardingOpen] = useState(false)
-  const [firstVisit, setFirstVisit] = useState(() => {
-    try { return window.localStorage.getItem(ONBOARDING_STORAGE_KEY) === null } catch { return true }
-  })
   const dismissWelcome = useCallback(() => {
     try { localStorage.setItem(ONBOARDING_STORAGE_KEY, '1') } catch { /* Session only */ }
-    setFirstVisit(false)
   }, [])
   const [busy, setBusy] = useState<string | null>(null)
   const [notice, setNotice] = useState<Notice | null>(null)
@@ -3957,35 +3796,16 @@ export function App() {
     }
   }, [storageDirs])
 
-  /**
-   * 视图导航入口（取代直接调用裸的 setState）：只有视图真的变化才写历史并重渲染。
-   */
-  const setActiveView = useCallback((next: AppView) => {
-    const current = activeViewRef.current
-    if (current === next) return
-    activeViewRef.current = next
-    previousViewRef.current = current
-    setActiveViewState(next)
-    pushViewEntry(next, current)
-  }, [])
   const openChat = useCallback((target: ChatRequest) => {
     setChatRequest(target)
     setActiveView('whale-chat')
   }, [setActiveView])
   const setChatActivity = useCallback((running: boolean) => {
+    if (!running) invalidateDayBook(runtimeBridge)
     setChatRunning(running)
     if (!running && activeViewRef.current !== 'whale-chat') setUnread(true)
-  }, [])
+  }, [activeViewRef])
   useEffect(() => { if (activeView === 'whale-chat') setUnread(false) }, [activeView])
-  /** 就绪后把栈底从门屏换成会话，避免返回键先落回「点击打开」再被立刻送走。 */
-  const replaceActiveView = useCallback((next: AppView) => {
-    if (activeViewRef.current === next) return
-    activeViewRef.current = next
-    previousViewRef.current = null
-    setActiveViewState(next)
-    replaceViewEntry(next)
-  }, [])
-
   // 原生对话页的标签只发送固定视图名，不接收来自访客 WebView 的导航指令。
   useEffect(() => {
     const navigate = (event: Event) => {
@@ -4066,102 +3886,8 @@ export function App() {
     }
   }, [setActiveView])
 
-  /**
-   * 屏幕内返回按钮：回到上一级视图。
-   *
-   * 上一级正好就是目标视图时回退历史，而不是再压一条新记录 —— 否则历史会变成
-   * 「主视图 → 设置 → 二级页 → 设置」，用户此后按系统返回键会被重新送回二级页。
-   * 上一级不是目标视图时（例如从终端跳到设置首页）保持普通导航语义：压入目标视图。
-   * 视图切换由回退后的 popstate 完成，与系统返回键走同一条路径。
-   */
-  const backToView = useCallback((target: AppView) => {
-    if (previousViewRef.current !== target) {
-      setActiveView(target)
-      return
-    }
-    previousViewRef.current = null
-    window.history.back()
-  }, [setActiveView])
+  useEdgeBack(activeView !== 'whale-chat' && activeView !== 'harness' && !resetOpen && !pendingInstall && !onboardingOpen, backToView)
 
-  /**
-   * 历史回退与前进（系统返回键/返回手势、浏览器后退/前进按钮）只改变历史位置，
-   * 这里把视图同步到历史所在的那条记录上。
-   *
-   * 刻意不在这里写新记录：回退过程中 pushState 会截断前进方向的历史并不断堆积记录，
-   * 返回键就再也回不到真正的上一级。
-   */
-  useEffect(() => {
-    // 应用始终从主视图启动（启动 Harness 的流程依赖主视图），首屏就把栈底记录校正成主视图：
-    // WebView 恢复历史时地址可能残留上一次的片段，这里顺手清掉，避免视图与地址不一致。
-    replaceViewEntry(activeViewRef.current)
-    const handlePopState = (event: PopStateEvent): void => {
-      const restored = viewFromHistoryState(event.state) ?? viewFromHash(window.location.hash) ?? ROOT_VIEW
-      activeViewRef.current = restored
-      // 回退/前进之后相邻记录未知，不能再据此把屏幕内返回当成回退。
-      previousViewRef.current = null
-      setActiveViewState(restored)
-      // 记录无法识别时把地址拉回视图，避免出现「界面在主视图、地址停在二级页」。
-      if (viewFromHistoryState(event.state) === null) replaceViewEntry(restored)
-      else if (window.location.hash !== (restored === ROOT_VIEW ? '' : '#' + restored)) {
-        // 已识别的视图保留子页面的位置，例如资料阅读与原件详情。
-        window.history.replaceState(event.state as unknown, '', viewAddress(restored))
-      }
-    }
-    window.addEventListener('popstate', handlePopState)
-    return () => window.removeEventListener('popstate', handlePopState)
-  }, [])
-
-  /**
-   * 移动端屏幕左边缘右滑返回手势（Edge Swipe Back）：
-   * 在非根视图（非 conversation）时，若触点从屏幕最左边缘（<= 30px）起手，
-   * 且向右滑动超过 75px 且纵向偏差较小时，触发返回上一级并伴随轻微触感振动。
-   */
-  useEffect(() => {
-    if (activeView === ROOT_VIEW || activeView === 'harness' || resetOpen || pendingInstall !== null || onboardingOpen) return
-
-    let startX = 0
-    let startY = 0
-    let tracking = false
-
-    const handleTouchStart = (event: TouchEvent) => {
-      if (event.touches.length !== 1) return
-      const touch = event.touches[0]
-      if (touch.clientX <= 30) {
-        startX = touch.clientX
-        startY = touch.clientY
-        tracking = true
-      }
-    }
-
-    const handleTouchEnd = (event: TouchEvent) => {
-      if (!tracking) return
-      tracking = false
-      if (event.changedTouches.length === 0) return
-      const touch = event.changedTouches[0]
-      const deltaX = touch.clientX - startX
-      const deltaY = Math.abs(touch.clientY - startY)
-
-      if (deltaX > 75 && deltaY < deltaX * 0.75) {
-        triggerHaptic('light')
-        if (pageState().personalPanel || previousViewRef.current) window.history.back()
-        else backToView(ROOT_VIEW)
-      }
-    }
-
-    const handleTouchCancel = () => {
-      tracking = false
-    }
-
-    window.addEventListener('touchstart', handleTouchStart, { passive: true })
-    window.addEventListener('touchend', handleTouchEnd, { passive: true })
-    window.addEventListener('touchcancel', handleTouchCancel, { passive: true })
-
-    return () => {
-      window.removeEventListener('touchstart', handleTouchStart)
-      window.removeEventListener('touchend', handleTouchEnd)
-      window.removeEventListener('touchcancel', handleTouchCancel)
-    }
-  }, [activeView, backToView, resetOpen, pendingInstall, onboardingOpen])
 
   /**
    * 「离开这一页就保存」。
@@ -4639,10 +4365,10 @@ export function App() {
       window.removeEventListener('focus', handleFocus)
       document.removeEventListener('visibilitychange', handleVisibilityChange)
     }
-  }, [applyRefreshedSettings, notify, readMailbox, readOverlayBall, setActiveView])
+  }, [activeViewRef, applyRefreshedSettings, notify, readMailbox, readOverlayBall, setActiveView])
 
   useEffect(() => {
-    const paused = activeView === 'harness'
+    const paused = !needsDeviceStatus(activeView)
     if (paused) stopShellPoll.current()
     else if (shellPollWasPaused.current && document.visibilityState === 'visible') startShellPoll.current()
     shellPollWasPaused.current = paused
@@ -4926,7 +4652,7 @@ export function App() {
         }
       }
     })()
-  }, [notify, requestRuntimeUpdate, runtime, setActiveView, settings])
+  }, [activeViewRef, notify, requestRuntimeUpdate, runtime, setActiveView, settings])
 
   /** 常规打开入口：没有本机模型凭据时会被拦下并跳转到「模型与密钥」。 */
   const launchHarness = useCallback((sessionId?: string) => openHarness(false, sessionId), [openHarness])
@@ -4941,7 +4667,7 @@ export function App() {
     if (booting || !keepAliveKnown || onboardingOpen || busy !== null || keepAlive.reconnectRequired) return
     if (!canEnterConversation(runtime, settings)) return
     replaceActiveView('harness')
-  }, [activeView, booting, keepAliveKnown, onboardingOpen, busy, keepAlive.reconnectRequired, runtime, settings, replaceActiveView])
+  }, [activeViewRef, activeView, booting, keepAliveKnown, onboardingOpen, busy, keepAlive.reconnectRequired, runtime, settings, replaceActiveView])
 
   // 每次进入对话标签自动装载一次；失败后保留手动重试，避免无限循环。
   const harnessTabAttempted = useRef(false)
@@ -4970,7 +4696,7 @@ export function App() {
       .catch(() => {
         if (revision === settingsReadRevision.current) setSettingsReadStatus('failed')
       })
-    void readOverlayBall()
+    if (page === 'runtime' || page.startsWith('runtime-')) void readOverlayBall()
       .catch(() => {
         // 悬浮球查询失败不阻塞其他设置。
       })
@@ -5611,6 +5337,12 @@ export function App() {
     void runStorageDirAction(storageDirRemoveBusyId(path), () => runtimeBridge.removeStorageDirectory(path))
   }, [runStorageDirAction])
 
+  const returnToPrevious = useCallback(() => backToView('whale-chat'), [backToView])
+  const connectChat = useCallback(() => setOnboardingOpen(true), [])
+  const manageNotifications = useCallback((permission: boolean) => {
+    if (permission) void requestNotificationPermission()
+    else void openNotificationSettings()
+  }, [requestNotificationPermission, openNotificationSettings])
   const screen = (() => {
     switch (activeView) {
       case 'harness':
@@ -5618,33 +5350,30 @@ export function App() {
       case 'conversation':
         return <ConversationScreen mode="gate" busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; if (canEnterConversation(runtime, settings) && !keepAlive.reconnectRequired) setActiveView('harness'); else launchHarness() }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
       case 'me':
-        return <MyPage back={() => backToView('today')} onNavigate={setActiveView}
+        return <MyPage onNavigate={setActiveView} model={() => openSettings('models')}
           connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
-          connect={() => setOnboardingOpen(true)}/>
-      case 'today':
-      case 'agenda':
-        return <PersonalHome agenda={activeView === 'agenda'} bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView}
-          running={chatRunning || unread} firstVisit={firstVisit} dismiss={dismissWelcome}
-          input={homeInput} back={() => backToView('today')}
-          notifications={permission => permission ? requestNotificationPermission() : openNotificationSettings()}/>
+          connect={connectChat}/>
       case 'reminders':
-        return <Suspense fallback={null}><CompanionWorkspace initialPanel="reminders" /></Suspense>
+        return <NotificationPage back={returnToPrevious} bridge={runtimeBridge} notifications={manageNotifications}/>
+      case 'agenda':
+        return <PlanPage bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
       case 'whale-chat':
         return null
       case 'sessions':
         return <Suspense fallback={null}><SessionManager onBack={() => backToView('whale-chat')} onOpenHarness={() => setActiveView('whale-chat')} /></Suspense>
       case 'assistant-memory':
-        return <Suspense fallback={null}><CompanionWorkspace initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
+        return <Suspense fallback={null}><CompanionWorkspace back={returnToPrevious} initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
       case 'assistant-tasks':
-        return <Suspense fallback={null}><AssistantTasks onOpenSession={session => openChat({session})} /></Suspense>
+      case 'assistant-todos':
+        return <Suspense fallback={null}><AssistantTasks showTodos={activeView === 'assistant-todos'} back={returnToPrevious} onOpenSession={session => openChat({session})} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>
       case 'tools':
-        return <Suspense fallback={null}><ToolsWorkspace plugins={() => setActiveView('plugins')} /></Suspense>
+        return <Suspense fallback={null}><ToolsWorkspace back={returnToPrevious} plugins={() => setActiveView('plugins')} /></Suspense>
       case 'plugins': {
         const entry: unknown = window.history.state
         const fromTools = !!entry && typeof entry === 'object' && 'toolsParent' in entry && entry.toolsParent === true
-        return <PluginSettings bridge={runtimeBridge} runtime={runtime} backLabel={fromTools ? '返回工具' : '返回设置'} onBack={() => fromTools ? window.history.back() : backToView('settings')} onStopRequested={() => { stopRequested.current = true }} />
+        return <PluginSettings bridge={runtimeBridge} runtime={runtime} backLabel={fromTools ? '返回工具' : '返回设置'} onBack={() => backToView(fromTools ? 'tools' : 'settings')} onStopRequested={() => { stopRequested.current = true }} />
       }
       case 'environment':
         return <EnvironmentScreen busy={busy} bundledSource={settings === null || settings.manifestUrl.trim() === ''} runtime={runtime} onBack={() => backToView('settings')} onInstall={installRuntime} onReset={() => setResetOpen(true)} onStart={() => launchHarness()} onStop={stopRuntime} onUpdate={requestRuntimeUpdate} />
@@ -5678,17 +5407,24 @@ export function App() {
         )
       case 'files':
         return <FilesScreen busy={busy} filesRoot={filesRoot} lastMailboxExport={lastMailboxExport} lastMailboxImport={lastMailboxImport} mailbox={mailbox} mailboxDirectory={mailboxDirectory} mailboxDirectoryReadFailed={mailboxDirectoryReadFailed} mailboxReadFailed={mailboxReadFailed} storageAccess={storageAccess} storageDirectory={storageDirectory} storageDirectoryReadFailed={storageDirectoryReadFailed} storageDirs={storageDirs} storageDirsReadFailed={storageDirsReadFailed} onAddStorageDirectory={addStorageDirectory} onBack={() => backToView('settings')} onCreateFilesFolder={createFilesFolder} onExternalFileAction={externalFileAction} onExportMailbox={exportMailbox} onImportMailbox={importMailbox} onOpenAllFilesAccess={openAllFilesAccessSettings} onOpenFilesDirectory={openFilesDirectory} onRefreshMailbox={refreshMailbox} onRemoveStorageDirectory={removeStorageDirectory} onSelectFilesRoot={selectFilesRoot} />
+      case 'settings-extensions':
+        return <div className="screen settings-screen account-workspace service-preferences">
+          <PageHeader title={t('扩展与用量')} back={returnToPrevious}/>
+          <WhalePowerHub/>
+        </div>
+      case 'settings-services':
+        return <div className="screen settings-screen account-workspace service-preferences">
+          <PageHeader title={t('主动服务与权限')} back={returnToPrevious}/>
+          <WhaleAutonomyCard
+            onOpenOverlay={() => openSettings('runtime')}
+            onOpenAccessibility={() => openSettings('automation-accessibility')}
+            onOpenNotifications={() => {
+              void runtimeBridge.openCompanionSettings().catch(() => notify(t('无法打开助手设置，请在安卓应用中重试'), 'error'))
+            }}/>
+        </div>
       case 'settings':
-        return <SettingsHomeScreen lastGroup={lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} quietLoad={async () => {
-          const value = await runtimeBridge.companionDashboard({ operation: 'quietOverview' })
-          if (!value || typeof value !== 'object' || !('metrics' in value)) return { metrics: {}, activity: [] }
-          const metrics = value.metrics
-          const activity = value.activity
-          return {
-            metrics: metrics && typeof metrics === 'object' && !Array.isArray(metrics) ? metrics as QuietOverview['metrics'] : {},
-            activity: Array.isArray(activity) ? activity as NonNullable<QuietOverview['activity']> : [],
-          }
-        }} />
+      case 'settings-advanced':
+        return <SettingsHomeScreen back={returnToPrevious} advanced={activeView === 'settings-advanced'} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} />
       default: {
         const page = settingsPageOf(activeView)
         if (page === null) return null
@@ -5700,6 +5436,10 @@ export function App() {
     }
   })()
 
+  useBackLayer(resetOpen, () => setResetOpen(false), busy === 'reset')
+  useBackLayer(permissionGuide !== null, () => setPermissionGuide(null), busy !== null)
+  useBackLayer(pendingInstall !== null, () => setPendingInstall(null), busy === 'install')
+  useBackLayer(appUpdateReminder.available !== null, appUpdateReminder.dismiss)
   useHarnessViewport(activeView, booting || resetOpen || permissionGuide !== null || pendingInstall !== null || onboardingOpen || appUpdateReminder.available !== null)
   if (booting) {
     return (
@@ -5715,6 +5455,7 @@ export function App() {
       <AppBackground />
       <div className={'app-frame' + (activeView === 'whale-chat' ? ' is-chat-frame' : '') + (activeView !== 'conversation' && activeView !== 'harness' ? ' is-headerless' : '')}>
         {(activeView === 'conversation' || activeView === 'harness') && <header className="mobile-header">
+          <button className="icon-button" type="button" aria-label={t("返回")} onClick={returnToPrevious}><ArrowLeft size={20}/></button>
           <button className="header-brand-group brand-home" type="button" aria-label={t('鲸鱼助手')} onClick={() => setActiveView(canEnterConversation(runtime, settings) && !conversationEntrySuppressed.current ? 'harness' : 'conversation')}><Brand /></button>
           <div className="header-actions">
             <PhaseBadge phase={runtime.phase} />
@@ -5730,27 +5471,25 @@ export function App() {
         </header>}
 
         {/* 保持对话页常驻挂载，切换至其他页面再切回时 Agent 流式回复绝不中断或丢失。 */}
-        {(chatEverMounted || activeView === 'whale-chat') && (
-          <main
-            className="app-main is-chat-main"
-            hidden={activeView !== 'whale-chat'}
-            style={activeView === 'whale-chat' ? undefined : { display: 'none' }}
-          >
-            <Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>
-              <WhaleChatScreen back={() => backToView('today')} bridge={runtimeBridge} isVisible={activeView === 'whale-chat'} onNavigate={setActiveView}
-                notifications={permission => permission ? requestNotificationPermission() : openNotificationSettings()}
-                request={chatRequest} onRequestConsumed={consumeChatRequest} onActivity={setChatActivity}
-                connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
-                connect={() => setOnboardingOpen(true)}/>
-            </Suspense>
-          </main>
-        )}
+        <main
+          className="app-main is-chat-main"
+          hidden={activeView !== 'whale-chat'}
+          style={activeView === 'whale-chat' ? undefined : { display: 'none' }}
+        >
+          <Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>
+            <WhaleChatScreen bridge={runtimeBridge} isVisible={activeView === 'whale-chat'} onNavigate={setActiveView}
+              notifications={manageNotifications}
+              request={chatRequest} onRequestConsumed={consumeChatRequest} onActivity={setChatActivity}
+              connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
+              connect={connectChat}/>
+          </Suspense>
+        </main>
         {/* 其余页面切换后从顶部重新渲染，不保留上一页的滚动位置。 */}
         {activeView !== 'whale-chat' && (
           <main className="app-main" key={activeView}><Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>{screen}</Suspense></main>
         )}
       </div>
-      <AppNavigation unread={unread || chatRunning} activeView={activeView} onNavigate={setActiveView} />
+      <AppNavigation unread={unread || chatRunning} activeView={activeView} onNavigate={selectTab} />
 
       {resetOpen && <ResetDialog busy={busy === 'reset'} onCancel={() => setResetOpen(false)} onConfirm={confirmReset} />}
       {permissionGuide !== null && (

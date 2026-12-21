@@ -231,9 +231,6 @@
 /* --------------------------------------------------------------------------
  * Surface, Dialog, Collapsible & Message Choreography
  * -------------------------------------------------------------------------- */
-.app-main > * {
-  animation: whale-page-enter var(--motion-normal) var(--motion-enter) backwards;
-}
 
 .dialog-backdrop,
 .modal-backdrop,
@@ -265,9 +262,6 @@
   animation: whale-panel-enter var(--motion-normal) var(--motion-spring) backwards;
 }
 
-.whale-msg {
-  animation: whale-msg-in var(--motion-normal) var(--motion-enter) backwards;
-}
 
 .whale-ambient-bar {
   animation: whale-assist-rise var(--motion-fast) var(--motion-enter) backwards;
@@ -473,9 +467,6 @@ body,
   animation: whale-polaroid-in 260ms var(--motion-spring) backwards;
 }
 
-.whale-chat-composer-wrap {
-  animation: whale-composer-rise var(--motion-normal) var(--motion-enter) backwards;
-}
 
 .whale-chat-composer {
   transition: transform 200ms var(--motion-enter), border-color 180ms ease, box-shadow 200ms ease, background-color 180ms ease;
@@ -737,9 +728,6 @@ body,
 }
 
 /* --- 1. SIMPLE (Classic iOS Fluid Deceleration) --- */
-:root[data-style='simple'] .whale-msg {
-  animation: whale-ios-msg-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both;
-}
 :root[data-style='simple'] .whale-a2ui-check-row,
 :root[data-style='simple'] .whale-next-chip,
 :root[data-style='simple'] .whale-starter-card,

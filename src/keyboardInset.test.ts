@@ -79,3 +79,42 @@ describe('输入法遮挡高度', () => {
     expect(() => stop()).not.toThrow()
   })
 })
+
+it('resized Android windows enter typing mode without a second inset and recover after rotation', () => {
+  const field = document.body.appendChild(document.createElement('textarea'))
+  const viewport = new FakeViewport()
+  const apply = vi.fn<(inset: number) => void>()
+  let width = 320
+  const stop = observeKeyboardInset(viewport, apply, () => viewport.height, () => width)
+  try {
+    field.focus()
+    viewport.height = 309
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true')
+    expect(apply).toHaveBeenLastCalledWith(0)
+    viewport.height = 800
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false')
+    width = 800
+    viewport.height = 320
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false')
+    viewport.height = 108
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true')
+    expect(apply).toHaveBeenLastCalledWith(0)
+    // Return to portrait while the keyboard is still present.
+    width = 320
+    viewport.height = 510
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('true')
+    expect(apply).toHaveBeenLastCalledWith(0)
+    viewport.height = 800
+    viewport.emit()
+    expect(document.documentElement.dataset.keyboardOpen).toBe('false')
+  } finally {
+    field.remove()
+    viewport.emit()
+    stop()
+  }
+})

@@ -755,28 +755,25 @@ function settingsHeading(): HTMLElement | null {
     ?? screen.queryByRole('heading', { name: 'Settings', level: 1 })
 }
 
-/**
- * 等外壳启动完成。
- *
- * 旧用例拿「启动链已经自动调用过一次 `openHarness`」当哨兵：等得到就说明设置读完、
- * 视图稳定。自动启动已经移除（打开 Harness 只由用户点击触发），那条哨兵永远不会成立，
- * 于是换成底栏出现作为同义信号——它同样意味着启动链跑完，可以开始操作界面。
- */
+/** Inner pages share the ready shell without a second navigation bar. */
 export async function arriveAtShell(): Promise<void> {
-  await bottomNav()
+  await waitFor(() => expect(document.querySelector('.app-shell[data-page]')).toBeInstanceOf(HTMLElement),
+    { timeout: SETTINGS_NAV_TIMEOUT_MS })
 }
 
 /**
- * 从首页经过「我的 → 更多设置」打开设置，也支持从原有底栏直接进入。
+ * 从首页经过「我的 → 应用设置」打开设置，也支持从原有底栏直接进入。
  *
  * 自动启动移除后，「开机就在设置首页」这个前提不成立了：用例必须自己导航一次。
  * 只负责沿可见的用户路径点击。等待最终标题的口径留给调用方。
  */
 export async function clickSettingsTab(): Promise<void> {
-  if (!document.querySelector('.tide-me')) fireEvent.click(await settingsTab())
+  const direct = document.querySelector<HTMLButtonElement>('.header-settings')
+  if (direct) fireEvent.click(direct)
+  else if (!document.querySelector('.tide-me')) fireEvent.click(await settingsTab())
   await waitFor(() => expect(document.querySelector('.tide-me') ?? settingsHeading()).not.toBeNull(),
     { timeout: SETTINGS_NAV_TIMEOUT_MS })
-  if (document.querySelector('.tide-me')) fireEvent.click(screen.getByRole('button', { name: /更多设置|More settings/ }))
+  if (document.querySelector('.tide-me')) fireEvent.click(screen.getByRole('button', { name: /应用设置|App settings/ }))
 }
 
 /**
@@ -817,7 +814,8 @@ export function expandSettingsGroup(name: string): void {
 
 export async function openSettingsPage(name: string, sub?: string): Promise<void> {
   await openSettingsHome()
-  expandSettingsGroup(/会话/.test(name) ? '常用' : /自动化|设备 Shell/.test(name) ? '设备控制' : /后台|文件|版本|运行时|诊断/.test(name) ? '运行与数据' : /模型|连接/.test(name) ? 'AI 模型' : /外观|主题|语言/.test(name) ? '外观与语言' : '人格与陪伴')
+  if (/自动化|设备 Shell/.test(name)) expandSettingsGroup('设备控制')
+  else if (/后台|文件|运行时|诊断/.test(name)) expandSettingsGroup('运行与数据')
   const entry = await screen.findByRole('button', { name: new RegExp(name) }, {
     timeout: SETTINGS_NAV_TIMEOUT_MS,
   })

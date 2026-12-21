@@ -21,6 +21,8 @@ export type DayBook = {
   issues: string[]
   moreTasks: boolean
   notifications: string
+  quietStart?: number
+  quietEnd?: number
 }
 
 export type ChatRequest = { session?: string; draft?: string; submit?: string; voice?: boolean; focus?: boolean; errand?: string }
@@ -81,6 +83,7 @@ export function parseDayBook(snapshot: Record<string, unknown>): DayBook {
   return {
     entries, issues: Array.from(issues), moreTasks: snapshot.moreTasks === true,
     notifications: optional(snapshot.notifications) ?? 'UNAVAILABLE',
+    quietStart: integer(snapshot.quietStart), quietEnd: integer(snapshot.quietEnd),
   }
 }
 
@@ -122,6 +125,10 @@ export function localInput(at: number) {
   return [date.getFullYear(), '-', two(date.getMonth() + 1), '-', two(date.getDate()), 'T', two(date.getHours()), ':', two(date.getMinutes())].join('')
 }
 export const two = (n: number) => String(n).padStart(2, '0')
+export function timeOfDay(minute: number) {
+  return [Math.floor(minute / 60), minute % 60].map(value => String(value).padStart(2, '0')).join(':')
+}
+
 export const clockText = (at: number) => {
   const date = new Date(at)
   return two(date.getHours()) + ':' + two(date.getMinutes())

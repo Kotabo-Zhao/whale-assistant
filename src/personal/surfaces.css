@@ -1,0 +1,185 @@
+/* The same navigation geometry is used with every character and colour preference. */
+:root #root .tide-shell :is(.tide-title-row,.tide-chat-bar) {
+  display:flex; position:relative; align-items:center; justify-content:flex-start; flex:none;
+  gap:4px; min-height:54px; margin:0; padding:0; font-family:var(--t-font); color:var(--t-ink);
+  background:none; box-shadow:none; border:0;
+}
+:root #root .tide-shell :is(.tide-title-row,.tide-chat-bar) > button {
+  display:inline-flex; align-items:center; justify-content:center; gap:7px; min-width:44px; height:44px;
+  margin:0; padding:0 8px; background:none; color:var(--t-mid); border:0; border-radius:18px;
+  box-shadow:none; font:550 14px/1.25 var(--t-font); cursor:pointer; flex:none;
+}
+:root #root .tide-shell .tide-title-row h1 {
+  flex:1; margin:0; font:700 21px/1.3 var(--t-font); color:var(--t-ink); letter-spacing:0;
+}
+:root #root .tide-shell .tide-chat-bar { padding:4px 10px; min-height:58px; margin-bottom:4px; }
+:root #root .tide-shell .tide-chat-bar > button.tide-chat-name {
+  margin-right:auto; min-width:0; flex-shrink:1; font-size:17px; color:var(--t-ink); padding:0 4px;
+}
+.tide-chat-name img { border-radius:50%; }
+.tide-chat-name svg { color:var(--t-fade); }
+:root #root .tide-shell .tide-chat-bar > button:last-of-type { color:var(--t-accent); }
+:root #root .tide-shell :is(.tide-title-row,.tide-chat-bar) > button:active { background:var(--t-dew); }
+.tide-usage { display:grid; grid-template-columns:1fr auto; gap:14px; align-items:baseline; margin-top:20px; }
+.tide-usage dt { color:var(--t-mid); }
+.tide-usage dd { margin:0; text-align:right; font-weight:650; font-variant-numeric:tabular-nums; }
+:root[data-style] #root .tide-shell .whale-chat-screen { max-width:920px; isolation:isolate; }
+:root[data-style] #root .tide-shell :is(.whale-chat-screen,.whale-chat-stream,.whale-composer-dock,.whale-chat-composer,.whale-msg,.whale-msg-bubble) {
+  animation:none !important; will-change:auto !important; backdrop-filter:none !important; transform:none !important;
+}
+:root[data-style] #root .tide-shell :is(.whale-chat-screen,.whale-chat-stream,.whale-chat-composer,.whale-composer-dock,.whale-msg-bubble,.whale-chat-composer button)::before,
+:root[data-style] #root .tide-shell :is(.whale-chat-screen,.whale-chat-stream,.whale-chat-composer,.whale-composer-dock,.whale-msg-bubble,.whale-chat-composer button)::after {
+  content:none !important;
+}
+:root #root .tide-shell .whale-chat-stream { gap:18px; overscroll-behavior:contain; }
+:root #root .tide-shell .whale-chat-stream > * { flex-shrink:0; }
+:root #root .tide-shell .whale-chat-stream .whale-msg-bubble { min-width:0; max-width:100%; overflow-wrap:anywhere; }
+:root #root .tide-shell .whale-chat-stream .whale-msg-assistant { max-width:100%; }
+:root #root .tide-shell .whale-msg-user .whale-msg-bubble { box-shadow:none !important; }
+:root #root .tide-shell .whale-composer-dock { flex:none; }
+:root #root .tide-shell .whale-chat-composer { box-sizing:border-box; }
+:root #root .tide-shell .whale-chat-composer textarea { box-shadow:none !important; border:0 !important; }
+:root #root .tide-shell .whale-chat-composer button { flex:none !important; }
+:root #root .tide-shell .whale-chat-composer button:disabled { cursor:default; }
+:root #root .tide-conversations {
+  width:100%; display:flex; flex-direction:column; gap:12px; font:400 15px/1.4 var(--t-font);
+  color:var(--t-ink); background:none; box-shadow:none; border:none; position:static; max-height:none; padding:0;
+}
+:root #root .tide-conversations :is(.whale-sessions-head,.chat-controls,.tide-conversation-actions) {
+  display:flex; flex-wrap:wrap; gap:5px; align-items:center; margin:0; border:0; padding:0; background:none;
+}
+:root #root .tide-conversations .whale-sessions-head { flex-wrap:nowrap; gap:10px; }
+:root #root .tide-conversations .whale-sessions-head > input { flex:1; min-width:0; }
+:root #root .tide-conversations .whale-sessions-head > button { flex:none; color:var(--t-accent); }
+:root #root .tide-conversations button {
+  min-height:40px; display:inline-flex; align-items:center; justify-content:center; padding:7px 10px;
+  color:var(--t-mid); gap:5px; border:0; background:none; box-shadow:none; border-radius:14px; font:550 14px/1.45 var(--t-font);
+}
+:root #root .tide-conversations :is(button[aria-pressed=true],button:active,.whale-session-new-btn) {
+  color:var(--t-accent); background:var(--t-dew);
+}
+:root #root .tide-conversations .archive-search { width:100%; margin:0; background:var(--t-paper); color:var(--t-ink); }
+:root #root .tide-conversations .whale-sessions-list {
+  display:block; list-style:none; max-height:none; overflow:visible; margin:0; padding:0;
+}
+:root #root .tide-conversations .whale-sessions-list > li {
+  display:flex; flex-direction:column; align-items:stretch; margin:0; padding:0; border:0; border-radius:14px; background:none;
+}
+:root #root .tide-conversations .whale-sessions-list > li.is-active { background:var(--t-dew); }
+:root #root .tide-conversations .whale-session-select {
+  display:flex; flex-direction:row; justify-content:space-between; align-items:center; min-width:0; width:100%;
+  min-height:54px; color:var(--t-ink); text-align:left; font-size:15px; gap:9px;
+}
+:root #root .tide-conversations .whale-session-select span {
+  display:block; min-width:0; white-space:nowrap; overflow:hidden; text-overflow:ellipsis;
+}
+:root #root .tide-conversations .whale-session-select small { color:var(--t-mid); flex:none; font-size:12px; }
+:root #root .tide-conversations .tide-conversation-actions { justify-content:flex-end; }
+:root #root .tide-conversations .tide-conversation-actions button { height:44px; min-width:44px; font-size:18px; }
+:root #root .tide-conversations .tide-conversation-actions svg { width:18px; height:18px; }
+@media (prefers-reduced-motion:reduce) {
+  :root #root .tide-shell *, :root #root .tide-shell *::before, :root #root .tide-shell *::after {
+    transition-duration:0s !important; animation-duration:0s !important; animation-iteration-count:1 !important;
+    scroll-behavior:auto !important;
+  }
+}
+:root #root .tide-home .tide-title-row { margin:6px 0 20px; }
+:root #root .tide-shell :is(.tide-agenda,.tide-me) .tide-title-row { margin:16px 0 18px; }
+:root #root .tide-shell :is(.tide-agenda,.tide-me) .tide-title-row h1 { font-size:27px; }
+:root #root .tide-shell .tide-bar .is-active .tide-nav-glyph { background:var(--t-dew); border-radius:18px; width:55px; }
+:root #root .tide-shell > nav.tide-bar .bottom-navigation-item > span { display:block !important; }
+:root #root .tide-shell > nav.tide-bar .bottom-navigation-item > span.tide-nav-glyph { display:grid !important; }
+@media (max-height:480px) and (orientation:landscape) {
+  :root #root .tide-shell > nav.tide-bar button.bottom-navigation-item { flex-direction:row !important; min-height:42px !important; }
+  :root #root .tide-shell > nav.tide-bar { padding-block:0 !important; }
+  :root #root .tide-shell :is(.tide-agenda,.tide-me) .tide-title-row { margin:0 0 9px; }
+}
+:root #root .tide-home .tide-title-row > button:first-child { margin-left:-10px; }
+:root #root .tide-home .tide-title-row > .tide-add { background:var(--t-dew); color:var(--t-accent); border-radius:50%; }
+:root #root .tide-sheet:has(.tide-conversations) .tide-sheet-body > header {
+  position:sticky; top:0; z-index:1; margin:-10px 0 8px; padding:10px 0; background:var(--t-card);
+}
+:root #root .tide-conversations .whale-session-select .tide-session-title {
+  flex:1; text-align:left; color:var(--t-ink); font-weight:550;
+}
+:root #root .tide-shell .whale-chat-stream > .chat-older {
+  min-height:44px; border:none; box-shadow:none; background:none; color:var(--t-accent);
+}
+.tide-home .tide-reminder-options { margin:0 0 16px; }
+.tide-reminder-options .tide-row > svg:first-child { color:var(--t-accent); }
+.tide-home .tide-reminder-options small { font-size:14px; color:var(--t-mid); font-variant-numeric:tabular-nums; }
+:root #root .tide-shell :is(.persona-page,.assistant-tasks,.tools-workspace,.memory-workspace) {
+  margin:0 auto; max-width:860px; font-family:var(--t-font); color:var(--t-ink);
+}
+:root #root .tide-shell :is(.persona-editor,.persona-emotion-card,.persona-cards button,.persona-tabs,.task-destinations) {
+  background:var(--t-card); color:var(--t-ink); border:1px solid var(--t-line); box-shadow:none; border-radius:19px;
+}
+:root #root .tide-shell .persona-cards button.is-selected { border-color:var(--t-accent); background:var(--t-dew); }
+:root #root .tide-shell .persona-emotion-card:not([open]) { display:block; }
+.persona-emotion-card > summary,.tide-persona-options > summary { padding:8px 0; font:600 15px/1.45 var(--t-font); cursor:pointer; }
+.tide-persona-options[open] > label { margin:10px 0; }
+.tide-persona-options { min-width:0; overflow-wrap:anywhere; }
+:root[data-style] #root .tide-shell .settings-detail-page .settings-section {
+  border:1px solid var(--t-line) !important; border-radius:20px !important;
+  background:var(--t-card) !important; color:var(--t-ink); box-shadow:var(--t-shadow) !important;
+}
+:root[data-style] #root .tide-shell .settings-detail-page .settings-section::before,
+:root[data-style] #root .tide-shell .settings-detail-page .settings-section::after { content:none !important; }
+:root #root .tide-shell .whale-composer-assist[data-quick=true] {
+  display:grid !important; grid-template-columns:repeat(2,minmax(0,1fr)); gap:8px; max-width:680px;
+  max-height:min(204px,42dvh); overflow:auto; overscroll-behavior:contain;
+}
+:root #root .tide-shell .whale-composer-assist[data-quick=true] .whale-assist-pill {
+  width:100%; min-width:0; justify-content:flex-start; padding:10px; min-height:44px;
+}
+@media (max-height:220px) {
+  :root[data-keyboard-open=true] #root .tide-shell .tide-chat-bar { display:none; }
+  :root[data-keyboard-open=true] #root .tide-shell .whale-chat-composer-wrap { padding-block:2px !important; }
+  :root[data-keyboard-open=true] #root .tide-shell .whale-chat-composer textarea { max-height:max(42px,35dvh) !important; }
+}
+
+:root #root .tide-preferences .companion-settings {
+  padding:14px 17px; background:var(--t-card); border:0; box-shadow:var(--t-shadow); border-radius:21px;
+}
+:root #root .tide-preferences .companion-settings .toggle-row {
+  margin:0; border:0; display:flex; align-items:center; gap:15px; padding:0; justify-content:space-between;
+}
+:root #root .tide-preferences .companion-settings .toggle-row strong { font:550 15px/1.5 var(--t-font); }
+:root #root .tide-preferences .companion-settings .toggle-row small { font:400 13px/1.6 var(--t-font); color:var(--t-mid); }
+:root #root .tide-preferences .tide-list .tide-row { min-height:60px; }
+:root #root .tide-shell .service-preferences .whale-autonomy-card {
+  margin:0; border:0; border-radius:20px; box-shadow:var(--t-shadow); background:var(--t-card); padding:16px;
+}
+:root #root .tide-shell .service-preferences .whale-master-row { padding-block:14px; }
+:root #root .tide-shell .service-preferences .whale-master-copy strong { font:600 15px/1.45 var(--t-font); }
+:root #root .tide-shell .service-preferences :is(.whale-master-copy small,.whale-autonomy-desc) {
+  color:var(--t-mid); font:400 13px/1.55 var(--t-font);
+}
+.tide-usage-details summary,.service-preferences .whale-collapsible summary {
+  cursor:pointer; color:var(--t-ink); font:600 15px/1.6 var(--t-font); padding:12px 0;
+}
+.tide-voice-options { display:flex; flex-direction:column; gap:10px; margin:10px 0 15px; }
+.tide-voice-options .review-voice { display:flex; gap:10px; align-items:center; }
+.tide-voice-options .review-voice input { width:20px; height:20px; }
+
+/* Tab state is immediate. Legacy theme transitions would replay on every switch. */
+:root[data-style] #root .tide-shell .tide-bar,
+:root[data-style] #root .tide-shell .tide-bar * {
+  animation:none !important; transition:none !important; transform:none !important;
+}
+
+/* In landscape, keep the confirmation and notification warning in view together. */
+@media (min-width:620px) and (max-height:510px) {
+  dialog.tide-sheet:has(.tide-reminder-form) { width:min(96%,720px); max-height:calc(100% - 16px - var(--keyboard-inset,0px)); }
+  .tide-sheet-body:has(.tide-reminder-form) { padding:10px 20px 16px; }
+  .tide-sheet-body:has(.tide-reminder-form) header { margin-bottom:4px; }
+  .tide-sheet .tide-reminder-form {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px 16px; align-items:end;
+  }
+  .tide-reminder-form > :is(label,.tide-form-row,.tide-note) { grid-column:1; min-width:0; }
+  .tide-reminder-form > :is(.tide-segments,.tide-chips,.tide-cta) { grid-column:2; min-width:0; }
+  .tide-reminder-form .tide-chips { flex-wrap:wrap; }
+  .tide-reminder-form > p { grid-column:1/-1; }
+  .tide-reminder-form label { gap:3px; }
+  .tide-sheet .tide-reminder-form :is(input,select) { padding:10px 12px; }
+}

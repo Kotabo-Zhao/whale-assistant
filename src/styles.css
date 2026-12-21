@@ -404,7 +404,7 @@ button:disabled {
 .app-background img, .app-background video { width: 100%; height: 100%; object-fit: cover; }
 /* `--card-*` 由 src/appearance.ts 写在根元素上（用户自定义卡片配色）。这里保留令牌默认值：
    变量未定义时 color-mix() 会让整条声明在计算值阶段失效，卡片底色会直接掉成透明。 */
-.settings-section, .runtime-overview, .management-row, .detail-section, .launch-panel { background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); backdrop-filter: blur(var(--card-blur, 0px)); color: var(--card-ink, var(--ink)); }
+.settings-section, .runtime-overview, .management-row, .detail-section, .launch-panel { background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); backdrop-filter: var(--card-filter, none); color: var(--card-ink, var(--ink)); }
 .settings-section p, .management-copy small, .detail-section p { color: var(--card-muted, var(--muted)); }
 
 .app-frame {
@@ -433,7 +433,7 @@ button:disabled {
   padding: calc(10px + env(safe-area-inset-top)) 8px 12px;
   border-right: 1px solid var(--line);
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 92%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
   box-shadow: 6px 0 24px var(--shadow-color);
 }
 
@@ -722,7 +722,7 @@ button:disabled {
   color: var(--card-ink, var(--ink));
   border-color: var(--line-strong);
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
 }
 
 .button-secondary:not(:disabled):hover {
@@ -1219,7 +1219,7 @@ button:disabled {
   /* 搜索框属于「输入框」这一组：跟按钮同一条透明度，否则按钮透了、输入框还是实底。 */
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--control-opacity, 100%), transparent);
   color: var(--card-ink, var(--ink));
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
 }
 
 .search-control {
@@ -1466,7 +1466,7 @@ button:disabled {
   border: 1px solid var(--line);
   border-radius: var(--radius-card);
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
   color: var(--card-ink, var(--ink));
   box-shadow: var(--shadow-card);
 }
@@ -2341,7 +2341,7 @@ button:disabled {
     padding: 5px max(8px, env(safe-area-inset-right)) max(5px, env(safe-area-inset-bottom)) max(8px, env(safe-area-inset-left));
     border-top: 1px solid var(--line);
     background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 92%), transparent);
-    backdrop-filter: blur(var(--card-blur, 0px));
+    backdrop-filter: var(--card-filter, none);
   }
   .bottom-navigation-item {
     display: flex;
@@ -3318,13 +3318,13 @@ html[lang="en"] .screen-heading h1 { overflow-wrap: anywhere; }
 .management-shell :is(.settings-section, .runtime-overview, .management-list, .detail-section, .launch-panel) {
   --content-label: var(--card-ink, var(--field-label));
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
   color: var(--card-ink, var(--ink));
 }
 .management-shell .management-row { background: transparent; }
 .management-shell .management-row {
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
   color: var(--card-ink, var(--ink));
 }
 .management-shell :is(.settings-section, .management-list, .detail-section) :is(p, small) { color: var(--card-muted, var(--muted)); }
@@ -3366,7 +3366,7 @@ html[lang="en"] .screen-heading h1 { overflow-wrap: anywhere; }
   max-width: 100%; min-height: 44px; padding: 6px 10px;
   border: 1px solid var(--line); border-radius: 999px;
   background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent);
-  backdrop-filter: blur(var(--card-blur, 0px));
+  backdrop-filter: var(--card-filter, none);
   color: var(--card-ink, var(--ink)); font: inherit;
   font-size: 0.8125rem; line-height: 1.5; overflow-wrap: anywhere; cursor: pointer;
 }

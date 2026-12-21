@@ -1,14 +1,14 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`1.0.1`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`1.0.2`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
-- **今天与安排** 由 `src/personal/` 渲染。原生 `PersonalOverview` 只读取托付、提醒、待办与已准备好的回复。表单使用原存储的写入路径，修改时核对上次读取的版本。冷启动优先保留 WebView 里显式设置的外观，缺失的字段从原生偏好恢复。
+- **小鲸、安排、我的** 是三个入口。`src/ui/useNavigation.ts` 统一维护页面与浮层返回顺序。`WhaleChatScreen` 是启动页，空对话显示 `ChatWelcome`，和 `PlanPage` 共享当天安排。详见[页面层级与返回规则](UI_REBUILD.md)。原生 `PersonalOverview` 只读取托付、提醒、待办与已准备好的回复。表单使用原存储的写入路径，修改时核对上次读取的版本。冷启动优先保留 WebView 里显式设置的外观，缺失的字段从原生偏好恢复。
 - **随行助手** 通过 Android 的无障碍服务读取当前许可窗口，借助 [Freefall 的 Android 适配](FREEFALL_ANDROID.md) 在本机定位和验证动作。特定的单词练习按题读取文本并由用户选择的服务给出选项。
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
 - **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。
-- **设置与工作台中心（`src/App.tsx`、`src/ui/appNavigation.ts`、`src/components/WhaleAutonomyCard.tsx`）**：聚焦「常用 · AI 模型 · 人格与陪伴 · 外观与语言」四大设置分组，集成自治预设（`fluent / balanced / strict`）、44dp–160dp 桌宠无级缩放、供应商密钥管理、记忆与资料库、任务面板及离线功能工坊。
+- **个人偏好与应用设置** 由 `src/personal/MyPage.tsx` 和 `src/App.tsx` 组织。性格、记忆、对话服务和通知是直接入口。应用设置仅保留六项，诊断与设备控制放在高级设置里。`src/components/WhaleAutonomyCard.tsx` 沿用已有授权和自治预设。
 - **前端桥接层（`src/platform/native.ts`、`src/platform/types.ts`）**：统一对接 Android 侧 `MobileRuntimePlugin` 暴露的 142 个 `@PluginMethod`。
 
 ## 2. Android 原生核心层（`android/app/src/main/java/io/deepseekharness/mobile/`）
@@ -78,7 +78,7 @@ Whale Assistant（`1.0.1`）是一款 Android 个人助手，采用 **React + Ca
 
 ## 4. 无感与贴心（打扰门控）
 
-通知、提醒、监控和后台任务完成都先经过 `companion/InterruptionPolicy.kt`，再由 `InterruptionBroker` 发出。正在看对话时不响铃；非紧急事项避开默认 22:00–08:00、勿扰和每日 3 条上限，多余的进早间或晚间摘要。每条通知使用自己的 id，旧通道保留。本地指标和安静记录在设置首页可见，不上传。
+通知、提醒、监控和后台任务完成都先经过 `companion/InterruptionPolicy.kt`，再由 `InterruptionBroker` 发出。正在看对话时不响铃；非紧急事项避开默认 22:00–08:00、勿扰和每日 3 条上限，多余的进早间或晚间摘要。每条通知使用自己的 id，旧通道保留。本地指标和安静记录可在「我的 → 通知与免打扰」查看。
 
 监控用 `MonitorEdge` 在本机判断条件，只在「没满足 → 满足」时提醒一次。断网请求进 `OfflineRequestQueue`。后台任务有时间和 token 上限。Android 12+ 从后台拉起前台服务被拒绝时记入 `PendingRecovery`，下次打开再续，不再用空的 `runCatching` 吞掉。保活、悬浮球和虚拟副屏仍使用带 `PROPERTY_SPECIAL_USE_FGS_SUBTYPE` 的 `specialUse`。
 

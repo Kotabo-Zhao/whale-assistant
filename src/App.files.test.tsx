@@ -73,9 +73,10 @@ describe('文件管理（投递区与共享目录同一个浏览器）', () => {
     expect(screen.getByRole('region', { name: '搬运' })).toBeVisible()
     expect(screen.getByRole('region', { name: '目录' })).toBeVisible()
 
-    // 返回键回到设置首页（它是一级页，不是设置里的二级页）。
+    // 返回到进入文件管理时所在的高级设置分类。
     fireEvent.click(screen.getByRole('button', { name: '返回设置' }))
-    expect(await screen.findByRole('heading', { level: 1, name: '设置' })).toBeVisible()
+    expect(await screen.findByRole('heading', { level: 1, name: '高级设置' })).toBeVisible()
+    expect(screen.getByRole('button', { name: '运行与数据' })).toHaveAttribute('aria-expanded', 'true')
     expect(screen.queryByRole('heading', { level: 1, name: '文件管理' })).toBeNull()
   })
 

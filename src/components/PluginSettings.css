@@ -8,11 +8,11 @@
 .plugin-market-copy small { display: block; margin-top: 6px; font-size: .75rem; }
 .plugin-market-kicker { color: var(--blue); font-size: .68rem; font-weight: 700; letter-spacing: .1em; }
 .plugin-description, .plugin-hint { color: var(--card-muted, var(--muted)); line-height: 1.6; }
-.plugin-stop { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; background: color-mix(in srgb, var(--card-color, var(--surface-muted)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(var(--card-blur, 0px)); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
+.plugin-stop { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 14px 16px; background: color-mix(in srgb, var(--card-color, var(--surface-muted)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: var(--card-filter, none); border: 1px solid var(--line); border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .plugin-stop .button { flex-shrink: 0; }
 .plugin-category { margin-top: 26px; }
 .plugin-category h2 { font-size: 1.0625rem; }
-.plugin-file { border: 1px solid var(--line); border-radius: var(--radius-card); margin: 12px 0; overflow: hidden; background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(var(--card-blur, 0px)); box-shadow: var(--shadow-card); }
+.plugin-file { border: 1px solid var(--line); border-radius: var(--radius-card); margin: 12px 0; overflow: hidden; background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: var(--card-filter, none); box-shadow: var(--shadow-card); }
 .plugin-file summary { padding: 16px 18px; display: grid; grid-template-columns: auto minmax(0, 1fr) auto auto; gap: 12px; align-items: center; cursor: pointer; list-style: none; }
 .plugin-file summary::-webkit-details-marker { display: none; }
 .plugin-summary-copy { min-width: 0; }
@@ -29,7 +29,7 @@
 .plugin-children strong { font-size: 0.875rem; }
 .plugin-hint { padding: 0 18px; font-size: 0.75rem; }
 .plugin-notice { margin: 14px 0 0; padding: 12px 14px; border-left: 3px solid var(--blue); border-radius: var(--radius-inner); background: var(--blue-soft); font-size: 0.8125rem; }
-.plugin-recovery { display: flex; align-items: flex-start; gap: 12px; margin: 14px 0 0; padding: 13px 15px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: var(--radius-card); background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(var(--card-blur, 0px)); box-shadow: var(--shadow-card); }
+.plugin-recovery { display: flex; align-items: flex-start; gap: 12px; margin: 14px 0 0; padding: 13px 15px; border: 1px solid var(--line); border-left: 3px solid var(--blue); border-radius: var(--radius-card); background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: var(--card-filter, none); box-shadow: var(--shadow-card); }
 .plugin-recovery-mark { display: grid; width: 24px; height: 24px; flex: 0 0 24px; place-items: center; border-radius: 50%; background: var(--blue-soft); color: var(--blue); font-weight: 700; }
 .plugin-recovery strong { display: block; font-size: 0.875rem; }
 .plugin-recovery p { margin: 4px 0 0; color: var(--card-muted, var(--muted)); font-size: 0.75rem; line-height: 1.55; }
@@ -42,7 +42,7 @@
 .plugin-recovery-failed { border-left-color: var(--red); }
 .plugin-recovery-failed .plugin-recovery-mark { background: var(--red-soft); color: var(--red-text); }
 /* 导入入口：与「停止运行环境」条分开成块，避免"要装东西"和"要先停机"两件事混在一起。 */
-.plugin-import { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: blur(var(--card-blur, 0px)); box-shadow: var(--shadow-card); }
+.plugin-import { margin-top: 14px; padding: 14px 16px; border: 1px solid var(--line); border-radius: var(--radius-card); background: color-mix(in srgb, var(--card-color, var(--surface)) var(--card-opacity, 100%), transparent); color: var(--card-ink, var(--ink)); backdrop-filter: var(--card-filter, none); box-shadow: var(--shadow-card); }
 .plugin-import h2 { margin: 0 0 6px; font-size: 1rem; }
 .plugin-import-row { display: flex; gap: 10px; margin-top: 10px; }
 .plugin-import-row input, .plugin-import-expected input { min-width: 0; padding: 9px 12px; border: 1px solid var(--line); border-radius: var(--radius-inner); background: color-mix(in srgb, var(--card-color, var(--surface-muted)) var(--card-opacity, 76%), transparent); color: var(--card-ink, var(--ink)); font: inherit; }

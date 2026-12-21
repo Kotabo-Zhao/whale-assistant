@@ -14,6 +14,7 @@ import './whale-motion.css'
 import "./theme-finish.css"
 import './personal/tide.css'
 import './personal/everyday.css'
+import './personal/surfaces.css'
 
 const root = document.getElementById('root')
 

@@ -1,5 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
-import { expandSettingsGroup, arriveAtSettingsHome } from './__tests__/appTestHarness'
+import { arriveAtSettingsHome } from './__tests__/appTestHarness'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { beforeEachAppTest, bridge } from './__tests__/appTestHarness'
 import { APP_UPDATE_REMINDER_ENABLED_KEY } from './appUpdateReminder'
@@ -17,7 +17,6 @@ const cachedUpdate: AppUpdateState = {
 async function openVersions(): Promise<void> {
   // 开机不再自动进设置首页：先导航，再进「版本管理」。
   await arriveAtSettingsHome()
-  expandSettingsGroup('运行与数据')
   fireEvent.click(screen.getByRole('button', { name: /版本管理/ }))
   await screen.findByRole('heading', { name: '版本管理' })
 }
@@ -67,6 +66,7 @@ describe('应用更新入口与缓存交互', () => {
     await screen.findByText('0.3.0 · 4.0 KB')
     expect(bridge.getAppUpdateState).toHaveBeenCalledWith(false)
     fireEvent.click(screen.getByRole('button', { name: '返回设置' }))
+    await screen.findByRole('heading', { name: '设置' })
     await openVersions()
     await screen.findByText('0.3.0 · 4.0 KB')
     expect(bridge.getAppUpdateState.mock.calls).toEqual([[false], [false]])
