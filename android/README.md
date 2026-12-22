@@ -53,7 +53,7 @@ pnpm run android:build:lite
 - `./gradlew :app:assembleDebug -PwhaleLocalUpgrade=true` 沿用本机 Android SDK 的 debug 签名。需要原来签名时使用的密钥库，换一台机器重新生成的密钥通常不同。
 - `./gradlew :app:assembleDebug -PwhalePersonalSandbox=true` 单独安装到 `io.deepseekharness.mobile.personal`，与正式包数据隔离。两个构建参数不能同时开启。
 
-默认版本码为 10266，沿用 1.0.0（10250）的版本码序列。设备版本更高时可另设 `-PwhaleVersionCode=<更大整数>`。以下命令在仓库根目录运行，要求设置 `ANDROID_HOME`，并准备 JDK、platform-tools 与 build-tools。检查时只临时读取已装应用的 APK，不读取应用内的私有数据。
+默认版本码为 10267，沿用 1.0.0（10250）的版本码序列。设备版本更高时可另设 `-PwhaleVersionCode=<更大整数>`。以下命令在仓库根目录运行，要求设置 `ANDROID_HOME`，并准备 JDK、platform-tools 与 build-tools。检查时只临时读取已装应用的 APK，不读取应用内的私有数据。
 
 ```sh
 python scripts/whale-upgrade.py android/app/build/outputs/apk/debug/app-debug.apk --serial DEVICE_SERIAL

@@ -102,6 +102,12 @@ class PersonalGuideDeviceTest {
                             addView(TextView(context).apply { text = "First" })
                             addView(TextView(context).apply { text = "Second" })
                         })
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            setOnClickListener { count.addAndGet(100) }
+                            addView(TextView(context).apply { text = "新学" })
+                            addView(TextView(context).apply { text = "0/1 组" })
+                        })
                     })
                     show()
                 }
@@ -114,6 +120,8 @@ class PersonalGuideDeviceTest {
                 assertTrue(target.canPress)
                 assertFalse(target.shareable)
                 assertFalse(first.targets.single { it.label == "First" }.canPress)
+                assertTrue(first.targets.single { it.label == "新学" }.canPress)
+                assertFalse(first.targets.any { it.label.contains("0/1") })
                 val click = Resolution.Review(target)
                 assertTrue(ownRoot { GuideNodes.perform(it, first, click) { true } })
                 await("single callback") { count.get() == 1 }

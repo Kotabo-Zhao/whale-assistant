@@ -36,6 +36,13 @@ internal object GuideNodes {
         if (Build.VERSION.SDK_INT >= 33) node.getChild(index, AccessibilityNodeInfo.FLAG_PREFETCH_DESCENDANTS_DEPTH_FIRST)
         else node.getChild(index)
 
+    // A single progress counter is display-only, never a second action or a price.
+    private val progress = Regex("""([0-9]{1,3})\s*/\s*([0-9]{1,3})[\p{Zs}\t]*(?:组|题|词|页|课|项)""")
+    internal fun progressLabel(value: String): Boolean {
+        val parts = progress.matchEntire(value.trim())?.groupValues ?: return false
+        return parts[1].toInt() in 0..parts[2].toInt() && parts[2].toInt() > 0
+    }
+
     private val riskyClass = Regex("EditText|SeekBar|CheckBox|Switch|Toggle|RadioButton|Password|Keyguard", RegexOption.IGNORE_CASE)
 
     /**
@@ -64,21 +71,35 @@ internal object GuideNodes {
             return text.ifEmpty { description }.takeIf { it.isNotEmpty() }
         }
         val kind = node.className.orEmptyText()
-        if (node.childCount !in 1..2 || text.isNotEmpty() || description.isNotEmpty() || !node.hintText.isNullOrBlank() ||
+        if (node.childCount !in 1..3 || text.isNotEmpty() || description.isNotEmpty() || !node.hintText.isNullOrBlank() ||
             !(kind.endsWith("Layout") || kind == "android.view.View")) return null
         var result: String? = null
+        var hasProgress = false
+        var hasBackground = false
         for (i in 0 until node.childCount) {
             val child = child(node, i) ?: return null
             try {
-                // A tab may also have a same-sized, inert background node. An icon, second
-                // label, differently sized region or nested interactive control is ambiguous.
-                if (child.className.orEmptyText() == "android.view.View" && child.childCount == 0 &&
-                    child.windowId == window.id && child.packageName?.toString() == window.app &&
-                    !child.isFocusable && !child.isEditable && !child.isCheckable && !child.isPassword &&
-                    !child.isClickable && !child.isScrollable && !child.isLongClickable &&
-                    child.hintText.isNullOrEmpty() && child.text.isNullOrEmpty() &&
-                    child.contentDescription.isNullOrEmpty() && child.viewIdResourceName.isNullOrEmpty() &&
-                    rect == Rect().also(child::getBoundsInScreen)) continue
+                val kindName = child.className.orEmptyText()
+                val passive = child.childCount == 0 && child.windowId == window.id &&
+                    child.packageName?.toString() == window.app && !child.isFocusable && !child.isEditable &&
+                    !child.isCheckable && !child.isPassword && !child.isClickable && !child.isScrollable &&
+                    !child.isLongClickable && child.hintText.isNullOrEmpty() && child.contentDescription.isNullOrEmpty() &&
+                    child.viewIdResourceName.isNullOrEmpty() && child.actionList.none {
+                        it.id == AccessibilityNodeInfo.ACTION_CLICK || it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK
+                    }
+                if (passive && !hasBackground && child.text.isNullOrEmpty() &&
+                    (kindName == "android.view.View" || kindName == "android.widget.Button") &&
+                    rect == Rect().also(child::getBoundsInScreen)) {
+                    hasBackground = true
+                    continue
+                }
+                if (passive && !hasProgress && kindName == "android.widget.TextView" &&
+                    child.isVisibleToUser && child.isEnabled && progressLabel(child.text.orEmptyText())) {
+                    val bounds = Rect().also(child::getBoundsInScreen)
+                    if (bounds.isEmpty || !rect.contains(bounds)) return null
+                    hasProgress = true
+                    continue
+                }
                 if (result != null) return null
                 result = pressLabel(child, window, rect, depth + 1, refresh) ?: return null
             } finally { child.recycle() }

@@ -42,6 +42,12 @@ class WindowInspectionTest {
         assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node()))
     }
 
+    @Test fun onlyRecognizesAnUnambiguousProgressCounter() {
+        for (label in listOf("0/1 组", "1 / 8 题", "99/100词")) assertTrue(label, GuideNodes.progressLabel(label))
+        for (label in listOf("0/0 组", "7/5 题", "1/2", "1/2元", "0/1组 立即购买", "提交", "下一题"))
+            assertFalse(label, GuideNodes.progressLabel(label))
+    }
+
     @Test fun layoutNamesDoNotMaskIrreversibleOrSensitiveActions() {
         for (name in listOf("dialog", "Dialogs", "com.example:id/dialog_title", "border", "item_border_color"))
             assertTrue(name, FreefallProtocol.safeToPress(name))
