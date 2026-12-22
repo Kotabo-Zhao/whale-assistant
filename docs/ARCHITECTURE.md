@@ -1,10 +1,10 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`1.0.2`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`1.0.3`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
-- **小鲸、安排、我的** 是三个入口。`src/ui/useNavigation.ts` 统一维护页面与浮层返回顺序。`WhaleChatScreen` 是启动页，空对话显示 `ChatWelcome`，和 `PlanPage` 共享当天安排。详见[页面层级与返回规则](UI_REBUILD.md)。原生 `PersonalOverview` 只读取托付、提醒、待办与已准备好的回复。表单使用原存储的写入路径，修改时核对上次读取的版本。冷启动优先保留 WebView 里显式设置的外观，缺失的字段从原生偏好恢复。
+- **对话、工作台、工坊、我的** 是四个入口。`src/ui/useNavigation.ts` 统一维护页面与浮层返回顺序。`WhaleChatScreen` 是启动页，空对话显示 `ChatWelcome`，快捷入口进入原来的 `AssistantTasks`，可在其中打开 `PlanPage` 管理日程。详见[页面层级与返回规则](UI_REBUILD.md)。原生 `PersonalOverview` 只读取托付、提醒、待办与已准备好的回复。表单使用原存储的写入路径，修改时核对上次读取的版本。冷启动优先保留 WebView 里显式设置的外观，缺失的字段从原生偏好恢复。
 - **随行助手** 通过 Android 的无障碍服务读取当前许可窗口，借助 [Freefall 的 Android 适配](FREEFALL_ANDROID.md) 在本机定位和验证动作。特定的单词练习按题读取文本并由用户选择的服务给出选项。
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
 - **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。

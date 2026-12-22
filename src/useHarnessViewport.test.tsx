@@ -53,7 +53,7 @@ it('does not create a native surface in a browser',async()=>{
 it('publishes one hide across app-only pages and restores the native surface when needed', async () => {
   const root = render(<Frame view="whale-chat"/>)
   await paint()
-  for (const view of ['agenda', 'me', 'whale-chat', 'settings']) {
+  for (const view of ['agenda', 'assistant-tasks', 'whale-chat', 'settings']) {
     root.rerender(<Frame view={view}/>)
     await paint()
   }

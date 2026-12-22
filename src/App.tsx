@@ -1,13 +1,13 @@
-import { saveAccentMode, saveInterfaceStyle, saveThemeMode } from './theme'
+import { saveAccentMode, saveInterfaceStyle, saveThemeMode, useInterfaceStyle } from './theme'
 import './components/WorkspaceShell.css'
 import { needsDeviceStatus, type AppView } from './ui/appNavigation'
-import { AppNavigation } from './components/AppNavigation'
+import { AppSidebar, BottomNavigation } from './components/AppNavigation'
 import { useHarnessViewport } from './useHarnessViewport'
 import { Capacitor } from '@capacitor/core'
 import appMark from './assets/app-mark.png'
 import whaleWave from './assets/whale-wave.svg'
 import { PageHeader } from './personal/PageHeader'
-import { pageState } from './personal/history'
+import { CompanionSettingsButton } from './components/CompanionSettingsButton'
 import { saveLanguage, t, useLanguage } from './i18n'
 import { formatByteCount as formatBytes, formatDuration, useDownloadTelemetry } from './downloadTelemetry'
 import { AutomationQuickHealCard } from './components/AutomationQuickHealCard'
@@ -20,7 +20,6 @@ import { ThinkingIntensitySettings } from './components/ThinkingIntensitySetting
 import { DiagnosticLogPanel, HarnessLogPanel } from './ui/logs'
 import type { FilesRoot } from './screens/FilesScreen'
 import { PermissionGuideDialog, ResetDialog, UpdateDialog } from './screens/Dialogs'
-import { Sheet } from './personal/Sheet'
 import { NotificationPage } from './personal/NotificationPage'
 import { keepAliveGuideResolved, overlayFailureGuide, overlayGuideResolved, type PermissionGuide } from './ui/permissionGuide'
 import { dismissFgsHint, keepAliveDenied, markFgsHintShown, overlayDenied, readFgsHintRecord, shouldShowFgsHint, type FgsHintFeature } from './ui/fgsHint'
@@ -29,9 +28,12 @@ import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
 
 import { useNavigation, useEdgeBack, useBackLayer } from './ui/useNavigation'
 import { invalidateDayBook } from './personal/useDayBook'
-import { MyPage } from './personal/MyPage'
 import { PlanPage } from './personal/PlanPage'
-import { WhaleMark } from './personal/WhaleMark'
+import whaleChanBadge from './assets/whale-chan-badge.png'
+import phantomAvatar from './assets/phantom-avatar.png'
+import pixelWhaleAvatar from './assets/whale-pixel-avatar.png'
+import { CuteIcon } from './components/CuteIcon'
+import { QuietDayCard, type QuietOverview } from './components/QuietDayCard'
 import type { ChatRequest } from './personal/daybook'
 const loadChat = () => import('./screens/WhaleChatScreen').then(m => ({ default: m.WhaleChatScreen }))
 const WhaleChatScreen = memo(lazy(loadChat))
@@ -245,17 +247,19 @@ function isSettingsView(view: AppView): boolean {
 }
 
 // A feature has one visible home. Old names and direct links stay searchable.
-const SETTINGS_HOME_GROUPS = [
-  { id: 'appearance', label: '外观与语言', scope: 'main' },
-  { id: 'assistant', label: '服务与权限', scope: 'main' },
-  { id: 'system', label: '应用与更新', scope: 'main' },
-  { id: 'device', label: '设备控制', scope: 'advanced' },
-  { id: 'workspace', label: '运行与数据', scope: 'advanced' },
-  { id: 'daily', label: '常用', scope: 'search' },
-  { id: 'models', label: 'AI 模型', scope: 'search' },
-] as const
-type SettingsHomeGroup = typeof SETTINGS_HOME_GROUPS[number]['id']
-type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'language' }
+type SettingsHomeGroup = 'daily' | 'assistant' | 'workspace' | 'device' | 'models' | 'appearance' | 'notifications'
+
+const SETTINGS_HOME_GROUPS: { id: SettingsHomeGroup; label: string }[] = [
+  { id: 'daily', label: '常用' },
+  { id: 'models', label: 'AI 模型' },
+  { id: 'assistant', label: '人格与陪伴' },
+  { id: 'appearance', label: '外观与语言' },
+  { id: 'device', label: '设备控制' },
+  { id: 'workspace', label: '运行与数据' },
+]
+
+/** 入口点下去要去哪：设置二级页，或外壳一级页。 */
+type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'assistant' | 'language' }
 
 interface SettingsHomeEntry {
   /** 稳定标识：只用于 React key、图标与测试定位；改标题不影响它，也不参与匹配。 */
@@ -282,7 +286,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   {
     id: 'library',
     group: 'daily',
-    title: '记忆与笔记',
+    title: '资料',
     hint: '查看、搜索和整理已保存的资料',
     keywords: ['资料', '笔记', '知识', 'library', 'knowledge'],
     target: { kind: 'view', view: 'assistant-memory' },
@@ -299,7 +303,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   },
   {
     id: 'tools-home',
-    group: 'assistant',
+    group: 'daily',
     title: '工具',
     hint: '已启用的工具与插件',
     keywords: ['工具', '插件', 'tools', 'plugin'],
@@ -325,7 +329,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     icon: <KeyRound size={20} />,
   },
   {
-    id: 'assistant-persona', group: 'daily', title: '鲸鱼娘人格',
+    id: 'assistant-persona', group: 'assistant', title: '鲸鱼娘人格',
     hint: '角色卡、性格、情境与示例对话',
     keywords: ['人格', '人设', '角色卡', '鲸鱼娘', 'persona', 'character'],
     target: { kind: 'view', view: 'assistant-persona' }, icon: <Bot size={20} />,
@@ -362,10 +366,10 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     icon: <FolderInput size={20} />,
   },
 
-  // Updates are available without exposing device settings.
+  // —— 版本管理：磁盘上有哪几份运行时、现在用哪一份。
   {
     id: 'versions',
-    group: 'system',
+    group: 'workspace',
     title: '版本管理',
     hint: '检查应用更新与提醒设置',
     keywords: ['版本', 'version', '运行时版本', '上一版本', '回退', '切回', '切换', '回滚', '降级', '升级', '更新', 'dsh', 'previous', 'rollback', 'switch', 'retained'],
@@ -412,12 +416,10 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   },
   { id: 'extensions', group: 'workspace', title: '扩展与用量', hint: '技能、外部服务和详细用量',
     keywords: ['扩展', '用量', '缓存', '算力', 'mcp', 'skills', 'token', 'usage', 'cache'], icon: <Wrench size={20}/>, target: { kind: 'view', view: 'settings-extensions' } },
-  { id: 'services', group: 'assistant', title: '主动服务与权限', hint: '陪伴方式、语音和操作权限',
-    keywords: ['助手偏好', '桌宠', '陪伴', '语音', '权限', '服务', 'voice', 'permissions', 'pet'], icon: <SlidersHorizontal size={20}/>, target: { kind: 'view', view: 'settings-services' } },
-  { id: 'quiet', group: 'daily', title: '通知与免打扰', hint: '安静时段、系统通知和打扰统计',
+  { id: 'assistant-preference', group: 'assistant', title: '助手偏好', hint: '记忆、通知与提醒',
+    keywords: ['助手', '记忆', '通知', '提醒', 'memory', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'preference', key: 'assistant' } },
+  { id: 'quiet', group: 'assistant', title: '通知与免打扰', hint: '安静时段、系统通知和打扰统计',
     keywords: ['通知', '提醒', '免打扰', 'quiet', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'view', view: 'reminders' } },
-  { id: 'advanced', group: 'system', title: '高级设置', hint: '设备控制、后台和诊断',
-    keywords: ['高级', 'advanced'], icon: <Settings2 size={20}/>, target: { kind: 'view', view: 'settings-advanced' } },
   { id: 'app-language', group: 'appearance', title: '界面语言', hint: '选择应用显示语言',
     keywords: ['语言', '中文', '英语', 'language', 'english'], icon: <Languages size={20}/>, target: { kind: 'preference', key: 'language' } },
 ]
@@ -1168,8 +1170,8 @@ function EnvironmentScreen({ busy, bundledSource, runtime, onBack, onInstall, on
 }
 
 interface SettingsHomeScreenProps {
-  back: () => void
-  advanced: boolean
+  lastGroup: SettingsHomeGroup | null
+  onGroupChange: (group: SettingsHomeGroup | null) => void
   busy: string | null
   keepAlive: KeepAliveState
   runtime: RuntimeState
@@ -1178,6 +1180,7 @@ interface SettingsHomeScreenProps {
   onLaunch: () => void
   onOpenPage: (page: SettingsPage) => void
   onOpenView: (view: AppView) => void
+  quietLoad?: () => Promise<QuietOverview | null>
 }
 
 /**
@@ -1185,7 +1188,7 @@ interface SettingsHomeScreenProps {
  *
  * 筛选只决定这一屏显示哪些入口，不改变任何行为：点下去走的是同一条路。
  */
-function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView }: SettingsHomeScreenProps) {
+function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView, quietLoad }: SettingsHomeScreenProps) {
   /** 过滤词只活在组件里：离开设置首页即清空，下次进来不该被上次的搜索框卡住。 */
   const [query, setQuery] = useState('')
   const [preference, setPreference] = useState<string | null>(null)
@@ -1195,20 +1198,28 @@ function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runti
   /** 输入法是否正在组合（中文/日文等）。组合中途的 Enter 是「确认候选词」，不是「提交搜索」——
       照抄 `ApplicationPicker` 的既有范式：不放行会被吞掉候选词，正好破坏本组件想保护的输入。 */
   const [isComposing, setIsComposing] = useState(false)
-  const [expanded, setExpanded] = useState<SettingsHomeGroup>(() =>
-    pageState().settingsGroup === 'workspace' ? 'workspace' : 'device')
-  const toggleGroup = (id: SettingsHomeGroup) => {
-    setExpanded(id)
-    window.history.replaceState({ ...pageState(), settingsGroup: id }, '')
+  const [expanded, setExpanded] = useState<SettingsHomeGroup | null>(() => {
+    const state: unknown = window.history.state
+    if (state && typeof state === 'object' && 'settingsGroup' in state) {
+      if (state.settingsGroup === null) return null
+      return SETTINGS_HOME_GROUPS.find(group => group.id === state.settingsGroup)?.id ?? 'assistant'
+    }
+    return lastGroup
+  })
+  function toggleGroup(id: SettingsHomeGroup) {
+    const next = expanded === id ? null : id
+    setExpanded(next)
+    onGroupChange(next)
+    window.history.replaceState({ ...window.history.state, settingsGroup: next }, '')
   }
   const searchInputRef = useRef<HTMLInputElement>(null)
-  const searching = appliedQuery.trim() !== ''
+  const [advanced, setAdvanced] = useState(() => expanded === 'device' || expanded === 'workspace')
+  /** 每个分组只留命中的入口；整组都没命中就连标题一起不渲染，避免空标题刷屏。 */
   const groups = SETTINGS_HOME_GROUPS
-    .filter(group => searching || group.scope === (advanced ? 'advanced' : 'main'))
-    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry =>
-      entry.group === group.id && (!searching || matchesSettingsHomeQuery(entry, appliedQuery))) }))
+    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry => entry.group === group.id && matchesSettingsHomeQuery(entry, appliedQuery)) }))
     .filter(item => item.entries.length > 0)
   const matched = groups.reduce((total, item) => total + item.entries.length, 0)
+  const searching = appliedQuery.trim() !== ''
 
   /** 兼容原生直接写入 DOM 的输入；限制长度并同步草稿，分类同时复位。 */
   const applySearch = (value: string): void => {
@@ -1236,10 +1247,27 @@ function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runti
     else setPreference(value => value === entry.id ? null : entry.id)
   }
 
-  const activePreference = SETTINGS_HOME_ENTRIES.find(entry => entry.id === preference)
+  const interfaceStyle = useInterfaceStyle()
   return (
     <div className="screen settings-screen account-workspace">
-      <PageHeader title={advanced ? t('高级设置') : t('设置')} back={back}/>
+      <div className="screen-heading management-heading">
+        <div>
+          <h1>{t("设置")}</h1>
+        </div>
+        <div className="heading-actions account-heading-actions">
+          {interfaceStyle === 'pixel'
+            ? <img className="whale-signature is-maid-badge is-pixel-sprite" src={pixelWhaleAvatar} alt="" width={34} height={34} />
+            : interfaceStyle === 'phantom'
+            ? <img className="whale-signature is-maid-badge" src={phantomAvatar} alt="" width={34} height={34} />
+            : interfaceStyle === 'cute'
+              ? <img className="whale-signature is-maid-badge" src={whaleChanBadge} alt="" width={34} height={34} />
+              : <img className="whale-signature" src={whaleWave} alt="" width={53} height={32} />}
+          {!searching && <button type="button" className="account-advanced-toggle" aria-controls="account-categories" aria-expanded={advanced}
+            onClick={() => { setAdvanced(value => !value); if (expanded === 'device' || expanded === 'workspace') toggleGroup(expanded) }}>
+            <SlidersHorizontal size={18}/><strong>{t('高级设置')}</strong>
+          </button>}
+        </div>
+      </div>
       {/* 搜索框固定在入口列表上方：入口一多，用户第一反应是找框，而不是往下翻。
           刻意不做边输边筛：输入法组合中途触发筛选会把候选词顶掉，改为点搜索图标或回车确认。 */}
       <div className="account-controls">
@@ -1286,6 +1314,8 @@ function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runti
         </div>
       </div>
 
+      {/* 收起时保留隐藏容器：aria-controls 指向的元素始终存在（与 harness-log-body 同一约定）。 */}
+      {/* 结果条用 role="status"：输入时读屏能听到「找到几个」，而不是列表安静地变了一下。 */}
       {searching && (
         <p className="settings-note" role="status">
           {matched === 0
@@ -1294,43 +1324,55 @@ function SettingsHomeScreen({ back, advanced, busy, diagnostic, keepAlive, runti
         </p>
       )}
 
-      {advanced && !searching && <nav className="account-sections" aria-label={t('设置分类')}>
-        {groups.map(({ group }) => <button type="button" className="account-group-toggle" key={group.id}
-          aria-expanded={expanded === group.id} aria-controls={'settings-group-' + group.id} onClick={() => toggleGroup(group.id)}>
-          {group.id === 'device' ? <Smartphone size={18}/> : <HardDrive size={18}/>}
-          <strong>{t(group.label)}</strong>
-        </button>)}
+      {!searching && <nav id="account-categories" className="account-sections" data-advanced={advanced} aria-label={t('设置分类')}>
+        {SETTINGS_HOME_GROUPS.filter(group => advanced || !['device', 'workspace'].includes(group.id)).map(group => <button key={group.id} type="button" className="account-group-toggle"
+          aria-label={t(group.label)} aria-expanded={expanded === group.id} aria-controls={'settings-group-' + group.id} onClick={() => toggleGroup(group.id)}>
+          {interfaceStyle !== 'simple'
+            ? <CuteIcon name={group.id === 'daily' ? 'memory' : group.id === 'assistant' ? 'assistant' : group.id === 'workspace' ? 'workspace' : group.id === 'models' ? 'models' : group.id === 'appearance' ? 'appearance' : 'device'} size={24} />
+            : (group.id === 'daily' ? <BookOpen size={18}/> : group.id === 'assistant' ? <Bot size={18}/> : group.id === 'workspace' ? <HardDrive size={18}/> : group.id === 'models' ? <KeyRound size={18}/> : group.id === 'appearance' ? <Image size={18}/> : <SlidersHorizontal size={18}/>)}
+          <strong>{t(group.label)}</strong></button>)}
       </nav>}
       <div className="settings-directory">
-        {groups.map(({ group, entries }) => {
-          const visible = searching || !advanced || expanded === group.id
-          return <section className="management-list" id={'settings-group-' + group.id} key={group.id}
-            aria-label={t(group.label)} hidden={!visible}>
-            {searching && <h2 className="management-group-title">{t(group.label)}</h2>}
-            {visible && entries.map(entry => {
-              const badge = badgeOf(entry)
-              return <button className="management-row" key={entry.id} type="button" onClick={() => openEntry(entry)}
-                aria-haspopup={entry.target.kind === 'preference' ? 'dialog' : undefined}>
-                <span className="management-icon">{entry.icon}</span>
-                <span className="management-copy">
-                  <strong>{t(entry.title)}</strong>
-                  {(advanced || searching) && <small>{badge ? hintOf(entry) + ' · ' + badge : hintOf(entry)}</small>}
-                </span>
-                <ChevronRight size={18}/>
-              </button>
-            })}
-            {visible && group.id === 'workspace' && !searching &&
-              <button className="button button-secondary compact-button directory-runtime-action" type="button"
-                onClick={onLaunch} disabled={busy !== null}>
-                {busy === 'launch' ? <Loader2 className="spin" size={18}/> : runtime.updateAvailable ? <RefreshCw size={18}/> : <Bot size={18}/>}
-                {runtime.updateAvailable ? t('更新运行环境') : t('打开对话')}
-              </button>}
-          </section>
-        })}
+      {groups.map(({ group, entries }) => (
+        <section className="management-list" id={'settings-group-' + group.id} key={group.id} aria-label={t(group.label)} hidden={!searching && (expanded !== group.id || !advanced && ['device', 'workspace'].includes(group.id))}>
+          {searching && <h2 className="management-group-title">{t(group.label)}</h2>}
+          {(searching || expanded === group.id) && <div>
+          {entries.map(entry => entry.target.kind === 'preference' ? <div key={entry.id} className="account-preference">
+            <button className="management-row" type="button" aria-expanded={preference === entry.id} onClick={() => openEntry(entry)}>
+              <span className="management-icon">{entry.icon}</span><span className="management-copy"><strong>{t(entry.title)}</strong>
+              <small>{t(entry.hint)}</small></span><ChevronRight size={18}/></button>
+            {preference === entry.id && (entry.target.key === 'language' ? <LanguageSettings /> :
+              <CompanionSettingsButton disabled={busy !== null} section="all" openMemory={() => onOpenView('assistant-memory')} />)}
+          </div> : (
+            <button className="management-row" key={entry.id} type="button" onClick={() => openEntry(entry)}>
+              <span className="management-icon">{entry.icon}</span>
+              <span className="management-copy">
+                <strong>{t(entry.title)}</strong>
+                <small>{badgeOf(entry) === '' ? hintOf(entry) : `${hintOf(entry)} · ${badgeOf(entry)}`}</small>
+              </span>
+              <ChevronRight size={18} />
+            </button>
+          ))}
+          {group.id === 'workspace' && !searching && (
+            <button className="button button-secondary compact-button directory-runtime-action" type="button" onClick={onLaunch} disabled={busy !== null || !runtimeInstalled(runtime)}>
+          {busy === 'launch' ? <Loader2 className="spin" size={18} /> : runtime.updateAvailable ? <RefreshCw size={18} /> : <Bot size={18} />}
+          {runtime.updateAvailable ? t("更新运行环境") : t("打开对话")}
+        </button>
+          )}
+          </div>}
+        </section>
+      ))}
       </div>
-      {activePreference?.target.kind === 'preference' && <Sheet title={t(activePreference.title)} onClose={() => setPreference(null)}>
-        <LanguageSettings/>
-      </Sheet>}
+      {!searching && quietLoad && <QuietDayCard load={quietLoad} />}
+      {!searching && (
+        <div className="account-autonomy-dock">
+          <WhaleAutonomyCard
+            onOpenOverlay={() => onOpenPage('runtime')}
+            onOpenAccessibility={() => onOpenPage('automation-accessibility')}
+            onOpenNotifications={() => { void runtimeBridge.openCompanionSettings().catch(() => onOpenView('settings-services')) }}
+          />
+        </div>
+      )}
     </div>
   )
 }
@@ -2265,7 +2307,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
 
   const parent = SETTINGS_PAGE_META[page].parent
   const parentTitle = parent ? t(SETTINGS_PAGE_META[parent].title) : t("设置")
-  const backLabel = pageState().parent === 'me' ? t("返回") : parent ? t("返回{0}", parentTitle) : t("返回设置")
+  const backLabel = parent ? t("返回{0}", parentTitle) : t("返回设置")
 
   return (
     <div className="screen settings-screen settings-detail-page" data-page={page}>
@@ -3368,6 +3410,7 @@ export function App() {
     inset => { document.documentElement.style.setProperty('--keyboard-inset', `${inset}px`) },
     () => window.innerHeight,
   ), [])
+  const lastSettingsGroup = useRef<SettingsHomeGroup | null>('daily')
   const { activeView, activeViewRef, setActiveView, replaceActiveView, backToView, selectTab } = useNavigation()
   // Chat is the landing surface. Start downloading its local code while the native shell boots.
   useEffect(() => { void loadChat().catch(() => undefined) }, [])
@@ -5349,14 +5392,10 @@ export function App() {
         return <ConversationScreen mode={canEnterConversation(runtime, settings) ? 'session' : 'gate'} busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; setActiveView('harness') }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
       case 'conversation':
         return <ConversationScreen mode="gate" busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; if (canEnterConversation(runtime, settings) && !keepAlive.reconnectRequired) setActiveView('harness'); else launchHarness() }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
-      case 'me':
-        return <MyPage onNavigate={setActiveView} model={() => openSettings('models')}
-          connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
-          connect={connectChat}/>
       case 'reminders':
         return <NotificationPage back={returnToPrevious} bridge={runtimeBridge} notifications={manageNotifications}/>
       case 'agenda':
-        return <PlanPage bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
+        return <PlanPage back={returnToPrevious} bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
       case 'whale-chat':
         return null
       case 'sessions':
@@ -5365,11 +5404,11 @@ export function App() {
         return <Suspense fallback={null}><CompanionWorkspace back={returnToPrevious} initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
       case 'assistant-tasks':
       case 'assistant-todos':
-        return <Suspense fallback={null}><AssistantTasks showTodos={activeView === 'assistant-todos'} back={returnToPrevious} onOpenSession={session => openChat({session})} /></Suspense>
+        return <Suspense fallback={null}><AssistantTasks showTodos={activeView === 'assistant-todos'} openAgenda={() => setActiveView('agenda')} back={activeView === 'assistant-todos' ? returnToPrevious : undefined} onOpenSession={session => openChat({session})} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>
       case 'tools':
-        return <Suspense fallback={null}><ToolsWorkspace back={returnToPrevious} plugins={() => setActiveView('plugins')} /></Suspense>
+        return <Suspense fallback={null}><ToolsWorkspace plugins={() => setActiveView('plugins')} /></Suspense>
       case 'plugins': {
         const entry: unknown = window.history.state
         const fromTools = !!entry && typeof entry === 'object' && 'toolsParent' in entry && entry.toolsParent === true
@@ -5424,7 +5463,16 @@ export function App() {
         </div>
       case 'settings':
       case 'settings-advanced':
-        return <SettingsHomeScreen back={returnToPrevious} advanced={activeView === 'settings-advanced'} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} />
+        return <SettingsHomeScreen lastGroup={activeView === 'settings-advanced' ? 'device' : lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} quietLoad={async () => {
+          const value = await runtimeBridge.companionDashboard({ operation: 'quietOverview' })
+          if (!value || typeof value !== 'object' || !('metrics' in value)) return { metrics: {}, activity: [] }
+          const metrics = value.metrics
+          const activity = value.activity
+          return {
+            metrics: metrics && typeof metrics === 'object' && !Array.isArray(metrics) ? metrics as QuietOverview['metrics'] : {},
+            activity: Array.isArray(activity) ? activity as NonNullable<QuietOverview['activity']> : [],
+          }
+        }} />
       default: {
         const page = settingsPageOf(activeView)
         if (page === null) return null
@@ -5443,16 +5491,18 @@ export function App() {
   useHarnessViewport(activeView, booting || resetOpen || permissionGuide !== null || pendingInstall !== null || onboardingOpen || appUpdateReminder.available !== null)
   if (booting) {
     return (
-      <div className="boot-screen tide-boot" role="status">
-        <WhaleMark size={62}/>
-        <span>{t('鲸鱼助手')}</span>
+      <div className="boot-screen">
+        <Brand />
+        <Loader2 className="spin" size={23} />
+        <span>{t("正在连接本机环境")}</span>
       </div>
     )
   }
 
   return (
-    <div className="app-shell management-shell tide-shell" data-page={activeView}>
+    <div className="app-shell management-shell classic-shell" data-page={activeView}>
       <AppBackground />
+      <AppSidebar activeView={activeView} unread={unread || chatRunning} onNavigate={selectTab} sessions={() => setActiveView('sessions')} />
       <div className={'app-frame' + (activeView === 'whale-chat' ? ' is-chat-frame' : '') + (activeView !== 'conversation' && activeView !== 'harness' ? ' is-headerless' : '')}>
         {(activeView === 'conversation' || activeView === 'harness') && <header className="mobile-header">
           <button className="icon-button" type="button" aria-label={t("返回")} onClick={returnToPrevious}><ArrowLeft size={20}/></button>
@@ -5489,7 +5539,7 @@ export function App() {
           <main className="app-main" key={activeView}><Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>{screen}</Suspense></main>
         )}
       </div>
-      <AppNavigation unread={unread || chatRunning} activeView={activeView} onNavigate={selectTab} />
+      <BottomNavigation unread={unread || chatRunning} activeView={activeView} onNavigate={selectTab} />
 
       {resetOpen && <ResetDialog busy={busy === 'reset'} onCancel={() => setResetOpen(false)} onConfirm={confirmReset} />}
       {permissionGuide !== null && (

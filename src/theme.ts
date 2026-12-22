@@ -241,8 +241,8 @@ export function readInterfaceStyle(): InterfaceStyle {
     if (v === 'simple') return 'simple'
     if (v === 'phantom' || v === 'usagi') return 'phantom'
     if (v === 'pixel') return 'pixel'
-    return v === 'cute' ? 'cute' : 'simple'
-  } catch { return 'simple' }
+    return 'cute'
+  } catch { return 'cute' }
 }
 export function saveInterfaceStyle(value: InterfaceStyle) {
   localStorage.setItem(STYLE_KEY, value)
@@ -362,5 +362,5 @@ export function useResolvedTheme(): ResolvedTheme {
 }
 
 export function useInterfaceStyle(): InterfaceStyle {
-  return useSyncExternalStore(subscribe, readInterfaceStyle, () => 'simple')
+  return useSyncExternalStore(subscribe, readInterfaceStyle, () => 'cute')
 }

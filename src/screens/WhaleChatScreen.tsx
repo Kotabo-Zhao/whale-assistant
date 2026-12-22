@@ -6,7 +6,6 @@ import { ChatWelcome } from '../personal/ChatWelcome'
 import { invalidateDayBook } from '../personal/useDayBook'
 import { ChatLocalReview } from '../personal/ChatLocalReview'
 import { localDraft, type LocalDraft } from '../personal/localDraft'
-import { WhaleMark } from '../personal/WhaleMark'
 import { activeSessionKey, sessionKey, type ChatRequest } from '../personal/daybook'
 import { useLanguage } from '../i18n'
 import { entrustChip } from './entrust'
@@ -14,7 +13,8 @@ import { ContextPicker } from '../components/ContextPicker'
 import { appendExcerpts } from '../chat/excerpts'
 import { useSessionDraft } from '../chat/useSessionDraft'
 import { alternate, openArchive, selectAnswer, type Archive, type Draft } from '../chat/archive'
-import { ChatBar } from '../personal/ChatBar'
+import { ChatDetails } from '../personal/ChatDetails'
+import { readName } from '../personal/nickname'
 import { Sheet } from '../personal/Sheet'
 import { useBackLayer } from '../ui/useNavigation'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
@@ -36,6 +36,7 @@ import {
   Hammer,
   ImagePlus,
   MessageSquarePlus,
+  MessagesSquare,
   Compass,
   NotebookPen,
   Mic,
@@ -466,6 +467,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [guideOpen, setGuideOpen] = useState(false)
   const [savingLocal, setSavingLocal] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
+  const [nickname, setNickname] = useState(readName)
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [managing, setManaging] = useState(false)
   useEffect(() => {
@@ -1843,10 +1845,44 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
           setReview(null)
           setUploadNotice(text)
         }}/>}
-      <ChatBar bridge={bridge} disabled={locked} details={isVisible && detailsOpen}
-        onDetails={value => { setSlashOpen(false); setDetailsOpen(value) }}
-        sessions={() => { setSlashOpen(false); setDeleting(''); setManaging(false); setSessionsOpen(true) }}
-        start={() => { setSlashOpen(false); startNewSession() }}/>
+      <header className="whale-chat-header is-minimal">
+        <button className="whale-chat-brand" type="button" aria-haspopup="dialog" aria-expanded={detailsOpen}
+          aria-label={en ? 'About Whale and usage' : '关于小鲸与用量'} onClick={() => { setSlashOpen(false); setDetailsOpen(true) }}>
+          <img src={activeAvatar} alt="" className="whale-chat-brand-avatar" />
+          <span className="whale-chat-brand-name">{isPhantom ? t('怪盗团') : t('鲸鱼娘')}</span>
+        </button>
+        <div className="whale-chat-shortcuts" aria-label={t('常用功能入口')}>
+          <button
+            type="button"
+            className={`whale-icon-chip${workspaceOpen ? ' is-active' : ''}`}
+            title={t('AI 工作目录')}
+            aria-label={t('AI 工作目录')}
+            onClick={() => { setSlashOpen(false); setWorkspaceOpen(true) }}
+          >
+            {style !== 'simple' ? <CuteIcon name="workspace" size={20} /> : <FolderOpen size={17} />}
+          </button>
+          <button
+            type="button"
+            className={`whale-icon-chip${sessionsOpen ? ' is-active' : ''}`}
+            title={t('会话列表')}
+            aria-label={t('会话列表')}
+            aria-expanded={sessionsOpen}
+            onClick={() => { setDeleting(''); setManaging(false); setSessionsOpen(open => !open) }}
+          >
+            {style !== 'simple' ? <CuteIcon name="chat" size={21} /> : <MessagesSquare size={17} />}
+          </button>
+          <button
+            type="button"
+            className="whale-icon-chip"
+            title={t('新对话')}
+            aria-label={t('新对话')}
+            disabled={locked} onClick={() => { setSlashOpen(false); startNewSession() }}
+          >
+            {style !== 'simple' ? <CuteIcon name="new-chat" size={21} /> : <MessageSquarePlus size={17} />}
+          </button>
+        </div>
+      </header>
+      {isVisible && detailsOpen && <ChatDetails bridge={bridge} close={() => setDetailsOpen(false)} onName={setNickname}/>}
 
       {activeWorkers.length > 0 && (
         <AgentPartyHud
@@ -2033,7 +2069,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       >
         {begin > 0 && <button type="button" className="chat-older" onClick={reader.earlier}>{t('查看更早消息')}</button>}
         {settledMessages.length === 0 ? (
-          isVisible && greeting && <ChatWelcome bridge={bridge} input={inputRef} navigate={onNavigate}/>
+          isVisible && greeting && <ChatWelcome activeAvatar={activeAvatar} name={nickname} onNavigate={onNavigate} send={text => { void sendText(text) }}/>
         ) : (
           settledMessages.map(msg => {
             const msgIdx = messages.indexOf(msg, begin)
@@ -2066,7 +2102,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
 
                 {msg.role === 'assistant' && !msg.error ? (
                   <div className="whale-msg-row">
-                    {style === 'simple' ? <WhaleMark size={26}/> : <img src={activeAvatar} alt="" width={30} height={30} className="whale-msg-inline-avatar" />}
+                    <img src={activeAvatar} alt="" width={30} height={30} className="whale-msg-inline-avatar" />
                     <div className="whale-msg-col">
                       {msg.parts && msg.parts.length > 0 ? (
                         <div className="whale-msg-bubble-stack">

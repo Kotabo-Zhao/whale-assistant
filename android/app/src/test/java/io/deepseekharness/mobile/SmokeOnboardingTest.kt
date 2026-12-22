@@ -26,7 +26,7 @@ class SmokeOnboardingTest {
         assertTrue(script.contains(".app-shell[data-page=whale-chat] .whale-chat-screen"))
         assertTrue(script.contains("history.back()"))
         assertTrue(script.contains("page.dataset.page!=='whale-chat'"))
-        assertTrue(SmokeOnboarding.probeScript("account").contains("page.dataset.page!=='me'"))
+        assertTrue(SmokeOnboarding.probeScript("account").contains("page.dataset.page!=='settings'"))
     }
 
     @Test
@@ -43,7 +43,7 @@ class SmokeOnboardingTest {
         val chat = SmokeOnboarding.probeScript()
         assertTrue(chat.contains("dsh-native-tab"))
         assertTrue(chat.contains("detail:'conversation'"))
-        assertTrue(account.contains(".tide-me"))
+        assertTrue(account.contains(".app-shell[data-page=settings] .account-workspace"))
         assertFalse(chat.contains("detail:'settings'"))
         assertTrue(chat.contains("button.bottom-navigation-item"))
     }

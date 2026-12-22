@@ -1,5 +1,4 @@
 export const appViews = [
-  'me',
   'agenda',
   'reminders',
   'conversation',
@@ -48,9 +47,9 @@ export function needsDeviceStatus(view: AppView) {
     view.startsWith('settings-runtime') || view === 'conversation' || view === 'environment'
 }
 
-export type PrimaryDestination = 'whale-chat' | 'agenda' | 'me'
+export type PrimaryDestination = 'whale-chat' | 'assistant-tasks' | 'tools' | 'settings'
 
-/** Which main area owns this feature? A shortcut never becomes a fourth tab. */
+/** Which main area owns this feature? */
 export function primaryDestination(view: AppView): PrimaryDestination {
   switch (view) {
     case 'whale-chat':
@@ -58,15 +57,18 @@ export function primaryDestination(view: AppView): PrimaryDestination {
     case 'conversation':
     case 'harness':
       return 'whale-chat'
+    case 'tools':
+    case 'plugins':
+      return 'tools'
     case 'agenda':
     case 'assistant-tasks':
     case 'assistant-todos':
-      return 'agenda'
+      return 'assistant-tasks'
     default:
-      return 'me'
+      return 'settings'
   }
 }
 
 export function hasMainTabs(view: AppView) {
-  return view === 'whale-chat' || view === 'agenda' || view === 'me'
+  return view === 'whale-chat' || view === 'assistant-tasks' || view === 'tools' || view === 'settings'
 }

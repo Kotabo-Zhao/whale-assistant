@@ -26,8 +26,8 @@ const localDateTime = (at = Date.now() + 60 * 60 * 1000): string => {
 }
 
 /** User-facing task ledger backed by the same rows the Agent reads; it never fabricates tasks. */
-export function AssistantTasks({ onOpenSession, back, showTodos }: {
-  back?: () => void; onOpenSession?: (id: string) => void; showTodos?: boolean
+export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
+  openAgenda?: () => void; back?: () => void; onOpenSession?: (id: string) => void; showTodos?: boolean
 }) {
   const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession && !showTodos ? 'briefings' : 'todo')
   const [items, setItems] = useState<CompanionRow[]>([])
@@ -120,10 +120,14 @@ export function AssistantTasks({ onOpenSession, back, showTodos }: {
   }
 
   return <section className="assistant-tasks" aria-labelledby="assistant-tasks-title">
-    <PageHeader title={en ? 'Task progress' : '委托进展'} id="assistant-tasks-title" back={back}>
-      {section === 'todo' && <button className="icon-button" type="button" aria-label="刷新事项" disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}</PageHeader>
+    {openAgenda && !back ? <header className="page-heading"><div><h2 id="assistant-tasks-title">{en ? 'Tasks' : '事项'}</h2>
+      <p>{section === 'briefings' ? (en ? 'See updates on the things you asked Whale to do.' : '交代给小鲸的事，有进展时会在这里告诉你。') : (en ? 'Review tasks and set reminders.' : '核对从通知与资料中整理出的待办，安排提醒。')}</p></div>
+      <button className="button button-secondary compact-button" type="button" onClick={openAgenda}>{en ? 'Schedule' : '安排'}</button>
+      {section === 'todo' && <button className="icon-button" type="button" aria-label={en ? 'Refresh' : '刷新事项'} disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}
+    </header> : <PageHeader title={en ? 'Task progress' : '委托进展'} id="assistant-tasks-title" back={back}>
+      {section === 'todo' && <button className="icon-button" type="button" aria-label="刷新事项" disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}</PageHeader>}
     {onOpenSession && <nav className="task-destinations" aria-label="事项工作区">
-      {([['briefings', en ? 'Updates' : '近况'], ['todo', en ? 'To do' : '待办'], ['agents', en ? 'Background tasks' : '后台任务']] as const).map(([value, title]) =>
+      {([['briefings', en ? 'Updates' : '小鲸近况'], ['todo', en ? 'To do' : '我的待办'], ['agents', en ? 'Background tasks' : '后台任务']] as const).map(([value, title]) =>
         <button key={value} type="button" aria-pressed={section === value} onClick={() => setSection(value)}>{title}</button>)}
     </nav>}
     {section === 'agents' && <WorkerLedger />}

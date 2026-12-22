@@ -36,7 +36,7 @@ internal object SmokeOnboarding {
     fun probeScript(requestedPage: String = PAGE_CHAT): String {
         val account = normalizePage(requestedPage) == PAGE_ACCOUNT
         val open = if (account) OPEN_ACCOUNT_JS else OPEN_CHAT_JS
-        val destination = if (account) "me" else "whale-chat"
+        val destination = if (account) "settings" else "whale-chat"
         return """
             (function(){
               try { localStorage.setItem('$ONBOARDING_STORAGE_KEY','1'); }
@@ -44,22 +44,22 @@ internal object SmokeOnboarding {
               if (document.querySelector('.onboarding-dialog')) { location.reload(); return '$PAGE_ONBOARDING'; }
               var page=document.querySelector('.app-shell[data-page]');
               if (page && page.dataset.page!=='$destination'
-                  && history.state && history.state.parent && !document.querySelector('button.bottom-navigation-item')) {
+                  && history.state && history.state.parent && !document.querySelector('button.bottom-navigation-item, .sidebar-nav button')) {
                 history.back();
                 return '$PAGE_PENDING';
               }
               $open
-              if (document.querySelector('.account-workspace, .tide-me')) return '$PAGE_ACCOUNT';
+              if (document.querySelector('.app-shell[data-page=settings] .account-workspace')) return '$PAGE_ACCOUNT';
               if (document.querySelector('.app-shell[data-page=whale-chat] .whale-chat-screen')) return '$PAGE_CHAT';
               return '$PAGE_OTHER';
             })()
         """.trimIndent()
     }
 
-    /** 只点底栏上的「我的 / Account」。点不中才派发外壳已有的设置页事件。 */
+    /** 只点底栏或侧栏上的「我的 / Account」。点不中才派发外壳已有的设置页事件。 */
     private const val OPEN_ACCOUNT_JS =
-        "if (!document.querySelector('.account-workspace, .tide-me')) {" +
-            "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
+        "if (!document.querySelector('.app-shell[data-page=settings] .account-workspace')) {" +
+            "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item, .sidebar-nav button');" +
             "for (var i=0;i<buttons.length;i++) {" +
             "var label=((buttons[i].getAttribute('aria-label')||'')+' '+(buttons[i].textContent||'')).toLowerCase();" +
             "if (label.indexOf('我的')>=0 || label.indexOf('account')>=0) { buttons[i].click(); opened=true; break; }" +
@@ -70,7 +70,7 @@ internal object SmokeOnboarding {
     /** 小鲸就是对话首页，切回后必须等到可见的聊天框。 */
     private const val OPEN_CHAT_JS =
         "if (!document.querySelector('.app-shell[data-page=whale-chat]') && document.querySelector('.account-workspace, .tide-home')) {" +
-            "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item');" +
+            "var opened=false; var buttons=document.querySelectorAll('button.bottom-navigation-item, .sidebar-nav button');" +
             "for (var i=0;i<buttons.length;i++) {" +
             "var label=((buttons[i].getAttribute('aria-label')||'')+' '+(buttons[i].textContent||'')).toLowerCase();" +
             "if (label.indexOf('小鲸')>=0 || label.indexOf('whale')>=0 || label.indexOf('对话')>=0 || label.indexOf('conversation')>=0) { buttons[i].click(); opened=true; break; }" +

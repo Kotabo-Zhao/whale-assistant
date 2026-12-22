@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { isAppView, primaryDestination, type AppView, type PrimaryDestination } from './appNavigation'
+import { isAppView, type AppView, type PrimaryDestination } from './appNavigation'
 import { pageState } from '../personal/history'
 
 const root: AppView = 'whale-chat'
@@ -16,6 +16,7 @@ export function useNavigation() {
   const [activeView, render] = useState<AppView>(root)
   const activeViewRef = useRef<AppView>(root)
   const returning = useRef(false)
+  const pendingTab = useRef<PrimaryDestination | null>(null)
   const replaceActiveView = useCallback((next: AppView) => {
     if (!isAppView(next)) return
     const { parent, routeDepth } = pageState()
@@ -63,14 +64,20 @@ export function useNavigation() {
   // If a conversation was open, return to it with its draft and reading position.
   const selectTab = useCallback((tab: PrimaryDestination) => {
     const current = activeViewRef.current
-    if (primaryDestination(current) === tab || returning.current) return
-    const { parent, whaleLayer } = pageState()
+    if (current === tab || returning.current) return
+    const { parent, whaleLayer, whaleKnowledgeView } = pageState()
     if (whaleLayer) return
-    if (current === 'agenda' || current === 'me') {
-      if (tab === root && parent === root) backToView()
-      else replaceActiveView(tab)
-    } else setActiveView(tab)
-  }, [backToView, replaceActiveView, setActiveView])
+    if (current === root || tab === root) {
+      setActiveView(tab)
+    } else if (parent === root && !whaleKnowledgeView) {
+      replaceActiveView(tab)
+    } else {
+      // A wide sidebar can be used from inside a detail. Unwind to chat first
+      // so Back from the new tab cannot reopen a stale stack of details.
+      pendingTab.current = tab
+      setActiveView(root)
+    }
+  }, [replaceActiveView, setActiveView])
 
   useLayoutEffect(() => {
     history.replaceState({ dshView: root }, '', url(root))
@@ -84,7 +91,10 @@ export function useNavigation() {
         history.replaceState({ ...state, dshView: next }, '', url(next))
       }
       activeViewRef.current = next
-      render(next)
+      const tab = pendingTab.current
+      pendingTab.current = null
+      if (tab && next === root) setActiveView(tab)
+      else render(next)
     }
     const onSystemBack = (event: Event) => {
       const { parent, whaleLayer, whaleKnowledgeView } = pageState()
@@ -98,7 +108,7 @@ export function useNavigation() {
       window.removeEventListener('whale:system-back', onSystemBack)
       window.removeEventListener('popstate', restore)
     }
-  }, [backToView])
+  }, [backToView, setActiveView])
   return { activeView, activeViewRef, setActiveView, replaceActiveView, backToView, selectTab }
 }
 

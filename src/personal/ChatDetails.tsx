@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react'
-import { ChevronDown, MessageSquarePlus, MessagesSquare } from 'lucide-react'
-import { t, useLanguage } from '../i18n'
+import { NameForm } from './DayActions'
+import { useLanguage } from '../i18n'
 import type { RuntimeBridge } from '../platform/types'
 import { Sheet } from './Sheet'
-import { WhaleMark } from './WhaleMark'
+import { nicknameKey, readName } from './nickname'
 
 type Usage = { cache: number; background: number; compressed: number; cost: number; total: number }
 const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0
@@ -40,9 +40,10 @@ function UsageDetails({ bridge }: { bridge: RuntimeBridge }) {
   </dl>
 }
 
-function ChatDetails({ bridge, close }: { bridge: RuntimeBridge; close: () => void }) {
+export function ChatDetails({ bridge, close, onName }: { bridge: RuntimeBridge; close: () => void; onName: (name: string) => void }) {
   const en = useLanguage() === 'en'
   const [mood, setMood] = useState('')
+  const [error, setError] = useState('')
   const [showUsage, setShowUsage] = useState(false)
   useEffect(() => {
     let alive = true
@@ -56,29 +57,18 @@ function ChatDetails({ bridge, close }: { bridge: RuntimeBridge; close: () => vo
   }, [bridge])
   return <Sheet title={en ? 'About Whale' : '关于小鲸'} onClose={close} manageBack={false}>
     {mood && <p>{mood}</p>}
+    <NameForm value={readName()} save={name => {
+      try {
+        if (name) localStorage.setItem(nicknameKey, name)
+        else localStorage.removeItem(nicknameKey)
+        onName(name)
+        close()
+      } catch { setError(en ? 'Could not save name' : '未能保存称呼') }
+    }}/>
+    {error && <p role="alert">{error}</p>}
     <details className="tide-usage-details" onToggle={event => setShowUsage(event.currentTarget.open)}>
       <summary>{en ? 'Usage and cost' : '用量与费用'}</summary>
       {showUsage && <UsageDetails bridge={bridge}/>}
     </details>
   </Sheet>
-}
-
-export function ChatBar({ sessions, start, disabled, details, onDetails, bridge }: {
-  sessions: () => void; start: () => void; disabled: boolean
-  details: boolean; onDetails: (open: boolean) => void; bridge: RuntimeBridge
-}) {
-  const en = useLanguage() === 'en'
-  return <header className="tide-chat-bar">
-    <button type="button" className="tide-chat-name" aria-haspopup="dialog" aria-expanded={details}
-      aria-label={en ? 'About Whale and usage' : '关于小鲸与用量'} onClick={() => onDetails(true)}>
-      <WhaleMark size={32}/><strong>{en ? 'Whale' : '小鲸'}</strong><ChevronDown size={14}/>
-    </button>
-    <button type="button" aria-haspopup="dialog" aria-label={t('会话列表')} title={t('会话列表')} onClick={sessions}>
-      <MessagesSquare size={20}/>
-    </button>
-    <button type="button" aria-label={t('新对话')} title={t('新对话')} onClick={start} disabled={disabled}>
-      <MessageSquarePlus size={21}/>
-    </button>
-    {details && <ChatDetails bridge={bridge} close={() => onDetails(false)}/>}
-  </header>
 }

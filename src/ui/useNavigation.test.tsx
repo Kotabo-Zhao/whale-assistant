@@ -15,7 +15,7 @@ it('preserves the actual caller and consumes each system Back exactly once', asy
   const { result } = renderHook(useNavigation, { wrapper: StrictMode })
   expect(systemBack()).toBe(false)
   act(() => {
-    result.current.setActiveView('me')
+    result.current.setActiveView('assistant-persona')
     result.current.setActiveView('settings')
     result.current.setActiveView('settings-runtime')
     result.current.setActiveView('settings-runtime')
@@ -26,7 +26,7 @@ it('preserves the actual caller and consumes each system Back exactly once', asy
   expect(back).toHaveBeenCalledTimes(1)
   await waitFor(() => expect(result.current.activeView).toBe('settings'))
   act(() => result.current.backToView('whale-chat'))
-  await waitFor(() => expect(result.current.activeView).toBe('me'))
+  await waitFor(() => expect(result.current.activeView).toBe('assistant-persona'))
   expect(systemBack()).toBe(true)
   await waitFor(() => expect(result.current.activeView).toBe('whale-chat'))
   expect(systemBack()).toBe(false)
@@ -82,24 +82,24 @@ it('consumes a sheet when going to a destination without leaving a duplicate hom
 
 it('ignores unrecognized native destinations and malformed entries', () => {
   expect(routeFrom({ dshView: 'bad' }, '#agenda')).toBe('agenda')
-  expect(routeFrom({ dshView: 'me' }, '#unknown')).toBe('me')
+  expect(routeFrom({ dshView: 'assistant-persona' }, '#unknown')).toBe('assistant-persona')
   expect(routeFrom({}, '#__proto__')).toBe('whale-chat')
 })
 
 it('replaces sibling tabs, restores the open conversation and keeps one back step for details', async () => {
   const { result } = renderHook(useNavigation)
   expect(result.current.activeView).toBe('whale-chat')
-  act(() => result.current.selectTab('agenda'))
+  act(() => result.current.selectTab('assistant-tasks'))
   const push = vi.spyOn(history, 'pushState')
   act(() => {
-    for (let i = 0; i < 20; i++) result.current.selectTab(i % 2 ? 'agenda' : 'me')
+    for (let i = 0; i < 20; i++) result.current.selectTab(i % 2 ? 'assistant-tasks' : 'settings')
   })
   expect(push).not.toHaveBeenCalled()
   push.mockRestore()
-  expect(pageState()).toEqual({ dshView: 'agenda', parent: 'whale-chat', routeDepth: 1 })
-  act(() => result.current.setActiveView('assistant-tasks'))
+  expect(pageState()).toEqual({ dshView: 'assistant-tasks', parent: 'whale-chat', routeDepth: 1 })
+  act(() => result.current.setActiveView('agenda'))
   expect(systemBack()).toBe(true)
-  await waitFor(() => expect(result.current.activeView).toBe('agenda'))
+  await waitFor(() => expect(result.current.activeView).toBe('assistant-tasks'))
   act(() => result.current.selectTab('whale-chat'))
   await waitFor(() => expect(result.current.activeView).toBe('whale-chat'))
   expect(systemBack()).toBe(false)
@@ -108,10 +108,25 @@ it('replaces sibling tabs, restores the open conversation and keeps one back ste
 it('returns from a task directly to the one chat root without duplicating it', async () => {
   const { result } = renderHook(useNavigation)
   act(() => {
-    result.current.selectTab('agenda')
-    result.current.setActiveView('assistant-tasks')
+    result.current.selectTab('assistant-tasks')
+    result.current.setActiveView('agenda')
     result.current.setActiveView('whale-chat')
   })
+  await waitFor(() => expect(result.current.activeView).toBe('whale-chat'))
+  expect(systemBack()).toBe(false)
+})
+
+it('returns straight to chat after switching sidebar tabs from nested settings', async () => {
+  const { result } = renderHook(useNavigation)
+  act(() => {
+    result.current.selectTab('settings')
+    result.current.setActiveView('settings-runtime')
+    result.current.setActiveView('settings-runtime-keepalive')
+    result.current.selectTab('tools')
+  })
+  await waitFor(() => expect(result.current.activeView).toBe('tools'))
+  expect(pageState()).toEqual({ dshView: 'tools', parent: 'whale-chat', routeDepth: 1 })
+  expect(systemBack()).toBe(true)
   await waitFor(() => expect(result.current.activeView).toBe('whale-chat'))
   expect(systemBack()).toBe(false)
 })

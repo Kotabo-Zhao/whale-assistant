@@ -4,13 +4,13 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-1.0.2-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.3-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **小鲸是 Android 上的个人助手。** 打开就能聊，发一句话就能记事、设提醒，或者接着处理上回的委托。用其他应用时，也可以叫小鲸指路，在确认后帮你点按。
 
 - 在首页输入「半小时后提醒我取件」，核对时间再保存。「＋」里可以随手记，也可以开启随行助手。
-- 底部固定三个入口。在「小鲸」继续对话，在「安排」看提醒和委托进展，在「我的」管理记忆、对话服务与通知。
+- 恢复经典界面。在「对话」接着聊，在「工作台」看提醒和委托进展，在「工坊」制作和管理工具，在「我的」管理记忆、对话服务与通知。
 - 随行助手移植了 [Freefall 的部分控制逻辑](docs/FREEFALL_ANDROID.md)。遇到不确定的按钮、页面失效或需要本人判断时停下来。百词斩练习需单独同意，每轮最多五题。
 - [页面层级与返回规则](docs/UI_REBUILD.md) · [开发方案](docs/PERSONAL_AGENT.md) · [实测、限制和覆盖安装](docs/PERSONAL_VALIDATION.md) · [鲸鱼娘美术署名与使用限制](community/whale-art/NOTICE.md)
 
@@ -18,7 +18,7 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `1.0.2`（本地版本码 10262，每日构建递增，可覆盖同签名的 1.0.0 和 1.0.1） |
+| 应用版本 | `1.0.3`（本地版本码 10264，每日构建递增，可覆盖同签名的 1.0.0 至 1.0.2） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |

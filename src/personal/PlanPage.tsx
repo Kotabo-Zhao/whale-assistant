@@ -20,6 +20,7 @@ type Props = {
   bridge: RuntimeBridge
   onNavigate: (view: AppView) => void
   chat: (request: ChatRequest) => void
+  back?: () => void
   notifications: (permission: boolean) => void
 }
 type Panel = 'remind' | 'detail' | 'summary' | 'routine'
@@ -38,7 +39,7 @@ function EntryRow({ item, open, now, en }: { item: DayEntry; open: () => void; n
   </button>
 }
 
-export function PlanPage({ bridge, onNavigate, chat, notifications }: Props) {
+export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Props) {
   const en = useLanguage() === 'en'
   const { book, sessions, failure, refresh, now } = useDayBook(bridge)
   const { pending, today, all, sorted, decisions, next } = organize(book ?? empty, now)
@@ -108,10 +109,10 @@ export function PlanPage({ bridge, onNavigate, chat, notifications }: Props) {
     {panel === 'summary' && <button className="tide-add" aria-label={en ? 'Add reminder' : '新建提醒'} onClick={() => setPanel('remind')}><Plus size={20}/></button>}
   </div>
 
-  const planTitle = en ? 'Plan' : '安排'
+  const planTitle = en ? 'Schedule' : '安排'
   return <section className="tide-home tide-agenda" aria-label={planTitle}>
     <div className="tide-agenda-inner">
-      <PageHeader title={planTitle}>
+      <PageHeader title={planTitle} back={back}>
         <button className="tide-add" aria-label={en ? 'Add reminder' : '新建提醒'} onClick={() => setPanel('remind')}><Plus size={23}/></button>
       </PageHeader>
       <div className="tide-plan-actions">
