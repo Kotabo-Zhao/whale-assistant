@@ -390,6 +390,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         }
     }
 
+    private fun sensitiveTargetFailure() =
+        DeviceCommandResult(false, 1, "请手动操作这个敏感控件", false, "ACCESSIBILITY_ACTION_REJECTED")
+
     private fun performTapOrClick(
         root: AccessibilityNodeInfo,
         pkg: String,
@@ -406,7 +409,8 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (ref > 0) {
             val node = resolveRef(root, pkg, ref) ?: return staleReference()
             val clickable = findClickableAncestor(node) ?: return staleReference()
-            if (!clickable.isEnabled || !clickable.isVisibleToUser || clickable.isPassword ||
+            if (WindowContent.sensitiveTarget(node) || WindowContent.sensitiveTarget(clickable)) return sensitiveTargetFailure()
+            if (!clickable.isEnabled || !clickable.isVisibleToUser ||
                 clickable.windowId != root.windowId || clickable.packageName?.toString() != pkg) return staleReference()
             val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             val ok = clickable.performAction(act)
@@ -422,10 +426,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             else -> null
         }
         if (matched != null) {
-            if (matched.isPassword || AccessibilityAutomationPolicy.containsSensitiveText(matched.viewIdResourceName)) {
-                return DeviceCommandResult(false, 1, "目标控件属于敏感区域，已拒绝操作", false, "ACCESSIBILITY_SENSITIVE_WINDOW")
-            }
+            if (WindowContent.sensitiveTarget(matched)) return sensitiveTargetFailure()
             val clickable = findClickableAncestor(matched)
+            if (clickable != null && WindowContent.sensitiveTarget(clickable)) return sensitiveTargetFailure()
             val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
             if (clickable != null && clickable.performAction(act)) {
                 return DeviceCommandResult(true, 0, "已点击「${text.ifBlank { viewId }}」", false, null)
@@ -505,7 +508,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (target == null) {
             return DeviceCommandResult(false, 1, "未找到可用的输入框控件", false, "ACCESSIBILITY_NODE_NOT_FOUND")
         }
-        if (target.isPassword || AccessibilityAutomationPolicy.containsSensitiveText(target.viewIdResourceName)) {
+        if (WindowContent.sensitiveTarget(target)) {
             return DeviceCommandResult(false, 1, "密码输入框禁止自动填充", false, "ACCESSIBILITY_SENSITIVE_WINDOW")
         }
         target.performAction(AccessibilityNodeInfo.ACTION_FOCUS)

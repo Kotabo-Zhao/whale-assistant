@@ -10,17 +10,19 @@ internal enum class WindowInspection(val code: String, val message: String) {
 /** Use the same scan budget for every fast read and action, independent of the compact output size. */
 internal abstract class WindowInspector<N : Any> {
     protected abstract fun now(): Long
-    protected abstract fun sensitive(node: N): Boolean
+    protected abstract fun inspectNode(node: N, content: WindowContent): WindowInspection
     protected abstract fun childCount(node: N): Int
     protected abstract fun child(node: N, index: Int): N?
     protected abstract fun release(node: N)
 
     fun inspect(root: N, limit: Int = 2048, maxDepth: Int = 24, timeoutMs: Long = 1800L): WindowInspection {
         val deadline = now() + timeoutMs
+        val content = WindowContent()
         var remaining = limit
         fun visit(node: N, depth: Int): WindowInspection {
             if (depth > maxDepth || --remaining < 0 || now() >= deadline) return WindowInspection.INCOMPLETE
-            if (sensitive(node)) return WindowInspection.SENSITIVE
+            val verdict = inspectNode(node, content)
+            if (verdict != WindowInspection.SAFE) return verdict
             val size = childCount(node)
             if (size !in 0..remaining) return WindowInspection.INCOMPLETE
             for (index in 0 until size) {
@@ -31,7 +33,8 @@ internal abstract class WindowInspector<N : Any> {
             return WindowInspection.SAFE
         }
         return try {
-            val result = visit(root, 0)
+            val scan = visit(root, 0)
+            val result = if (scan == WindowInspection.SAFE) content.finish() else scan
             if (result == WindowInspection.SAFE && now() >= deadline) WindowInspection.INCOMPLETE else result
         } catch (_: IllegalStateException) {
             WindowInspection.INCOMPLETE

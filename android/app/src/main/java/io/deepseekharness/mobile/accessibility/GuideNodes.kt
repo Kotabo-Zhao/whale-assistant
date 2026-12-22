@@ -117,7 +117,7 @@ internal object GuideNodes {
         val descriptions = mutableSetOf<Int>()
         val scrolls = mutableListOf<ScrollArea>()
         val deadline = SystemClock.elapsedRealtime() + MAX_MS
-        val textOnScreen = StringBuilder()
+        val content = WindowContent()
         var practiceBlocked = false
         var count = 0
         fun account(value: String) {
@@ -140,14 +140,17 @@ internal object GuideNodes {
             val size = node.childCount
             if (size !in 0..MAX_NODES - count) throw IncompleteGuideFrame()
             val hints = node.hintText?.toString().orEmpty()
-            if (node.isPassword || listOf(id, text, description, hints).any(AccessibilityAutomationPolicy::containsSensitiveText))
-                throw SensitiveGuideFrame()
-            if (node.isVisibleToUser) {
-                // Also detect a sensitive label split into adjacent accessibility nodes.
-                textOnScreen.append(if (text.isNotBlank()) text else description)
-                if (node.isEditable || listOf(text, description, hints).any(Vocabulary::prohibited)) practiceBlocked = true
-                if (textOnScreen.length > 65_536) throw IncompleteGuideFrame()
+            when (content.inspect(node)) {
+                WindowInspection.SENSITIVE -> throw SensitiveGuideFrame()
+                WindowInspection.INCOMPLETE -> throw IncompleteGuideFrame()
+                WindowInspection.SAFE -> Unit
             }
+            if (node.isVisibleToUser &&
+                (node.isEditable || listOf(text, description, hints).any {
+                    // WindowContent already reviewed mentions in prose. The action and answer
+                    // filters below still reject payment labels, including study options.
+                    Vocabulary.prohibited(it.replace("支付", ""))
+                })) practiceBlocked = true
             val actions = node.actionList.map { it.id }
             account("$path/$box/$size/$kind/$actions")
             account(listOf(node.isClickable, node.isVisibleToUser, node.isEnabled, node.isEditable, node.isChecked, node.isSelected).joinToString())
@@ -190,8 +193,8 @@ internal object GuideNodes {
         visit(root, emptyList())
         check(valid())
         if (SystemClock.elapsedRealtime() > deadline) throw IncompleteGuideFrame()
-        if (AccessibilityAutomationPolicy.containsSensitiveText(FreefallProtocol.normalize(textOnScreen.toString())))
-            throw SensitiveGuideFrame()
+        if (content.finish() != WindowInspection.SAFE) throw SensitiveGuideFrame()
+        if (SystemClock.elapsedRealtime() > deadline) throw IncompleteGuideFrame()
         val revision = Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
         // Refuse to choose between independent scroll regions. A parent and child
         // with the same view bounds are treated as one region.

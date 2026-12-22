@@ -1,6 +1,6 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`1.0.4`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`1.0.5`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
@@ -62,6 +62,7 @@ Whale Assistant（`1.0.4`）是一款 Android 个人助手，采用 **React + Ca
 
 ### 2.5 悬浮桌宠、极速控屏与虚拟副屏
 - **悬浮桌宠（`OverlayBallService.kt`、`overlay/CompanionPetDrawable.kt`、`companion/CompanionBubbleWindow.kt`）**：52 套光流 WebP 图集、44dp–160dp 双指缩放、60 FPS 呼吸动画、右边缘拖拽收藏停靠区与共享深蓝气泡对话小窗。
+- **整窗与目标分开检查**。无障碍服务和 Freefall 每次遍历都新建 `WindowContent`。正文、词义或桌面应用名提到“支付”时可以继续操作其他控件。支付动作、金额与支付词同屏、敏感输入及拆分标签仍会拦截。控件定位和输入沿用更严格的规则，未完整扫描的窗口也不会执行动作。
 - **无障碍极速控屏 v2（`accessibility/WhaleFastPhoneController.kt`、`accessibility/WhaleUiTreeCompactor.kt`、`companion/WhaleVisionScreenAnalyzer.kt`）**：语义剪枝控件树（`#ref` 短编号）、`dispatchGesture` 手势回退、最多 8 步原子批量执行 `fastBatch`、剪贴板粘贴兜底，以及多模态视觉识屏定位。
 - **独立虚拟副屏与 Shizuku（`virtualscreen/`、`shizuku/`）**：可选在独立虚拟屏幕运行/预览目标应用，或在用户显式授权 Shizuku / Root 后提供受控设备命令能力。
 

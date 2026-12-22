@@ -359,8 +359,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             notePreDispatchRejection(request, "ACCESSIBILITY_NODE_NOT_FOUND", SystemClock.elapsedRealtime())
             return failure("ACCESSIBILITY_NODE_NOT_FOUND", "未找到唯一的目标节点")
         }
-        if (node.packageName?.toString() != packageName || node.isPassword ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName)
+        if (node.packageName?.toString() != packageName || WindowContent.sensitiveTarget(node)
         ) return failure("ACCESSIBILITY_ACTION_REJECTED", "目标节点不允许此操作")
         val requiresConfirmation = AccessibilityConfirmationPolicy.requires(request.action, request.viewId, node.text?.toString(), node.contentDescription?.toString())
         val guard = if (requiresConfirmation) confirmationGuard(root, node) ?: return failure("ACCESSIBILITY_CONFIRM_STALE", "无法核对当前页面，请由用户操作") else null
@@ -536,8 +535,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             notePreDispatchRejection(request, "ACCESSIBILITY_NODE_NOT_FOUND", SystemClock.elapsedRealtime())
             return failure("ACCESSIBILITY_NODE_NOT_FOUND", "确认后未找到唯一的目标节点")
         }
-        if (node.packageName?.toString() != packageName || node.isPassword ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName)
+        if (node.packageName?.toString() != packageName || WindowContent.sensitiveTarget(node)
         ) return failure("ACCESSIBILITY_ACTION_REJECTED", "确认后目标节点不允许此操作")
         if (guard != null && !AccessibilityConfirmationPolicy.unchanged(guard, confirmationGuard(root, node))) return failure("ACCESSIBILITY_CONFIRM_STALE", "页面或输入内容已变化，请重新核对")
         // Serialize the last gate check with cancel/plan so no action is dispatched after cancellation wins.
@@ -618,11 +616,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
 
     private val windowInspector = object : WindowInspector<AccessibilityNodeInfo>() {
         override fun now() = SystemClock.elapsedRealtime()
-        override fun sensitive(node: AccessibilityNodeInfo) = node.isPassword ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName) ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.text) ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.hintText) ||
-            AccessibilityAutomationPolicy.containsSensitiveText(node.contentDescription)
+        override fun inspectNode(node: AccessibilityNodeInfo, content: WindowContent) = content.inspect(node)
         override fun childCount(node: AccessibilityNodeInfo) = node.childCount
         override fun child(node: AccessibilityNodeInfo, index: Int): AccessibilityNodeInfo? = node.getChild(index)
         override fun release(node: AccessibilityNodeInfo) = node.recycle()

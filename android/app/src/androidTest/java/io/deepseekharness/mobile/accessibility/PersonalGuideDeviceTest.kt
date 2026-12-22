@@ -138,6 +138,7 @@ class PersonalGuideDeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var dialog: Dialog
             lateinit var note: TextView
+            lateinit var payment: Button
             lateinit var scroll: ScrollView
             scenario.onActivity { activity ->
                 dialog = Dialog(activity).apply {
@@ -153,7 +154,9 @@ class PersonalGuideDeviceTest {
                         addView(Button(context).apply { text = "Delete"; isAllCaps = false })
                         addView(Button(context).apply { text = "Open dialog"; isAllCaps = false })
                         addView(Button(context).apply { text = "Dialog delete"; isAllCaps = false })
-                        note = TextView(context).apply { text = "Overview" }
+                        payment = Button(context).apply { text = "支付宝" }
+                        addView(payment)
+                        note = TextView(context).apply { text = "移动支付的发展史" }
                         addView(note)
                         scroll = ScrollView(context).apply {
                             addView(LinearLayout(context).apply {
@@ -191,6 +194,12 @@ class PersonalGuideDeviceTest {
                 assertTrue(ownRoot { GuideNodes.perform(it, current, move) { true } })
                 await("scroll arrived") { onMain { scroll.scrollY > 0 } }
                 await("stale frame revoked") { !approval.valid(frame(), Mode.ASSIST, 400L) }
+                onMain { payment.text = "确认支付" }
+                await("payment control blocks the same article") {
+                    runCatching { frame() }.exceptionOrNull() is SensitiveGuideFrame
+                }
+                onMain { payment.text = "支付宝" }
+                await("article usable again") { runCatching { frame() }.isSuccess }
                 onMain { note.text = "密码" }
                 await("sensitive label visible") {
                     runCatching { ownRoot { it.findAccessibilityNodeInfosByText("密码").isNotEmpty() } }.getOrDefault(false)

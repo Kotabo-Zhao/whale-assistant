@@ -12,13 +12,25 @@ class WindowInspectionTest {
         var clock = 0L
         var cost = 0L
         override fun now() = clock
-        override fun sensitive(node: Node): Boolean {
+        override fun inspectNode(node: Node, content: WindowContent): WindowInspection {
             clock += cost
-            return AccessibilityAutomationPolicy.containsSensitiveText(node.text)
+            return content.inspect(node.text)
         }
         override fun childCount(node: Node) = node.children.size
         override fun child(node: Node, index: Int) = node.children[index]
         override fun release(node: Node) { released++ }
+    }
+
+    @Test fun mentionsDoNotDisableUnrelatedControlsAndStateDoesNotLeakAcrossScans() {
+        val inspector = Inspector()
+        val article = Node("移动支付的发展史", Node("下一页"))
+        assertEquals(WindowInspection.SAFE, inspector.inspect(article))
+        for (danger in listOf(Node("确认支付"), Node("支", Node("付")), Node("密", Node("码")),
+            Node("验", Node("证码")), Node("合计 ￥ 18.00"), Node("支付方式"))) {
+            assertEquals(WindowInspection.SENSITIVE, inspector.inspect(Node("", article, danger)))
+            assertEquals(WindowInspection.SAFE, inspector.inspect(article))
+        }
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node("题".repeat(65536), Node("字"))))
     }
 
     @Test fun densePagesAreFullyCheckedBeyondTheOldClickLimit() {

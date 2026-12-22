@@ -26,7 +26,7 @@ internal object AccessibilityAutomationPolicy {
         "com.android.permissioncontroller",
     )
     private val sensitiveText = Regex(
-        "密码|口令|验证码|验证代码|动态码|支付|付款|收款|转账|转帐|银行卡|银行账户|授权|权限申请|" +
+        "密码|口令|验证码|验证代码|动态码|付款|收款|转账|转帐|银行卡|银行账户|授权|权限申请|" +
             "生物识别|指纹验证|面容验证|安全验证|password|passcode|verification[ -]?code|" +
             "one[ -]?time[ -]?password|\\botp\\b|payment|checkout|transfer|bank[ -]?account|" +
             "card[ -]?number|permission|biometric|fingerprint|face[ -]?id",
@@ -73,14 +73,20 @@ internal object AccessibilityAutomationPolicy {
     fun withSelf(packages: List<String>): List<String> =
         (packages.map(String::trim) + SELF_PACKAGE).distinct().sorted()
 
-    fun containsSensitiveText(value: CharSequence?): Boolean {
+    // 仅在整窗检查中由 WindowContent 另行判定「支付」。输入和操作目标始终按完整规则检查。
+    fun containsSensitiveText(value: CharSequence?): Boolean = matchesSensitive(value, includePayment = true)
+
+    fun containsOtherSensitiveText(value: CharSequence?): Boolean = matchesSensitive(value, includePayment = false)
+
+    private fun matchesSensitive(value: CharSequence?, includePayment: Boolean): Boolean {
         if (value.isNullOrEmpty()) return false
         // 先归一化再匹配：把所有空白与零宽字符全部删掉，使「密 码」「密​码」
         // 「p a s s w o r d」这类拆字/插字符的绕过尝试重新拼回原词。代价是
         // 「pass word」这类自然分词也会被拼合，但敏感词命中即拒属安全方向。
         val normalized = allWhitespace.replace(zeroWidthChars.replace(value, ""), "")
         // 保留原文匹配，避免归一化移除单词边界后漏报「Enter OTP」等提示。
-        return sensitiveText.containsMatchIn(value) || (value.toString() != normalized && sensitiveText.containsMatchIn(normalized))
+        return (includePayment && "支付" in normalized) || sensitiveText.containsMatchIn(value) ||
+            (value.toString() != normalized && sensitiveText.containsMatchIn(normalized))
     }
 
     fun parseAction(param: String): ActionRequest? {
