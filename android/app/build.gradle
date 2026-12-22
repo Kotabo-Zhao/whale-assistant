@@ -163,7 +163,7 @@ android {
         minSdk 26
         targetSdk 35
         // Daily 1.0.0 shipped as 10250. Reject stale CI overrides as well as local downgrades.
-        def baselineCode = 10264
+        def baselineCode = 10265
         def requestedCode = project.findProperty('whaleVersionCode')?.toString()?.toInteger()
         if (requestedCode != null && requestedCode < baselineCode) {
             throw new GradleException("whaleVersionCode must be at least $baselineCode for in-place upgrades")

@@ -18,7 +18,7 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `1.0.3`（本地版本码 10264，每日构建递增，可覆盖同签名的 1.0.0 至 1.0.2） |
+| 应用版本 | `1.0.3`（本地版本码 10265，每日构建递增，可覆盖同签名的 1.0.0 至 1.0.2） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |

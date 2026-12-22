@@ -8,7 +8,17 @@ const now = new Date(2026, 11, 31, 10, 25).getTime()
 const tomorrow = (hour: number, minute: number) => new Date(2027, 0, 1, hour, minute).getTime()
 
 describe('local assistant drafts', () => {
+  it('recognizes spaces around the time unit without editing the reminder body', () => {
+    const title = '复习百词斩里今天的 15 个错词'
+    for (const duration of ['15分钟后', '15 分钟后', '15　分钟 后']) {
+      expect(localDraft(duration + '提醒我' + title, now)).toEqual({ panel: 'remind', title, at: now + 900_000 })
+    }
+    expect(localDraft('15 分钟后提醒我复习然后打开百词斩', now)).toBeNull()
+  })
+
   it.each([
+    ['15 分钟后提醒我出发', 15],
+    ['提醒我 2 小时后出发', 120],
     ['半小时后提醒我出发', 30],
     ['提醒我半个小时后出发', 30],
     ['一刻钟后提醒我出发', 15],
