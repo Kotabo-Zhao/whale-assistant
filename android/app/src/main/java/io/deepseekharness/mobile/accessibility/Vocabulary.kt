@@ -36,7 +36,22 @@ internal object Vocabulary {
             .put("choices", JSONArray(options.map { clean(it.label) })).toString()
     }
     data class Answer(val option: Int, val note: String)
-    fun prohibited(text: String) = prohibited.containsMatchIn(text)
+    // A part-of-speech gloss can describe a concept such as a reward or a ranking.
+    // Standalone banners, action prompts, credentials and payment terms remain disqualifying.
+    private val studyConcept = Regex("奖励|积分|排名|隐私")
+    fun prohibited(text: String): Boolean {
+        if (!prohibited.containsMatchIn(text)) return false
+        val gloss = clean(text)
+        return !meaning.matches(gloss) || !FreefallProtocol.sharable(gloss, 42) ||
+            prohibited.containsMatchIn(studyConcept.replace(gloss, ""))
+    }
+
+    // A vocabulary title can itself be an imperative (record, recall, save). It is
+    // read-only, never a press target or a label for the general sharing interface.
+    fun readOnlyWord(label: String): Boolean = english.matches(label) &&
+        !FreefallProtocol.safeToPress(label) && !prohibited(label) &&
+        !AccessibilityAutomationPolicy.containsSensitiveText(label) && FreefallProtocol.publicText(label)
+
     fun eligible(frame: Frame) = frame.window.app == APP && !frame.practiceBlocked && frame.targets.none { prohibited(it.label) }
 
     fun detail(frame: Frame, word: String): Target? {
@@ -67,7 +82,7 @@ internal object Vocabulary {
         val words = nodes.filter { t ->
             english.matches(t.label) && t.label.any { it.isLowerCase() } &&
                 t.box.valid && t.box.bottom <= choices.first().box.top &&
-                FreefallProtocol.sharable(t.label) &&
+                (FreefallProtocol.sharable(t.label) || (!t.canPress && !t.shareable && readOnlyWord(t.label))) &&
                 t.label.lowercase() !in setOf("pronounce", "audio", "icon", "button", "speaker", "back", "next", "image")
         }
         val title = words.distinctBy { it.label.lowercase() }.singleOrNull() ?: return null

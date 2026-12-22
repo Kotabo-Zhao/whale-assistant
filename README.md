@@ -4,7 +4,7 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-1.0.3-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-1.0.4-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **小鲸是 Android 上的个人助手。** 打开就能聊，发一句话就能记事、设提醒，或者接着处理上回的委托。用其他应用时，也可以叫小鲸指路，在确认后帮你点按。
@@ -18,7 +18,7 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `1.0.3`（本地版本码 10265，每日构建递增，可覆盖同签名的 1.0.0 至 1.0.2） |
+| 应用版本 | `1.0.4`（本地版本码 10266，每日构建递增，可覆盖同签名的 1.0.0 至 1.0.3） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |

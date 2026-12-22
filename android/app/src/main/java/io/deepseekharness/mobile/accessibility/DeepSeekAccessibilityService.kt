@@ -234,7 +234,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         if (!AccessibilityAutomationStore.packageAllowed(this, packageName)) {
             return failure("ACCESSIBILITY_PACKAGE_DENIED", "当前应用不在无障碍自动化白名单中")
         }
-        if (containsSensitiveWindow(root)) return failure("ACCESSIBILITY_SENSITIVE_WINDOW", "检测到密码、验证码、支付或权限窗口，已拒绝自动化")
+        inspectionFailure(root)?.let { return it }
         return when (command) {
             "accessibilityTree" -> if (param.isBlank()) tree(root, packageName)
             else failure("ACCESSIBILITY_ACTION_INVALID", "无障碍层级读取不接受参数")
@@ -273,7 +273,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             val current = rootInActiveWindow ?: return@synchronized failure("ACCESSIBILITY_WINDOW_UNAVAILABLE", "当前没有可读取的应用窗口")
             if (current.packageName?.toString() != packageName || !AccessibilityAutomationStore.packageAllowed(this, packageName))
                 return@synchronized failure("ACCESSIBILITY_PACKAGE_DENIED", "返回前前台应用已变化")
-            if (containsSensitiveWindow(current)) return@synchronized failure("ACCESSIBILITY_SENSITIVE_WINDOW", "返回前检测到敏感窗口")
+            inspectionFailure(current)?.let { return@synchronized it }
             if (AutomationTaskActionPolicy.staleAtDispatch(snapshot, runCatching { windowDigest(current) }.getOrNull()))
                 return@synchronized failure(AutomationTaskCodes.TARGET_STALE, "放行后界面已变化，请重新核对")
             if (!performGlobalAction(GLOBAL_ACTION_BACK)) return@synchronized failure("ACCESSIBILITY_ACTION_REJECTED", "系统未接受返回动作")
@@ -531,7 +531,7 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         if (packageName != request.packageName || !AccessibilityAutomationStore.packageAllowed(this, packageName)) {
             return failure("ACCESSIBILITY_PACKAGE_DENIED", "确认后前台应用已变化")
         }
-        if (containsSensitiveWindow(root)) return failure("ACCESSIBILITY_SENSITIVE_WINDOW", "确认后检测到敏感窗口")
+        inspectionFailure(root)?.let { return it }
         val node = findByViewId(root, request.viewId) ?: run {
             notePreDispatchRejection(request, "ACCESSIBILITY_NODE_NOT_FOUND", SystemClock.elapsedRealtime())
             return failure("ACCESSIBILITY_NODE_NOT_FOUND", "确认后未找到唯一的目标节点")
@@ -616,31 +616,27 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         return text
     }
 
-    internal fun containsSensitiveWindow(root: AccessibilityNodeInfo, extendedRead: Boolean = false): Boolean {
-        // A large read can inspect more nodes than the compact output. Never return a partial safety verdict.
-        val limit = if (extendedRead) MAX_READ_SCAN_NODES else MAX_SENSITIVE_SCAN_NODES
-        val deadline = if (extendedRead) SystemClock.elapsedRealtime() + READ_SCAN_TIMEOUT_MS else Long.MAX_VALUE
-        var scanned = 0
-        fun unsafe(node: AccessibilityNodeInfo, depth: Int): Boolean {
-            if (depth > MAX_TREE_DEPTH || ++scanned > limit || SystemClock.elapsedRealtime() > deadline) return true
-            if (node.isPassword || AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName) ||
-                AccessibilityAutomationPolicy.containsSensitiveText(node.text) ||
-                AccessibilityAutomationPolicy.containsSensitiveText(node.hintText) ||
-                AccessibilityAutomationPolicy.containsSensitiveText(node.contentDescription)) return true
-            val children = node.childCount
-            if (children > limit - scanned) return true
-            for (index in 0 until children) {
-                val child = node.getChild(index)
-                if (child == null) {
-                    if (extendedRead) return true
-                    continue
-                }
-                try { if (unsafe(child,depth + 1)) return true } finally { child.recycle() }
-            }
-            return false
-        }
-        return unsafe(root,0) || SystemClock.elapsedRealtime() > deadline
+    private val windowInspector = object : WindowInspector<AccessibilityNodeInfo>() {
+        override fun now() = SystemClock.elapsedRealtime()
+        override fun sensitive(node: AccessibilityNodeInfo) = node.isPassword ||
+            AccessibilityAutomationPolicy.containsSensitiveText(node.viewIdResourceName) ||
+            AccessibilityAutomationPolicy.containsSensitiveText(node.text) ||
+            AccessibilityAutomationPolicy.containsSensitiveText(node.hintText) ||
+            AccessibilityAutomationPolicy.containsSensitiveText(node.contentDescription)
+        override fun childCount(node: AccessibilityNodeInfo) = node.childCount
+        override fun child(node: AccessibilityNodeInfo, index: Int): AccessibilityNodeInfo? = node.getChild(index)
+        override fun release(node: AccessibilityNodeInfo) = node.recycle()
     }
+
+    internal fun inspectWindow(root: AccessibilityNodeInfo) = windowInspector.inspect(root, maxDepth = MAX_TREE_DEPTH)
+
+    private fun inspectionFailure(root: AccessibilityNodeInfo): DeviceCommandResult? {
+        val result = inspectWindow(root)
+        return if (result == WindowInspection.SAFE) null else failure(result.code, result.message)
+    }
+
+    internal fun containsSensitiveWindow(root: AccessibilityNodeInfo): Boolean =
+        inspectWindow(root) != WindowInspection.SAFE
 
     internal fun isLockedOrScreenOff(): Boolean {
         val keyguard = getSystemService(KeyguardManager::class.java)
@@ -693,9 +689,10 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         }
         val root = displayWindowRoot(displayId)
             ?: return denied("ACCESSIBILITY_WINDOW_UNAVAILABLE", "显示编号 $displayId 上没有可读取的窗口")
-        if (containsSensitiveWindow(root)) {
+        val inspection = inspectWindow(root)
+        if (inspection != WindowInspection.SAFE) {
             root.recycle()
-            return denied("ACCESSIBILITY_SENSITIVE_WINDOW", "检测到密码、验证码、支付或权限窗口，已拒绝读取")
+            return denied(inspection.code, inspection.message)
         }
         PrivateAuditLog(this).record(AuditEvent.ACCESSIBILITY_READ, AuditResult.SUCCEEDED, "display=$displayId")
         return DisplayAccess(root, null, null)
@@ -975,9 +972,10 @@ class DeepSeekAccessibilityService : AccessibilityService() {
             rejectWrite("ACCESSIBILITY_WINDOW_UNAVAILABLE")
             return null
         }
-        if (containsSensitiveWindow(root)) {
+        val inspection = inspectWindow(root)
+        if (inspection != WindowInspection.SAFE) {
             root.recycle()
-            rejectWrite("ACCESSIBILITY_SENSITIVE_WINDOW")
+            rejectWrite(inspection.code)
             return null
         }
         // 不在这里按下焦点：取焦点是**公开动作**（会推进节流并写审计），只能由真正要写的动作触发。
@@ -2022,9 +2020,6 @@ class DeepSeekAccessibilityService : AccessibilityService() {
         private const val TASK_ACTION_EVENT_GRACE_MS = 5_000L
         private const val MAX_TREE_NODES = 120
         private const val MAX_TREE_DEPTH = 24
-        private const val MAX_SENSITIVE_SCAN_NODES = 320
-        private const val MAX_READ_SCAN_NODES = 2048
-        private const val READ_SCAN_TIMEOUT_MS = 1800L
         private const val MAX_TEXT_CHARS = 80
         private const val CONFIRMATION_TIMEOUT_MS = 30L
         private val CONFIRMATION_CANCEL_CODES = setOf(

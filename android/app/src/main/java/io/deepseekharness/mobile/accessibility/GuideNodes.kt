@@ -22,7 +22,7 @@ import kotlin.math.abs
  * revision leave this pass. Discard incomplete trees rather than approving partial scans.
  */
 internal object GuideNodes {
-    private const val MAX_NODES = 640
+    private const val MAX_NODES = 2048
     private const val MAX_DEPTH = 24
     private const val MAX_MS = 1_500L
 
@@ -107,7 +107,8 @@ internal object GuideNodes {
             digest.update(bytes)
         }
         fun visit(node: AccessibilityNodeInfo, path: List<Int>, claimed: Boolean = false) {
-            check(path.size <= MAX_DEPTH && ++count <= MAX_NODES && valid())
+            check(valid())
+            if (path.size > MAX_DEPTH || ++count > MAX_NODES) throw IncompleteGuideFrame()
             if (SystemClock.elapsedRealtime() > deadline) throw IncompleteGuideFrame()
             val bounds = Rect().also(node::getBoundsInScreen)
             val box = Box(bounds.left, bounds.top, bounds.right, bounds.bottom)
@@ -116,14 +117,15 @@ internal object GuideNodes {
             val id = node.viewIdResourceName.orEmpty()
             val kind = node.className?.toString().orEmpty()
             val size = node.childCount
-            check(size in 0..MAX_NODES - count)
+            if (size !in 0..MAX_NODES - count) throw IncompleteGuideFrame()
             val hints = node.hintText?.toString().orEmpty()
-            check(!node.isPassword && listOf(id, text, description, hints).none(AccessibilityAutomationPolicy::containsSensitiveText))
+            if (node.isPassword || listOf(id, text, description, hints).any(AccessibilityAutomationPolicy::containsSensitiveText))
+                throw SensitiveGuideFrame()
             if (node.isVisibleToUser) {
                 // Also detect a sensitive label split into adjacent accessibility nodes.
                 textOnScreen.append(if (text.isNotBlank()) text else description)
                 if (node.isEditable || listOf(text, description, hints).any(Vocabulary::prohibited)) practiceBlocked = true
-                check(textOnScreen.length <= 65_536)
+                if (textOnScreen.length > 65_536) throw IncompleteGuideFrame()
             }
             val actions = node.actionList.map { it.id }
             account("$path/$box/$size/$kind/$actions")
@@ -139,11 +141,12 @@ internal object GuideNodes {
                 !riskyClass.containsMatchIn(kind)) {
                 val actionable = if (node.isClickable) pressLabel(node, frame) else null
                 val label = actionable ?: text.trim().ifEmpty { description.trim() }
-                val actionAllowed = actionable != null
+                val wordOnly = packageName == Vocabulary.APP && Vocabulary.readOnlyWord(label)
+                val actionAllowed = actionable != null && !wordOnly
                 if (node.isClickable && size > 1) buttonGroups += path
-                if (label.length in 1..60 && FreefallProtocol.safeToPress(label) && !label.contains('\n')) {
+                if (label.length in 1..60 && (wordOnly || FreefallProtocol.safeToPress(label)) && !label.contains('\n')) {
                     // Never authorize a tap if further matching controls could have been omitted.
-                    check(targets.size < FreefallProtocol.MAX_VISIBLE)
+                    if (targets.size >= FreefallProtocol.MAX_VISIBLE) throw IncompleteGuideFrame()
                     if (text.isBlank() && !actionAllowed) descriptions += targets.size + 1
                     val shareable = actionAllowed && (kind.endsWith("Button") || kind.endsWith("MenuItem") ||
                         kind.endsWith("Tab") || (kind.endsWith("TextView") && id.isNotBlank()))
@@ -159,14 +162,15 @@ internal object GuideNodes {
                 }
             }
             for (i in 0 until size) {
-                val child = child(node, i) ?: throw IncompleteGuideFrame()
+                val child = child(node, i) ?: throw IncompleteGuideFrame(transient = true)
                 try { visit(child, path + i, claimedChildren) } finally { child.recycle() }
             }
         }
         visit(root, emptyList())
         check(valid())
         if (SystemClock.elapsedRealtime() > deadline) throw IncompleteGuideFrame()
-        check(!AccessibilityAutomationPolicy.containsSensitiveText(FreefallProtocol.normalize(textOnScreen.toString())))
+        if (AccessibilityAutomationPolicy.containsSensitiveText(FreefallProtocol.normalize(textOnScreen.toString())))
+            throw SensitiveGuideFrame()
         val revision = Base64.encodeToString(digest.digest(), Base64.NO_WRAP)
         // Refuse to choose between independent scroll regions. A parent and child
         // with the same view bounds are treated as one region.

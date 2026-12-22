@@ -42,12 +42,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
             return ScreenCaptureResult(false, error = "无障碍截屏需要 Android 11（API 30）及以上系统")
         }
-        val pair = requireSafeRoot()
-        if (pair == null) {
-            val err = safeGuardError()
-            return ScreenCaptureResult(false, error = err.text)
-        }
-        val (_, pkg) = pair
+        val (root, pkg) = requireSafeRoot { return ScreenCaptureResult(false, error = it.text) }
         val metrics = service.resources.displayMetrics
         val latch = CountDownLatch(1)
         val resultRef = AtomicReference<ScreenCaptureResult?>(null)
@@ -83,8 +78,8 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                             val mutableBmp = scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
                             scaled.recycle()
                             runCatching {
-                                val elements = WhaleUiTreeCompactor.compact(collectRawNodes(pair.first), metrics.widthPixels, metrics.heightPixels, 60)
-                                lastSnapshot.set(table(pair.first, pkg, elements))
+                                val elements = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, 60)
+                                lastSnapshot.set(table(root, pkg, elements))
                                 drawSetOfMarkOverlay(mutableBmp, elements, metrics.widthPixels, metrics.heightPixels)
                             }
                             mutableBmp
@@ -165,35 +160,27 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         return service.rootInActiveWindow?.takeIf { it.packageName?.toString() != ownPkg }
     }
 
-    private fun requireSafeRoot(extendedRead: Boolean = false): Pair<AccessibilityNodeInfo, String>? {
-        if (service.isLockedOrScreenOff()) return null
-        val root = findTargetAppRoot() ?: return null
+    // Report the verdict for the exact root inspected. Re-querying after a rejection could
+    // misattribute a window transition to a different app or turn a timeout into a policy hit.
+    private inline fun requireSafeRoot(reject: (DeviceCommandResult) -> Nothing): Pair<AccessibilityNodeInfo, String> {
+        if (service.isLockedOrScreenOff()) reject(locked())
+        val root = findTargetAppRoot()
+            ?: reject(DeviceCommandResult(false, 1, "当前没有可读取的应用窗口", false, "ACCESSIBILITY_WINDOW_UNAVAILABLE"))
         val pkg = root.packageName?.toString().orEmpty()
-        if (!AccessibilityAutomationStore.packageAllowed(service, pkg)) return null
-        if (service.containsSensitiveWindow(root,extendedRead)) return null
+        if (!AccessibilityAutomationStore.packageAllowed(service, pkg))
+            reject(DeviceCommandResult(false, 1, "请先确认允许操作这个应用。", false, "ACCESSIBILITY_PACKAGE_DENIED"))
+        val inspection = service.inspectWindow(root)
+        if (inspection != WindowInspection.SAFE) reject(DeviceCommandResult(false, 1,
+            inspection.message, false, inspection.code))
+        if (service.isLockedOrScreenOff()) reject(locked())
         return root to pkg
     }
 
-    private fun safeGuardError(): DeviceCommandResult {
-        if (service.isLockedOrScreenOff()) {
-            return DeviceCommandResult(false, 1, "设备已锁定或屏幕未交互", false, "ACCESSIBILITY_DEVICE_LOCKED")
-        }
-        val root = findTargetAppRoot()
-            ?: return DeviceCommandResult(false, 1, "当前没有可读取的应用窗口", false, "ACCESSIBILITY_WINDOW_UNAVAILABLE")
-        val pkg = root.packageName?.toString().orEmpty()
-        if (!AccessibilityAutomationStore.packageAllowed(service, pkg)) {
-            return DeviceCommandResult(false, 1, "请先确认允许操作这个应用。", false, "ACCESSIBILITY_PACKAGE_DENIED")
-        }
-        if (service.containsSensitiveWindow(root)) {
-            return DeviceCommandResult(false, 1, "检测到密码、验证码、支付或权限敏感窗口，已拒绝自动化", false, "ACCESSIBILITY_SENSITIVE_WINDOW")
-        }
-        return DeviceCommandResult(false, 1, "窗口不可用", false, "ACCESSIBILITY_WINDOW_UNAVAILABLE")
-    }
+    private fun locked() = DeviceCommandResult(false, 1, "设备已锁定或屏幕未交互", false, "ACCESSIBILITY_DEVICE_LOCKED")
 
     private fun captureFastTree(): DeviceCommandResult {
         val t0 = SystemClock.elapsedRealtime()
-        val pair = requireSafeRoot(extendedRead = true) ?: return safeGuardError()
-        val (root, pkg) = pair
+        val (root, pkg) = requireSafeRoot { return it }
         val metrics = service.resources.displayMetrics
         val rawNodes = collectRawNodes(root)
         val compact = WhaleUiTreeCompactor.compact(rawNodes, metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
@@ -377,11 +364,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             return DeviceCommandResult(true, 0, "已等待 ${ms}ms", false, null)
         }
         val expected = args.optString("expectedPackage")
-        val boundScroll = expected.isNotBlank() && action == "scroll_forward"
-        val pair = requireSafeRoot(extendedRead = boundScroll) ?: return safeGuardError()
-        val (root, pkg) = pair
+        val (root, pkg) = requireSafeRoot { return it }
         if ((expected.isNotBlank() && expected != pkg) || service.rootInActiveWindow?.windowId != root.windowId)
-            return safeGuardError()
+            return staleReference()
 
         return when (action) {
             "clock_check", "clock_select" -> clockTab(root, pkg, args, action == "clock_select")
@@ -478,16 +463,14 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
     }
 
     private fun currentTreeFingerprint(): Pair<String, String> {
-        val pair = requireSafeRoot() ?: return "" to ""
-        val (root, pkg) = pair
+        val (root, pkg) = requireSafeRoot { return "" to "" }
         val metrics = service.resources.displayMetrics
         val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, 48)
         return pkg to WhalePhoneControlEnhancer.computeFingerprint(pkg, compact)
     }
 
     private fun performDismissPopup(): DeviceCommandResult {
-        val pair = requireSafeRoot() ?: return safeGuardError()
-        val (root, pkg) = pair
+        val (root, pkg) = requireSafeRoot { return it }
         val metrics = service.resources.displayMetrics
         val compact = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
         val popupTarget = WhalePhoneControlEnhancer.findDismissiblePopupTarget(compact)

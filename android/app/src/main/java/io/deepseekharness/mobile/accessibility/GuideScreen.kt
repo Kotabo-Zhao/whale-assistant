@@ -18,7 +18,15 @@ import io.deepseekharness.mobile.runtime.audit.AuditResult
 import io.deepseekharness.mobile.runtime.audit.PrivateAuditLog
 
 /** A formerly visible child disappeared during a read. Never reuse the partial tree. */
-internal class IncompleteGuideFrame : IllegalStateException()
+internal class IncompleteGuideFrame(val transient: Boolean = false) : IllegalStateException()
+internal class SensitiveGuideFrame : IllegalStateException()
+
+/** Retry an interrupted read once. Never retry an action, a denial or an exhausted budget. */
+internal inline fun <T> completeGuideRead(valid: () -> Boolean, read: () -> T): T =
+    try { read() } catch (error: IncompleteGuideFrame) {
+        if (!error.transient || !valid()) throw error
+        read()
+    }
 
 internal interface GuideScreen {
     val changes: FreefallFrames? get() = null
@@ -75,8 +83,16 @@ internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityServ
     override fun read(valid: () -> Boolean): Frame {
         val version = DeviceControlState.admissionVersion()
         return guarded(true, version) {
-            check(valid())
-            withRoot { root -> GuideNodes.snapshot(root, version, valid) }
+            var original: FreefallProtocol.Window? = null
+            completeGuideRead(valid) {
+                check(valid())
+                withRoot { root ->
+                    val current = FreefallProtocol.Window(root.packageName.toString(), root.windowId)
+                    if (original != null && original != current) throw IncompleteGuideFrame()
+                    original = current
+                    GuideNodes.snapshot(root, version, valid)
+                }
+            }
         }
     }
 

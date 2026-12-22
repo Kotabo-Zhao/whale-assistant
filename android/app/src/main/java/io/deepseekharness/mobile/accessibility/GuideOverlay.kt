@@ -479,6 +479,8 @@ internal class GuideOverlay(
             State.Unchecked -> say("没能确认变化，请看一下。", "Couldn’t verify the result. Please check.")
             State.Clicked -> say("点击后页面有变化", "Page changed after the tap")
             State.Scrolled -> say("翻好了", "Scrolled")
+            State.Sensitive -> say("这一步涉及敏感信息，请手动完成。", "This step needs you to handle it privately.")
+            State.Incomplete -> say("页面没读完整，等它稳定后再试。", "Wait for the page to settle and try again.")
             State.Unavailable -> say("请先打开已允许的应用。", "Open an approved app first.")
             State.NoConnection -> say("暂时无法连接，请稍后再试。", "Couldn’t connect. Please try later.")
             State.CannotShare -> say("有些内容不适合分享，请自己操作。", "Please handle this privately.")

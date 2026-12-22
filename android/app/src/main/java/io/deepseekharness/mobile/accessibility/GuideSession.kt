@@ -40,6 +40,8 @@ internal class GuideSession(
         data object Clicked : State
         data object Scrolled : State
         data object Unavailable : State
+        data object Sensitive : State
+        data object Incomplete : State
         data object NoConnection : State
         data object CannotShare : State
         data object PracticeOff : State
@@ -135,6 +137,10 @@ internal class GuideSession(
             if (!valid(ticket)) return@execute
             try {
                 block { valid(ticket) }
+            } catch (_: SensitiveGuideFrame) {
+                post(ticket) { invalidate(); display(State.Sensitive) }
+            } catch (_: IncompleteGuideFrame) {
+                post(ticket) { invalidate(); display(State.Incomplete) }
             } catch (_: Exception) {
                 post(ticket) { invalidate(); display(State.Unavailable) }
             }
@@ -276,6 +282,10 @@ internal class GuideSession(
                 round.run(first.frame, control, valid) { number, line, target ->
                     post(ticket) { display(State.Studying(number, line, target)) }
                 }
+            } catch (e: SensitiveGuideFrame) {
+                throw e
+            } catch (e: IncompleteGuideFrame) {
+                throw e
             } catch (_: VocabularyRound.ConnectionFailure) {
                 post(ticket) { invalidate(); display(State.NoConnection) }
                 return@run

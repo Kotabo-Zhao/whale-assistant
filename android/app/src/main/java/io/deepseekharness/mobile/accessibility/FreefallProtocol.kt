@@ -128,6 +128,9 @@ internal object FreefallProtocol {
         return Intent.Element(ref, groups[1] != "point")
     }
 
+    // Match compound controls (btnDial, payNow) as well as split or obscured actions.
+    // A dialog or a border is not an action. Keep scanning the rest of the label and ID.
+    private val uiNoun = Regex("""(?i)(?<![a-z])(?:dialogs?|borders?)(?![a-z])""")
     private val irreversible = Regex(
         "发送|发出|发帖|发布|转发|分享|提交|确认|确定|删除|清空|移除|注销|同意|允许|授权|支付|付款|购买|下单|续费|订阅|安装|卸载|登录|注册|绑定|退出|关机|重启|格式化|重置|呼叫|拨号|接听|录制|录音|上传|下载|保存|交易|转账|清除|取消订单|充值|解锁|启用|密钥|口令|密码|" +
             "send|publish|forward|share|confirm|submit|accept|delete|erase|remove|clear|allow|grant|agree|approve|pay|payment|order|buy|purchase|subscribe|install|login|signin|signup|signout|logout|reboot|reset|call|dial|record|upload|download|save|transfer|unlock|apikey|password|checkout",
@@ -142,12 +145,19 @@ internal object FreefallProtocol {
 
     fun safeToPress(label: String): Boolean {
         val normalized = normalize(label)
-        return normalized.isNotBlank() && !controls.containsMatchIn(label) &&
-            !irreversible.containsMatchIn(normalized) && !AccessibilityAutomationPolicy.containsSensitiveText(normalized)
+        if (normalized.isBlank() || controls.containsMatchIn(label) ||
+            AccessibilityAutomationPolicy.containsSensitiveText(label) ||
+            (label != normalized && AccessibilityAutomationPolicy.containsSensitiveText(normalized))) return false
+        if (!irreversible.containsMatchIn(normalized)) return true
+        // Only mask whole lexical units in the original spelling. Never mask an assembled "d i a l".
+        return uiNoun.containsMatchIn(label) && !irreversible.containsMatchIn(normalize(uiNoun.replace(label, "#")))
     }
 
     fun sharable(text: String, max: Int = 24): Boolean =
-        text.isNotBlank() && text.length <= max && safeToPress(text) &&
+        text.isNotBlank() && text.length <= max && safeToPress(text) && publicText(text)
+
+    /** Only for a single validated English headword on a reviewed study card. */
+    fun publicText(text: String): Boolean =
             !protected.containsMatchIn(normalize(text)) && !protected.containsMatchIn(text) &&
             !opaqueToken.containsMatchIn(text) && !contactNumber.containsMatchIn(text)
 

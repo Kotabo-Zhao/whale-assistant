@@ -143,6 +143,8 @@ class PersonalGuideDeviceTest {
                             text = "Find"; isAllCaps = false; setOnClickListener { count.incrementAndGet() }
                         })
                         addView(Button(context).apply { text = "Delete"; isAllCaps = false })
+                        addView(Button(context).apply { text = "Open dialog"; isAllCaps = false })
+                        addView(Button(context).apply { text = "Dialog delete"; isAllCaps = false })
                         note = TextView(context).apply { text = "Overview" }
                         addView(note)
                         scroll = ScrollView(context).apply {
@@ -165,7 +167,8 @@ class PersonalGuideDeviceTest {
                 fun frame() = ownRoot { GuideNodes.snapshot(it, 2L) { true } }
                 val initial = settledFrame(::frame)
                 assertTrue(initial.targets.any { it.label == "Find" && it.canPress && it.shareable })
-                assertFalse(initial.targets.any { it.label == "Delete" })
+                assertFalse(initial.targets.any { it.label == "Delete" || it.label == "Dialog delete" })
+                assertTrue(initial.targets.any { it.label == "Open dialog" && it.canPress })
                 val press = FreefallProtocol.resolve(initial, Intent.Find("Find", true), Mode.ASSIST, null, 100L, false)
                 assertTrue(press is Resolution.Review)
                 val approval = Proposal(initial, (press as Resolution.Review).target, 100L)
@@ -184,7 +187,7 @@ class PersonalGuideDeviceTest {
                 await("sensitive label visible") {
                     runCatching { ownRoot { it.findAccessibilityNodeInfosByText("密码").isNotEmpty() } }.getOrDefault(false)
                 }
-                assertTrue(runCatching { frame() }.isFailure)
+                assertTrue(runCatching { frame() }.exceptionOrNull() is SensitiveGuideFrame)
             } finally { onMain { dialog.dismiss() } }
         }
     }

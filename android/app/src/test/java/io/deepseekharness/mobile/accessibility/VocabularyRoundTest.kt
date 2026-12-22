@@ -23,6 +23,30 @@ class VocabularyRoundTest {
         node(4, "n. 研究员", true), node(5, "n. 水库", true),
         node(6, "n. 益处，好处", true), node(7, "v. 增加，增加量", true),
     ), admission = 6)
+    @Test fun studyWordsAreDataNotPressableCommands() {
+        for (word in listOf("recall", "record", "shallow", "allow", "order", "share")) {
+            assertTrue(word, Vocabulary.readOnlyWord(word))
+            assertFalse(word, FreefallProtocol.safeToPress(word))
+            val frame = question(word)
+            assertEquals(word, Vocabulary.card(frame)?.word)
+            assertNull(Vocabulary.card(frame.copy(targets = frame.targets.map {
+                if (it.label == word) it.copy(canPress = true) else it
+            })))
+        }
+        for (word in listOf("payment", "password", "permission", "login", "send", "submit order",
+            "exam", "验证码", "考试", "支付", "secret", "token", "transfer")) {
+            assertFalse(word, Vocabulary.readOnlyWord(word))
+            assertNull(word, Vocabulary.card(question(word)))
+        }
+    }
+
+    @Test fun dictionaryDefinitionsAreDistinctFromRewardsOrPaymentButtons() {
+        val q = question("bonus")
+        assertNotNull(Vocabulary.card(q.copy(targets = q.targets.dropLast(1) + node(7, "n. 奖励", true))))
+        for (label in listOf("领取奖励", "奖励", "查看排名", "考试成绩", "n. 领取奖励", "n. 付款", "n. 提交订单"))
+            assertNull(label, Vocabulary.card(q.copy(targets = q.targets.dropLast(1) + node(7, label, true))))
+    }
+
     private var current = question("researcher")
     private var time = 12L
     private val actions = mutableListOf<Target>()

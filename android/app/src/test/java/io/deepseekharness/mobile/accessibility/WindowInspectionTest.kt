@@ -1,0 +1,53 @@
+package io.deepseekharness.mobile.accessibility
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class WindowInspectionTest {
+    private class Node(val text: String = "", vararg val children: Node?)
+    private class Inspector : WindowInspector<Node>() {
+        var released = 0
+        var clock = 0L
+        var cost = 0L
+        override fun now() = clock
+        override fun sensitive(node: Node): Boolean {
+            clock += cost
+            return AccessibilityAutomationPolicy.containsSensitiveText(node.text)
+        }
+        override fun childCount(node: Node) = node.children.size
+        override fun child(node: Node, index: Int) = node.children[index]
+        override fun release(node: Node) { released++ }
+    }
+
+    @Test fun densePagesAreFullyCheckedBeyondTheOldClickLimit() {
+        val inspector = Inspector()
+        val items = Array(600) { Node("今日学习 · 第 ${it + 1} 词") }
+        assertEquals(WindowInspection.SAFE, inspector.inspect(Node("", *items)))
+        assertEquals(600, inspector.released)
+        items[599] = Node("请输\u200B入验 证 码")
+        assertEquals(WindowInspection.SENSITIVE, inspector.inspect(Node("", *items)))
+        assertEquals(1200, inspector.released)
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node("", *items), limit = 320))
+    }
+
+    @Test fun incompleteAndTimedOutPagesNeverPass() {
+        val inspector = Inspector()
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node("", Node(), null)))
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node("", Node("", Node())), maxDepth = 1))
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node("", *Array(2048) { Node() })))
+        assertEquals(3, inspector.released)
+        inspector.cost = 1801
+        assertEquals(WindowInspection.INCOMPLETE, inspector.inspect(Node()))
+    }
+
+    @Test fun layoutNamesDoNotMaskIrreversibleOrSensitiveActions() {
+        for (name in listOf("dialog", "Dialogs", "com.example:id/dialog_title", "border", "item_border_color"))
+            assertTrue(name, FreefallProtocol.safeToPress(name))
+        for (name in listOf("dialog_pay", "dialog_delete", "dialog_confirm", "dialog_order", "dial",
+            "dial_number", "dial 123", "d i a l", "send", "recall", "Recall message", "dial\u200Bog",
+            "border_checkout", "btnOrder", "Enter OTP", "输入验证码", "支付", "删除", "授权", "密码"))
+            assertFalse(name, FreefallProtocol.safeToPress(name))
+    }
+}

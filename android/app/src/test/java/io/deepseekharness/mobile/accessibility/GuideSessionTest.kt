@@ -27,12 +27,14 @@ class GuideSessionTest {
     private val direct = Executor { it.run() }
     private val queue = ArrayDeque<Runnable>()
     private val delayed = Executor { queue.addLast(it) }
+    private var readFailure: Exception? = null
     private var reads = 0
     private var sends = 0
     private val screen = object : GuideScreen {
         override fun read(valid: () -> Boolean): Frame {
             check(valid())
             reads++
+            readFailure?.let { throw it }
             return current
         }
         override fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean {
@@ -52,6 +54,36 @@ class GuideSessionTest {
     private fun make(mode: Mode = Mode.ASSIST, worker: Executor = direct, main: Executor = direct,
         answer: (RunControl) -> Intent.Element? = { Intent.Element(1, false) }) =
         GuideSession(mode, screen, true, { time }, main, worker, { _, control -> sends++; answer(control) }, events::add)
+
+    @Test fun explainsTheRejectionWithoutTappingOrSendingAnything() {
+        val session = make()
+        for ((error, expected) in listOf(SensitiveGuideFrame() to State.Sensitive,
+            IncompleteGuideFrame() to State.Incomplete, IllegalStateException() to State.Unavailable)) {
+            readFailure = error
+            session.submit("click Search")
+            assertEquals(expected, events.last())
+            session.confirmClick()
+        }
+        assertTrue(actions.isEmpty())
+        assertEquals(0, sends)
+    }
+
+    @Test fun onlyDisappearingNodesCanRetryOnceWithinTheSameRequest() {
+        var attempts = 0
+        assertEquals(2, completeGuideRead({ true }) {
+            if (++attempts == 1) throw IncompleteGuideFrame(transient = true)
+            attempts
+        })
+        for ((exception, expected) in listOf(IncompleteGuideFrame() to 1, SensitiveGuideFrame() to 1,
+            IncompleteGuideFrame(transient = true) to 2)) {
+            attempts = 0
+            assertSame(exception, runCatching { completeGuideRead({ true }) { attempts++; throw exception } }.exceptionOrNull())
+            assertEquals(expected, attempts)
+        }
+        attempts = 0
+        runCatching { completeGuideRead({ false }) { attempts++; throw IncompleteGuideFrame(true) } }
+        assertEquals(1, attempts)
+    }
 
     @Test fun aTapNeedsOneRecentReviewAndCanOnlyRunOnce() {
         val session = make()
