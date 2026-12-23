@@ -34,7 +34,7 @@ internal interface GuideScreen {
     fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean
 }
 
-internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityService) : GuideScreen {
+internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityService, private val studyOnly: Boolean = false) : GuideScreen {
     companion object {
         /** An explicit allow-list is required here even when general automation is unrestricted. */
         fun selected(context: Context) = AccessibilityAutomationStore.allowedPackages(context)
@@ -44,7 +44,7 @@ internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityServ
 
     override val changes get() = service.screenChanges
     private val audit = PrivateAuditLog(service)
-    private fun permitted(name: String): Boolean = name in selected(service) &&
+    private fun permitted(name: String): Boolean = (!studyOnly || name == Vocabulary.APP) && name in selected(service) &&
         AccessibilityAutomationStore.packageAllowed(service, name) && !service.isLockedOrScreenOff() &&
         DeepSeekAccessibilityService.current() === service
 

@@ -6,6 +6,7 @@ import io.deepseekharness.mobile.accessibility.AccessibilityAutomationPolicy
 import io.deepseekharness.mobile.accessibility.AccessibilityAutomationStore
 import io.deepseekharness.mobile.accessibility.DeepSeekAccessibilityService
 import io.deepseekharness.mobile.virtualscreen.VirtualScreenService
+import io.deepseekharness.mobile.runtime.RuntimeFailure
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -76,13 +77,13 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
 
     private fun inspect(name: String) {
         val names = requireNotNull(run.formApps)
-        require((0 until names.length()).any { names.getString(it) == name })
+        if ((0 until names.length()).none { names.getString(it) == name }) throw ReadFailure("FORM_SCOPE")
         val pkg = apps.getOrPut(name) {
             val pm = app.packageManager
-            AccessibilityAutomationStore.allowedPackages(app).single { candidate ->
+            AccessibilityAutomationStore.allowedPackages(app).singleOrNull { candidate ->
                 candidate != app.packageName && candidate != AccessibilityAutomationPolicy.SELF_PACKAGE &&
                     pm.getLaunchIntentForPackage(candidate)?.resolveActivityInfo(pm,0)?.loadLabel(pm)?.toString() == name
-            }
+            } ?: throw ReadFailure("FORM_APP_DENIED")
         }
         guard()
         switch(app,active,pkg,::guard)
@@ -219,7 +220,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     inspect(a.getString("app"))
                     return@foregroundRoute outcome("已查看$label",true,show(stable(active,::guard),"observed"))
                 }
-                val before = requireNotNull(page)
+                val before = page ?: throw ReadFailure("FORM_NO_PAGE")
                 val current = stable(active,::guard)
                 if (a.optInt("page",-1) != revision ||
                     (op !in setOf("apply","fill","append") && before.getString("seal") != current.getString("seal")))
@@ -374,12 +375,40 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
             if (transfer != null && app.applicationInfo.flags and android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE != 0)
                 android.util.Log.d("TransferTrace","${error.javaClass.simpleName} ${error.stackTrace.take(3)}")
             page = null
-            outcome("未能安全核实目标，已暂停这一步",false,JSONObject().put("status","inspect_again")
-                .put("hint","核实当前应用和原始授权，不能重放未确认的写入或改用坐标。"))
+            navigation = null
+            val code = when (error) {
+                is ReadFailure -> error.reason
+                is RuntimeFailure -> error.code
+                else -> "FORM_STEP"
+            }
+            val reason = if (run.uncertain) "VERIFY_WRITE" else code
+            val message = failureMessage(reason)
+            outcome(message,false,JSONObject().put("status",if (run.uncertain) "verify_previous" else "inspect_again")
+                .put("reason",reason).put("hint",message + " 不得重放未核实的写入、改用坐标或重复相同请求。"))
         }
     }
 
+    private class ReadFailure(val reason: String) : Exception()
+
     companion object {
+        fun failureMessage(reason: String) = when (reason) {
+            "DEVICE_CONTROL_BUSY" -> "另一项任务正在操作手机，请等它结束。"
+            "DEVICE_CONTROL_PAUSED" -> "手机操作已暂停，请先恢复。"
+            "FORM_PERMISSION" -> "请在系统无障碍设置中开启鲸鱼助手。"
+            "FORM_LOCKED" -> "请先点亮屏幕并解锁。"
+            "FORM_SCOPE" -> "这次托付没有指定该应用，请说明应用全名。"
+            "FORM_APP_DENIED" -> "请在允许的应用中选中目标应用，并核对应用全名。"
+            "FORM_FOREGROUND" -> "目标应用不在前台，请切回要操作的页面。"
+            "FORM_LAUNCH" -> "没能打开目标应用，请手动打开后继续。"
+            "FORM_NO_PAGE" -> "还没有可用的页面，请先查看目标应用。"
+            "FORM_TOO_LARGE" -> "当前页面内容太多，请先打开具体的填写页。"
+            "ACCESSIBILITY_SENSITIVE_WINDOW", "FORM_RESTRICTED" -> "这页有受保护的内容，请手动完成这一步。"
+            "ACCESSIBILITY_WINDOW_INCOMPLETE" -> "页面没有读完整，请等加载结束后继续。"
+            "FORM_UNSTABLE" -> "页面还在变化，请等加载完成或关闭弹窗后继续。"
+            "VERIFY_WRITE" -> "上一项填写结果还没确认，请检查原页面，我不会重复填写。"
+            else -> "这一步没完成，请核对当前页面和要操作的项目。"
+        }
+
         const val TOOL = "whale_form"
         fun targetsAllowed(names: JSONArray,targets: JSONArray): Boolean {
             val allowed = (0 until names.length()).map { names.opt(it) as? String }.filterNotNull()
@@ -536,37 +565,45 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     .put("continuation",continuation).toString(),dispatched)
         }
 
-        private fun service() = checkNotNull(DeepSeekAccessibilityService.current())
+        private fun service() = DeepSeekAccessibilityService.current() ?: throw ReadFailure("FORM_PERMISSION")
         private fun switch(app: Context,from: String,to: String,guard: () -> Unit) {
             guard()
             val foreground = service().rootInActiveWindow?.packageName?.toString()
-            check(!service().isLockedOrScreenOff() && foreground in setOf(from,to))
+            if (service().isLockedOrScreenOff()) throw ReadFailure("FORM_LOCKED")
+            if (foreground !in setOf(from,to)) throw ReadFailure("FORM_FOREGROUND")
             check(to == app.packageName || to in AccessibilityAutomationStore.allowedPackages(app) &&
                 VirtualScreenService.current?.state()?.optString("packageName") != to)
             if (foreground == to) return
             val args = JSONObject().put("packageName",to).toString()
-            check(WhaleNativeToolRegistry(app).execute("whale_phone_launch",args).ok)
+            if (!WhaleNativeToolRegistry(app).execute("whale_phone_launch",args).ok) throw ReadFailure("FORM_LAUNCH")
             repeat(20) {
                 Thread.sleep(125)
                 guard()
                 val now = service().rootInActiveWindow?.packageName?.toString()
                 if (now == to) return
-                check(now == null || now == from)
+                if (now != null && now != from) throw ReadFailure("FORM_FOREGROUND")
             }
-            error("launch unverified")
+            throw ReadFailure("FORM_LAUNCH")
         }
 
         private fun stable(pkg: String,guard: () -> Unit): JSONObject {
             var prior: String? = null
+            var reason = "FORM_UNSTABLE"
             val args = JSONObject().put("packageName",pkg).toString()
             repeat(10) {
                 Thread.sleep(145)
                 guard()
-                val raw = service().fastControl("formRead",args).takeIf { it.ok }?.text
+                val result = service().fastControl("formRead",args)
+                val raw = result.text.takeIf { result.ok }
+                reason = when (val code = result.errorCode) {
+                    "FORM_FOREGROUND", "ACCESSIBILITY_WINDOW_INCOMPLETE" -> code
+                    "FORM_STALE", null -> "FORM_UNSTABLE"
+                    else -> throw ReadFailure(code)
+                }
                 if (raw != null && raw == prior) return JSONObject(raw)
                 prior = raw
             }
-            error("unstable")
+            throw ReadFailure(reason)
         }
     }
 }

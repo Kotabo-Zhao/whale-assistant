@@ -92,7 +92,10 @@ internal class VocabularyRound(
         expected.set(null)
         val visited = mutableSetOf<String>()
         var count = 0
-        var frame = read()?.takeIf { it == initial } ?: return 0
+        // Revalidate the exact disclosed word, ordered choices and their control identities.
+        // A passive change outside the question must not invalidate an otherwise identical card.
+        val preview = Vocabulary.card(initial) ?: return 0
+        var frame = read()?.takeIf { Vocabulary.card(it) == preview } ?: return 0
         while (valid() && count < Vocabulary.LIMIT) {
             val card = Vocabulary.card(frame) ?: break
             if (!visited.add(card.word.lowercase())) break

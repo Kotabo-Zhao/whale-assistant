@@ -30,6 +30,23 @@ describe('WhaleChatScreen', () => {
     })
   })
 
+  it('opens study setup locally and only starts the guide after a tap', async () => {
+    const companionDashboard = vi.fn().mockResolvedValue({ ok: true, status: 'ready', active: false })
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()} />)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '帮我用百词斩自动学习' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    const button = await screen.findByRole('button', { name: '打开百词斩' })
+    expect(mockChat).not.toHaveBeenCalled()
+    expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'guideStart' }))
+    fireEvent.click(button)
+    await waitFor(() => expect(companionDashboard).toHaveBeenCalledWith({
+      operation: 'guideStart', study: true, mode: 'drive', voice: false,
+    }))
+    await waitFor(() => expect(input).toHaveValue(''))
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('renders welcome state and sends a native chat turn with tool receipt', async () => {
     render(
       <WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />,

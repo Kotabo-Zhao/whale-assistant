@@ -76,6 +76,64 @@ class VocabularyRoundTest {
     private fun make(mode: Mode = Mode.ASSIST) = GuideSession(mode, screen, true, { time }, direct, direct,
         { _, _ -> error("not a point request") }, events::add, round)
 
+    @Test fun homeOnlyProposesOneReviewedEntryAndNeverAnswersSelfRatings() {
+        current = Frame(window, "home", listOf(node(1,"单词本"), node(2,"会员"), node(3,"新学",true)),
+            admission = 6, practiceBlocked = true)
+        val session = make()
+        session.submit("用百词斩自动学单词")
+        assertEquals("新学", (events.last() as State.Marked).target.label)
+        session.confirmPractice()
+        assertTrue(actions.isEmpty())
+        current = current.copy(version = "banner", targets = current.targets + node(4,"学习提示"))
+        session.takeover(false, window.id)
+        assertTrue(events.last() is State.Marked)
+        afterAction = {
+            current = Frame(Window(Vocabulary.APP,35), "intro", listOf(node(1,"research"),
+                node(2,"重播发音",true),node(3,"没记住",true),node(4,"记住了",true)), admission = 6)
+        }
+        session.confirmClick()
+        session.submit("自动学习")
+        assertEquals(State.Recall, events.last())
+        session.confirmPractice()
+        session.confirmClick()
+        assertEquals(listOf("新学"), actions.map { it.label })
+        assertEquals(0, modelCalls)
+        current = question("researcher")
+        session.submit("百词斩背词")
+        assertTrue(events.last() is State.StudyPreview)
+        assertEquals(0, modelCalls)
+    }
+
+    @Test fun staleHomeButtonsAndManualTakeoverNeverReceiveATap() {
+        val entry = node(2, "新学", true)
+        val home = Frame(window, "home", listOf(node(1,"单词本"),entry), admission = 6)
+        for (changed in listOf(home.copy(admission = 7), home.copy(window = window.copy(id = 35)),
+            home.copy(targets = home.targets + entry.copy(ref = 3)),
+            home.copy(targets = listOf(home.targets.first(), entry.copy(box = Box(0, 5, 200, 40)))),
+            home.copy(targets = listOf(home.targets.first(), entry.copy(path = listOf(5)))))) {
+            current = home
+            make().apply { submit("背单词"); current = changed; confirmClick() }
+            assertTrue(events.last() is State.Rejected)
+        }
+        current = home
+        make().apply { submit("自动学习"); takeover(false,window.id,gesture = true); confirmClick() }
+        assertTrue(actions.isEmpty())
+        assertEquals(0, modelCalls)
+    }
+
+    @Test fun studyDoesNotGuessAnEntryOrAcceptCompoundInstructions() {
+        val home = Frame(window, "home", listOf(node(1,"计划设置"),node(2,"新学",true)), admission = 6)
+        for (frame in listOf(home.copy(window = Window("other.app",34)),
+            home.copy(targets = home.targets + node(3,"新学",true)), home.copy(targets = home.targets.drop(1)))) {
+            current = frame
+            make().apply { submit("自动学习"); confirmClick(); confirmPractice() }
+            assertEquals(State.NeedCard, events.last())
+        }
+        assertFalse(Vocabulary.requested("打开百词斩自动学习然后领取奖励"))
+        assertTrue(actions.isEmpty())
+        assertEquals(0, modelCalls)
+    }
+
     @Test fun onlyExplicitRequestsAndVerifiedFourChoiceCards() {
         assertTrue(Vocabulary.requested("帮我背单词"))
         assertFalse(Vocabulary.requested("背单词然后领取奖励"))
@@ -119,6 +177,27 @@ class VocabularyRoundTest {
         }
         assertEquals(0, modelCalls)
         assertTrue(actions.isEmpty())
+    }
+
+    @Test fun passiveCounterUpdatesPreserveTheSameQuestionButChangedChoicesDoNot() {
+        make().apply {
+            submit("背单词")
+            current = current.copy(version = "tick", targets = current.targets + node(8,"剩余时间"))
+            takeover(false, window.id)
+            confirmPractice()
+        }
+        assertEquals(1, modelCalls)
+        assertEquals(1, actions.size)
+        make().apply {
+            submit("背单词")
+            current = current.copy(targets = current.targets.map {
+                if (it.ref == 4) it.copy(label = "n. 学生") else it
+            })
+            takeover(false, window.id)
+            confirmPractice()
+        }
+        assertEquals(1, modelCalls)
+        assertEquals(1, actions.size)
     }
 
     @Test fun repeatedCardStopsAndOneConfirmationCannotRunTwice() {

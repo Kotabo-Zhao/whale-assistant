@@ -11,6 +11,9 @@ import org.json.JSONObject
 
 /** Private to entrust executors. Secondary displays require an active navigation lease. A ref is valid for one complete snapshot only. */
 internal object FormSurface {
+    private class FormTooLarge : Exception()
+    private class RestrictedField : Exception()
+
     fun access(service: DeepSeekAccessibilityService, operation: String, args: JSONObject): DeviceCommandResult {
         if (!args.has("display")) return inspect(service,operation,args) { true }
         val display = args.getInt("display")
@@ -23,24 +26,32 @@ internal object FormSurface {
     private fun inspect(service: DeepSeekAccessibilityService, operation: String, args: JSONObject,
                         valid: () -> Boolean): DeviceCommandResult {
         fun denied() = DeviceCommandResult(false,1,"页面已变化或无法核实目标",false,"FORM_STALE")
+        var refusal: DeviceCommandResult? = null
+        fun stop(code: String): AccessibilityNodeInfo? {
+            refusal = DeviceCommandResult(false,1,"无法读取表单",false,code)
+            return null
+        }
         val pkg = args.getString("packageName")
         fun root(): AccessibilityNodeInfo? {
-            if (service.isLockedOrScreenOff() || pkg == service.packageName ||
+            if (service.isLockedOrScreenOff()) return stop("FORM_LOCKED")
+            if (pkg == service.packageName ||
                 pkg == AccessibilityAutomationPolicy.SELF_PACKAGE || !AccessibilityAutomationPolicy.validPackage(pkg) ||
-                pkg !in AccessibilityAutomationStore.allowedPackages(service)) return null
+                pkg !in AccessibilityAutomationStore.allowedPackages(service)) return stop("FORM_APP_DENIED")
             val display = args.optInt("display")
             if (!valid()) return null
             val node = (if (display == 0) service.rootInActiveWindow else service.displayRootFor(display).root) ?: return null
-            if (node.packageName?.toString() != pkg || service.containsSensitiveWindow(node)) return null
+            if (node.packageName?.toString() != pkg) return stop("FORM_FOREGROUND")
+            val inspection = service.inspectWindow(node)
+            if (inspection != WindowInspection.SAFE) return stop(inspection.code)
             if (android.os.Build.VERSION.SDK_INT >= 30 && node.window?.displayId != display) return null
             return node
         }
-        val top = root() ?: return denied()
+        val top = root() ?: return refusal ?: denied()
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         val items = JSONArray()
         var count = 0
         fun walk(n: AccessibilityNodeInfo, path: String, depth: Int) {
-            require(++count <= 900 && depth <= 32 && n.childCount <= 150)
+            if (++count > 900 || depth > 32 || n.childCount > 150) throw FormTooLarge()
             if (n.windowId != top.windowId || n.packageName?.toString() != pkg || n.isPassword) return
             val bounds = Rect().also { n.getBoundsInScreen(it) }
             if (n.isVisibleToUser && !bounds.isEmpty) {
@@ -55,8 +66,9 @@ internal object FormSurface {
                     else -> ""
                 }
                 if (kind.isNotEmpty()) {
-                    require(items.length() < 120 && value.length <= 4096 &&
-                        !AccessibilityAutomationPolicy.containsSensitiveText(listOf(id,hint,desc,value).joinToString(" ")))
+                    if (items.length() >= 120 || value.length > 4096) throw FormTooLarge()
+                    val combined = listOf(id,hint,desc,value).joinToString(" ")
+                    if (AccessibilityAutomationPolicy.containsSensitiveText(combined)) throw RestrictedField()
                     items.put(JSONObject().put("ref",nodes.size).put("kind",kind).put("value",value)
                         .put("label",desc.ifBlank { hint }).put("id",id).put("path",path)
                         .put("bounds",bounds.flattenToString()).put("class",n.className?.toString()))
@@ -65,7 +77,13 @@ internal object FormSurface {
             }
             for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it,"$path/$i",depth+1) }
         }
-        walk(top,"",0)
+        try {
+            walk(top,"",0)
+        } catch (_: FormTooLarge) {
+            return DeviceCommandResult(false,1,"请先进入具体表单页面",false,"FORM_TOO_LARGE")
+        } catch (_: RestrictedField) {
+            return DeviceCommandResult(false,1,"表单含受保护的内容",false,"FORM_RESTRICTED")
+        }
         if (items.length() == 0) return denied()
         val page = JSONObject().put("packageName",pkg).put("window",top.windowId).put("items",items)
         if (args.has("display")) page.put("display",args.getInt("display")).put("session",args.getString("session"))

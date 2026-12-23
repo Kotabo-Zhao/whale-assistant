@@ -1,6 +1,7 @@
 import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { WhaleDesk } from './WhaleDesk'
+import { studyRequest } from '../personal/studyRequest'
 import { GuideSetup } from '../personal/GuideSetup'
 import { ChatWelcome } from '../personal/ChatWelcome'
 import { invalidateDayBook } from '../personal/useDayBook'
@@ -464,7 +465,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [cancelStalled, setCancelStalled] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [sessionsOpen, setSessionsOpen] = useState(false)
-  const [guideOpen, setGuideOpen] = useState(false)
+  const [guideOpen, setGuideOpen] = useState<boolean | 'study'>(false)
   const [savingLocal, setSavingLocal] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [nickname, setNickname] = useState(readName)
@@ -533,7 +534,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
-  const anyOverlayOpen = guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
+  const anyOverlayOpen = !!guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const activeRequestRef = useRef<string | null>(null)
   const quickTaskActiveRef = useRef(false)
@@ -1339,6 +1340,12 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     const targetSessionId = currentSession.id
     const plain = (!options || options.composer) && !sending && !isProject && !attachedImages.length && !attachedDocs.length
     if (plain && (!input.trim() || input.trim() === baseText)) {
+      if (studyRequest(baseText)) {
+        setSlashOpen(false)
+        inputRef.current?.blur()
+        setGuideOpen('study')
+        return
+      }
       const draft = localDraft(baseText, Date.now())
       if (draft) {
         if (!input.trim()) setInput(baseText)
@@ -1829,8 +1836,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
 
   return (
     <section className="whale-chat-screen" data-greeting={greeting} aria-label={t('鲸鱼助手对话')}>
-      {isVisible && guideOpen && <Sheet title={en ? 'On screen' : '随行助手'} manageBack={false} onClose={() => setGuideOpen(false)}>
-        <GuideSetup bridge={bridge} onNavigate={onNavigate} onClose={() => setGuideOpen(false)}/>
+      {isVisible && guideOpen && <Sheet title={guideOpen === 'study' ? (en ? 'Baicizhan' : '百词斩背词') : (en ? 'On screen' : '随行助手')} manageBack={false} onClose={() => setGuideOpen(false)}>
+        <GuideSetup bridge={bridge} onNavigate={onNavigate} study={guideOpen === 'study'} onClose={() => {
+          if (guideOpen === 'study' && studyRequest(input)) setInput('')
+          setGuideOpen(false)
+        }}/>
       </Sheet>}
       {isVisible && review && review.session === currentSession.id && <ChatLocalReview bridge={bridge}
         draft={review.draft} onBusy={setSavingLocal} onClose={() => setReview(null)}

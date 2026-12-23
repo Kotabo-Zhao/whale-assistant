@@ -46,6 +46,7 @@ internal class GuideSession(
         data object CannotShare : State
         data object PracticeOff : State
         data object NeedCard : State
+        data object Recall : State
         data class StudyPreview(val card: Vocabulary.Card) : State
         data class Studying(val number: Int, val line: String, val target: Target?) : State
         data class Studied(val count: Int) : State
@@ -63,6 +64,7 @@ internal class GuideSession(
     private val network = AtomicReference<RunControl?>()
     @Volatile private var active = true
     private var approval: Proposal? = null
+    private var reviewingEntry = false
     private var sharing: Request? = null
     private var scroll: LastScroll? = null
     private var lastFrame: Frame? = null
@@ -82,6 +84,7 @@ internal class GuideSession(
         practicing = false
         practiceRequest = null
         approval = null
+        reviewingEntry = false
         sharing = null
         lastFrame = null
         activePreview = false
@@ -120,6 +123,9 @@ internal class GuideSession(
             display(State.Rejected(Reason.STALE))
             return
         }
+        // Home banners and counters refresh frequently. Entries and cards are re-read on confirmation.
+        // User gestures, focus changes and every ordinary preview still revoke immediately.
+        if ((reviewingEntry || practiceRequest != null) && !transition && !gesture) return
         if (transition) scroll = null
         if (transition || (activePreview && lastFrame?.window?.id == changedWindow)) {
             val pending = activePreview || working
@@ -151,7 +157,8 @@ internal class GuideSession(
         main.execute { if (valid(ticket)) block() }
     }
 
-    private fun show(ticket: Long, frame: Frame, target: Target, review: Boolean) = post(ticket) {
+    private fun show(ticket: Long, frame: Frame, target: Target, review: Boolean, studyEntry: Boolean = false) = post(ticket) {
+        reviewingEntry = studyEntry
         lastFrame = frame
         activePreview = true
         if (review) approval = Proposal(frame, target, clock())
@@ -193,6 +200,7 @@ internal class GuideSession(
     /** The confirmation button consumes the only live proposal before any async work. */
     fun confirmClick() {
         val proposal = approval ?: return
+        val checkEntry = reviewingEntry
         val ticket = invalidate()
         if (!proposal.valid(proposal.frame, mode, clock())) {
             display(State.Rejected(Reason.STALE))
@@ -200,7 +208,12 @@ internal class GuideSession(
         }
         display(State.Looking)
         run(ticket) { valid ->
-            dispatch(ticket, proposal.frame, Resolution.Review(proposal.target), proposal, valid)
+            val checked = if (checkEntry) Vocabulary.refreshEntry(proposal, screen.read(valid), clock()) else proposal
+            if (checked == null) {
+                post(ticket) { display(State.Rejected(Reason.STALE)) }
+                return@run
+            }
+            dispatch(ticket, checked.frame, Resolution.Review(checked.target), checked, valid)
         }
     }
 
@@ -253,8 +266,15 @@ internal class GuideSession(
             val frame = screen.read(valid)
             val card = Vocabulary.card(frame)
             post(ticket) {
-                if (card == null) display(State.NeedCard)
-                else {
+                if (card == null) {
+                    val entry = Vocabulary.entry(frame)
+                    if (Vocabulary.recall(frame)) display(State.Recall)
+                    else if (entry != null) {
+                        val result = FreefallProtocol.resolve(frame, Intent.Find(entry, true), mode, null, clock(), partialSupported)
+                        if (result is Resolution.Review) show(ticket, frame, result.target, true, studyEntry = true)
+                        else display(State.NeedCard)
+                    } else display(State.NeedCard)
+                } else {
                     lastFrame = frame
                     activePreview = true
                     practiceRequest = PracticeRequest(frame, clock())

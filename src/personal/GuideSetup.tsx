@@ -5,7 +5,8 @@ import type { AppView } from '../ui/appNavigation'
 import type { RuntimeBridge } from '../platform/types'
 import { GuideApps } from './GuideApps'
 
-export function GuideSetup({ bridge, onNavigate, onClose }: {
+export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
+  study?: boolean
   bridge: RuntimeBridge; onNavigate: (view: AppView) => void; onClose: () => void
 }) {
   const en = useLanguage() === 'en'
@@ -25,14 +26,14 @@ export function GuideSetup({ bridge, onNavigate, onClose }: {
   const read = useCallback(() => {
     if (document.hidden) return
     const ticket = ++version.current
-    void bridge.companionDashboard({ operation: 'guideStatus' }).then(result => {
+    void bridge.companionDashboard({ operation: 'guideStatus', study }).then(result => {
       if (ticket !== version.current) return
       setStatus(typeof result.status === 'string' ? result.status : 'unavailable')
       setActive(result.active === true)
       setSelf(typeof result.self === 'string' ? result.self : '')
       setCount(Number(result.allowed || 0))
     }).catch(() => { if (ticket === version.current) setStatus('unavailable') })
-  }, [bridge])
+  }, [bridge, study])
   useEffect(() => {
     mounted.current = true
     read()
@@ -57,9 +58,10 @@ export function GuideSetup({ bridge, onNavigate, onClose }: {
       }
       if (!mounted.current) return
       const result = await bridge.companionDashboard(stop ? { operation: 'guideStop' }
-        : { operation: 'guideStart', mode: assist ? 'drive' : 'guide', voice })
+        : { operation: 'guideStart', mode: assist || study ? 'drive' : 'guide', voice, study })
       if (!result.ok) throw new Error()
-      if (mounted.current) onClose()
+      if (mounted.current && stop && study) read()
+      else if (mounted.current) onClose()
       else if (!stop) await bridge.companionDashboard({ operation: 'guideStop' })
     } catch {
       if (!mounted.current) return
@@ -80,9 +82,18 @@ export function GuideSetup({ bridge, onNavigate, onClose }: {
     </> : status === 'permission' ? <>
       <p>{en ? 'To find buttons in other apps, enable Whale in Accessibility. Then choose which apps it can see.' : '想让小鲸帮你找按钮，先到系统无障碍设置里开启鲸鱼助手，再回来选择允许的应用。'}</p>
       <button type="button" className="tide-cta" onClick={openSettings}><Hand size={18}/>{en ? 'Open Accessibility' : '去系统设置'}</button>
+    </> : status === 'missing' && study ? <>
+      <p>{en ? 'Install Baicizhan first.' : '没找到百词斩，请先确认已安装。'}</p>
+    </> : status === 'packages' && study ? <>
+      <p>{en ? 'Select Baicizhan to enable study assistance.' : '请先在允许的应用中选中百词斩。'}</p>
+      <button type="button" className="tide-cta" onClick={() => choose(true)}>{en ? 'Choose apps' : '选择百词斩'}</button>
     </> : status === 'packages' ? <>
       <p>{en ? 'Where can Whale help? Only apps you choose will be available.' : '想让小鲸在哪儿帮忙？随行助手只在你选过的应用里工作。'}</p>
       <button type="button" className="tide-cta" onClick={() => choose(true)}>{en ? 'Choose apps' : '选择允许的应用'}</button>
+    </> : status === 'ready' && study ? <>
+      <p>{en ? 'Tap the floating Study button in Baicizhan. Review the entry or start up to 5 multiple-choice cards. You decide which words you remember.' : '进入百词斩后点悬浮的「背词」。四选一练习确认后最多示范 5 题，记没记住由你自己选。'}</p>
+      <button type="button" className="tide-cta" disabled={pending} onClick={() => void run(false)}>
+        <Compass size={18}/>{en ? 'Open Baicizhan' : '打开百词斩'}</button>
     </> : status === 'ready' ? <>
       <p>{en ? 'Switch apps, tap the compass and type “find Search”. By default Whale only highlights the button.' : '切换应用后点悬浮指南针，输入“指出搜索”。默认只标出位置，方便你自己点。'}</p>
       <label className="tide-switch">

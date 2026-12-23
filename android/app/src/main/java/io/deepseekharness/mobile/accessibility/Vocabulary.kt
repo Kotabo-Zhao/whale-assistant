@@ -18,7 +18,35 @@ internal object Vocabulary {
         """(?:请)?(?:帮我|小鲸)?(?:示范背单词|演示背单词|示范学单词|学单词|自己学单词|示范背词|自动背单词|背单词|连续背词|study words)[!！。]?""",
         RegexOption.IGNORE_CASE,
     )
-    fun requested(text: String) = start.matches(text.trim())
+    private val namedStudy = Regex(
+        """(?:请)?(?:帮我)?(?:打开|使用|用|在|去)?百词斩(?:上|里)?[，,]?(?:帮我)?(?:开始|继续)?(?:自动|自己|自主|连续)?(?:学习|学|背诵|背|复习|练习)(?:单词|词汇|词)?[!！。]?""",
+    )
+    fun requested(text: String) = start.matches(text.trim()) || namedStudy.matches(FreefallProtocol.normalize(text)) ||
+        text.trim() in setOf("自动学习", "自动学单词", "自动背词")
+
+    fun recall(frame: Frame): Boolean = eligible(frame) &&
+        listOf("记住了", "没记住").all { label -> frame.targets.count { it.canPress && it.label == label } == 1 } &&
+        frame.targets.any { it.label in studyCues }
+
+    // A home page may advertise membership. It is never an answer card. Offer only
+    // the ordinary single-click review for a unique, independently checked study entry.
+    fun entry(frame: Frame): String? {
+        if (frame.window.app != APP || frame.targets.none { it.label in setOf("单词本", "计划设置", "记忆曲线") }) return null
+        return frame.targets.singleOrNull { it.canPress && it.label in setOf("新学", "开始学习", "继续学习") }?.label
+    }
+    fun refreshEntry(original: FreefallProtocol.Proposal, current: Frame, now: Long): FreefallProtocol.Proposal? {
+        val prior = original.frame
+        val name = original.target.label
+        if (prior.window != current.window || prior.admission != current.admission ||
+            entry(prior) != name || entry(current) != name ||
+            !original.valid(prior, FreefallProtocol.Mode.ASSIST, now)) return null
+        val resolved = FreefallProtocol.resolve(current, FreefallProtocol.Intent.Find(name, true),
+            FreefallProtocol.Mode.ASSIST, null, now, false) as? FreefallProtocol.Resolution.Review ?: return null
+        // The sequential ref can change when passive text is inserted. Identity cannot.
+        if (resolved.target.copy(ref = original.target.ref) != original.target) return null
+        return original.copy(frame = current, target = resolved.target)
+    }
+
     private val english = Regex("""[A-Za-z]{2,17}""")
     private val reading = Regex("""[（(]读作/[a-z\u0250-\u02ffːˈˌ. ]{1,25}/[）)]""")
     fun clean(text: String) = reading.replace(text, "").trim()

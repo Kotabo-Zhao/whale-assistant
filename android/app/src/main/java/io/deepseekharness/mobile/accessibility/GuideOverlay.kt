@@ -58,6 +58,7 @@ internal class GuideOverlay(
     private val onClosed: (GuideOverlay) -> Unit,
     private val type: Int = Window.TYPE_ACCESSIBILITY_OVERLAY,
     private val windowToken: IBinder? = null,
+    private val studyOnly: Boolean = false,
     private val study: ((Vocabulary.Card, WhaleNativeAgentEngine.RunControl) -> Vocabulary.Answer?)? = null,
     locate: (FreefallProtocol.Share, WhaleNativeAgentEngine.RunControl) -> FreefallProtocol.Intent.Element? =
         { share, control -> WhaleNativeAgentEngine(host).guidePoint(share, control) },
@@ -253,6 +254,16 @@ internal class GuideOverlay(
     private fun bubble() {
         if (closed) return
         voice.cancel()
+        if (studyOnly) {
+            val studyButton = action(say("背词", "Study"), true) { session.submit("背单词") }.apply {
+                setPadding(0, 0, 0, 0)
+                contentDescription = say("背词，长按停止", "Study. Hold to stop.")
+                setOnLongClickListener { stop(); true }
+            }
+            draggable(studyButton)
+            mount(studyButton, small = true)
+            return
+        }
         val icon = GuideCompass(context).apply {
             contentDescription = say("打开随行助手，长按停止", "Open guide. Hold to stop.")
             background = shape(blue, 24)
@@ -476,15 +487,17 @@ internal class GuideOverlay(
             State.Asking -> say("正在找入口…", "Finding the right button…")
             State.Checking -> say("正在看结果…", "Checking…")
             State.Unchanged -> say("页面没变化，已停下。", "No visible change. Stopped.")
-            State.Unchecked -> say("没能确认变化，请看一下。", "Couldn’t verify the result. Please check.")
+            State.Unchecked -> if (studyOnly) say("请看新页面，准备好后再点背词。", "Check the page, then tap Study.") else say("没能确认变化，请看一下。", "Couldn’t verify the result. Please check.")
             State.Clicked -> say("点击后页面有变化", "Page changed after the tap")
             State.Scrolled -> say("翻好了", "Scrolled")
             State.Sensitive -> say("这一步涉及敏感信息，请手动完成。", "This step needs you to handle it privately.")
             State.Incomplete -> say("页面没读完整，等它稳定后再试。", "Wait for the page to settle and try again.")
-            State.Unavailable -> say("请先打开已允许的应用。", "Open an approved app first.")
+            State.Unavailable -> if (studyOnly) say("请先回到百词斩，关闭弹窗后再点背词。", "Return to Baicizhan and dismiss any pop-ups.")
+                else say("请先打开已允许的应用。", "Open an approved app first.")
             State.NoConnection -> say("暂时无法连接，请稍后再试。", "Couldn’t connect. Please try later.")
             State.CannotShare -> say("有些内容不适合分享，请自己操作。", "Please handle this privately.")
             State.PracticeOff -> say("背词示范需要先允许点击。", "Enable reviewed taps to practice.")
+            State.Recall -> say("这页由你选「记住了」或「没记住」。到四选一时再点背词。", "Choose what you remember. Tap Study on a four-choice card.")
             State.NeedCard -> say("请先打开百词斩的英文选四个中文释义练习。", "Open a Baicizhan word with four Chinese choices.")
             is State.StudyPreview -> say("从「${state.card.word}」开始示范？", "Start with “${state.card.word}”?")
             is State.Studying -> "${state.number} / ${Vocabulary.LIMIT}  ·  ${state.line}"
@@ -546,6 +559,7 @@ internal class GuideOverlay(
                         trailing(action(say("先看看", "Preview"), true) { session.preview(state.question) })
                     state is State.Preview ->
                         trailing(action(say("仅这一次", "Share once"), true) { session.confirmShare() })
+                    studyOnly && !busy -> trailing(action(say("重看", "Check"), true) { session.submit("背单词") })
                     !busy -> trailing(action(say("继续", "Next"), true) { session.clear(); edit("") })
                 }
             })

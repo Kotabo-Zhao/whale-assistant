@@ -10,6 +10,14 @@ class EntrustFormsTest {
         .put("window",window).put("items",JSONArray().put(JSONObject().put("kind",kind).put("value",value)
             .put("path","/0/1").put("id","a").put("class","editable")))
 
+    @Test fun failuresExplainWhichStepNeedsAttentionWithoutExposingInput() {
+        val codes = listOf("FORM_PERMISSION","FORM_LOCKED","FORM_SCOPE","FORM_APP_DENIED","FORM_FOREGROUND",
+            "FORM_TOO_LARGE","ACCESSIBILITY_SENSITIVE_WINDOW","ACCESSIBILITY_WINDOW_INCOMPLETE","FORM_UNSTABLE","VERIFY_WRITE")
+        assertEquals(codes.size, codes.map(EntrustForms::failureMessage).distinct().size)
+        assertTrue(EntrustForms.failureMessage("VERIFY_WRITE").contains("不会重复"))
+        assertFalse(EntrustForms.failureMessage("private detail").contains("private"))
+    }
+
     @Test fun restrictsAppsToCurrentRequest() {
         val apps = JSONArray().put("甲").put("乙")
         assertTrue(EntrustForms.authorized(apps,"把甲的内容填到乙"))
