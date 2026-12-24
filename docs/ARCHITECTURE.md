@@ -1,6 +1,6 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`1.0.6`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`1.0.7`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 

@@ -34,19 +34,6 @@ internal object Vocabulary {
         if (frame.window.app != APP || frame.targets.none { it.label in setOf("单词本", "计划设置", "记忆曲线") }) return null
         return frame.targets.singleOrNull { it.canPress && it.label in setOf("新学", "开始学习", "继续学习") }?.label
     }
-    fun refreshEntry(original: FreefallProtocol.Proposal, current: Frame, now: Long): FreefallProtocol.Proposal? {
-        val prior = original.frame
-        val name = original.target.label
-        if (prior.window != current.window || prior.admission != current.admission ||
-            entry(prior) != name || entry(current) != name ||
-            !original.valid(prior, FreefallProtocol.Mode.ASSIST, now)) return null
-        val resolved = FreefallProtocol.resolve(current, FreefallProtocol.Intent.Find(name, true),
-            FreefallProtocol.Mode.ASSIST, null, now, false) as? FreefallProtocol.Resolution.Review ?: return null
-        // The sequential ref can change when passive text is inserted. Identity cannot.
-        if (resolved.target.copy(ref = original.target.ref) != original.target) return null
-        return original.copy(frame = current, target = resolved.target)
-    }
-
     private val english = Regex("""[A-Za-z]{2,17}""")
     private val reading = Regex("""[（(]读作/[a-z\u0250-\u02ffːˈˌ. ]{1,25}/[）)]""")
     fun clean(text: String) = reading.replace(text, "").trim()

@@ -1,5 +1,7 @@
 package io.deepseekharness.mobile.companion
 
+import io.deepseekharness.mobile.accessibility.PageContinuity
+import io.deepseekharness.mobile.accessibility.PageContinuity.ReadFailure
 import android.content.Context
 import io.deepseekharness.mobile.DeviceControlState
 import io.deepseekharness.mobile.accessibility.AccessibilityAutomationPolicy
@@ -136,7 +138,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     if (unique && score.trusted) put("recommended",true)
                     if (unique && score.reason.isNotBlank()) put("failed",score.reason)
                 }.put("ref","n$i").put("kind",item.getString("kind"))
-                    .put("tried",snapshot.getString("seal") to item.optString("label") in visited)
+                    .put("tried",PageContinuity.key(snapshot) to item.optString("label") in visited)
                     .put("label",item.optString("label")).put("forward",item.optBoolean("forward"))
                     .put("backward",item.optBoolean("backward")))
             }
@@ -149,7 +151,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
         val verified = run.reconcile(snapshot)
         return JSONObject().put("status",status).put("page",revision).put("app",label)
             .put("verifiedRefs",verified).put("unverifiedWrite",run.uncertain)
-            .put("canReturn",parents.lastOrNull()?.first == snapshot.getString("seal") && !run.uncertain)
+            .put("canReturn",parents.lastOrNull()?.first == PageContinuity.key(snapshot) && !run.uncertain)
             .put("controls",controls).put("navigation",nav)
     }
 
@@ -220,10 +222,14 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     inspect(a.getString("app"))
                     return@foregroundRoute outcome("已查看$label",true,show(stable(active,::guard),"observed"))
                 }
-                val before = page ?: throw ReadFailure("FORM_NO_PAGE")
+                val before = page ?: run {
+                    if (label.isBlank() || active == app.packageName || op == "commit") throw ReadFailure("FORM_NO_PAGE")
+                    return@foregroundRoute outcome("页面已重新读取，请按最新内容定位",false,show(stable(active,::guard),"replan"))
+                }
                 val current = stable(active,::guard)
                 if (a.optInt("page",-1) != revision ||
-                    (op !in setOf("apply","fill","append") && before.getString("seal") != current.getString("seal")))
+                    (op == "commit" && before.getString("seal") != current.getString("seal")) ||
+                    (op !in setOf("apply","fill","append","commit") && PageContinuity.key(before) != PageContinuity.key(current)))
                     return@foregroundRoute outcome("页面已更新，重新定位",false,show(current,"replan"))
                 val ref = a.optString("ref")
                 guard()
@@ -236,22 +242,27 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     return@foregroundRoute outcome(if (hit) "已定位入口" else "需换入口查找",hit,report.put("located",found))
                 }
                 if (op in setOf("enter","forward","backward","return")) {
-                    val raw = requireNotNull(navigation)
+                    fun relocate() = outcome("入口已更新，重新定位",false,show(current,"replan"))
+                    val raw = navigation ?: return@foregroundRoute relocate()
                     val back = op == "return"
                     val parent = parents.lastOrNull()
                     val index = if (back) {
-                        check(!run.uncertain && parent?.first == before.getString("seal"))
+                        check(!run.uncertain && parent?.first == PageContinuity.key(before))
                         -1
                     } else {
-                        require(ref.startsWith("n"))
-                        ref.drop(1).toInt()
+                        val i = ref.takeIf { it.startsWith("n") }?.drop(1)?.toIntOrNull()
+                            ?: return@foregroundRoute relocate()
+                        val item = JSONObject(raw).getJSONArray("items").optJSONObject(i)
+                            ?: return@foregroundRoute relocate()
+                        if (if (op == "enter") item.optString("kind") != "entry" else !item.optBoolean(op))
+                            return@foregroundRoute relocate()
+                        i
                     }
-                    val seal = before.getString("seal")
+                    val seal = PageContinuity.key(before)
                     val command = JSONObject().put("packageName",active).put("expected",raw)
                         .put("browse",when (op) { "enter" -> "open"; "return" -> "back"; else -> op }).put("ref",index)
                     if (op == "enter") {
                         val entry = JSONObject(raw).getJSONArray("items").getJSONObject(index)
-                        require(entry.getString("kind") == "entry")
                         if (!visited.add(seal to entry.getString("label")))
                             return@foregroundRoute outcome("已尝试过这个入口",false,show(before,"alternate_needed"))
                     }
@@ -265,9 +276,9 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     if (back) parents.removeAt(parents.lastIndex)
                     val result = service().fastControl("navigationSelect",command.toString())
                     val after = stable(active,::guard)
-                    var moved = result.ok && after.getString("seal") != seal
+                    var moved = result.ok && PageContinuity.key(after) != PageContinuity.key(before)
                     if (moved && op == "enter") {
-                        parents.add(after.getString("seal") to entries(raw))
+                        parents.add(PageContinuity.key(after) to entries(raw))
                         trail.add(edge)
                     } else if (!moved && result.ok) experience.recordAll(edge,"no_change")
                     if (back && moved && trail.isNotEmpty()) {
@@ -333,7 +344,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
                     val old = snapshot.getJSONArray("items").getJSONObject(mapped).getString("value")
                     if (old != target) {
                         val command = JSONObject().put("packageName",active).put("seal",snapshot.getString("seal"))
-                            .put("ref",mapped).put("text",target)
+                            .put("readSeal",PageContinuity.key(snapshot)).put("ref",mapped).put("text",target)
                         val mark = EntrustRecovery.mark(snapshot,mapped,target,label)
                         guard()
                         parents.clear()
@@ -388,8 +399,6 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
         }
     }
 
-    private class ReadFailure(val reason: String) : Exception()
-
     companion object {
         fun failureMessage(reason: String) = when (reason) {
             "DEVICE_CONTROL_BUSY" -> "另一项任务正在操作手机，请等它结束。"
@@ -403,6 +412,7 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
             "FORM_NO_PAGE" -> "还没有可用的页面，请先查看目标应用。"
             "FORM_TOO_LARGE" -> "当前页面内容太多，请先打开具体的填写页。"
             "ACCESSIBILITY_SENSITIVE_WINDOW", "FORM_RESTRICTED" -> "这页有受保护的内容，请手动完成这一步。"
+            "ACCESSIBILITY_WINDOW_UNAVAILABLE" -> "暂时读不到当前窗口，请确认应用已打开。"
             "ACCESSIBILITY_WINDOW_INCOMPLETE" -> "页面没有读完整，请等加载结束后继续。"
             "FORM_UNSTABLE" -> "页面还在变化，请等加载完成或关闭弹窗后继续。"
             "VERIFY_WRITE" -> "上一项填写结果还没确认，请检查原页面，我不会重复填写。"
@@ -568,7 +578,14 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
         private fun service() = DeepSeekAccessibilityService.current() ?: throw ReadFailure("FORM_PERMISSION")
         private fun switch(app: Context,from: String,to: String,guard: () -> Unit) {
             guard()
-            val foreground = service().rootInActiveWindow?.packageName?.toString()
+            var foreground = service().rootInActiveWindow?.packageName?.toString()
+            // A missing root during an activity transition is not evidence of another app.
+            for (attempt in 1..4) {
+                if (foreground != null || service().isLockedOrScreenOff()) break
+                Thread.sleep(100)
+                guard()
+                foreground = service().rootInActiveWindow?.packageName?.toString()
+            }
             if (service().isLockedOrScreenOff()) throw ReadFailure("FORM_LOCKED")
             if (foreground !in setOf(from,to)) throw ReadFailure("FORM_FOREGROUND")
             check(to == app.packageName || to in AccessibilityAutomationStore.allowedPackages(app) &&
@@ -587,23 +604,8 @@ internal class EntrustForms(private val app: Context, private val run: EntrustEx
         }
 
         private fun stable(pkg: String,guard: () -> Unit): JSONObject {
-            var prior: String? = null
-            var reason = "FORM_UNSTABLE"
             val args = JSONObject().put("packageName",pkg).toString()
-            repeat(10) {
-                Thread.sleep(145)
-                guard()
-                val result = service().fastControl("formRead",args)
-                val raw = result.text.takeIf { result.ok }
-                reason = when (val code = result.errorCode) {
-                    "FORM_FOREGROUND", "ACCESSIBILITY_WINDOW_INCOMPLETE" -> code
-                    "FORM_STALE", null -> "FORM_UNSTABLE"
-                    else -> throw ReadFailure(code)
-                }
-                if (raw != null && raw == prior) return JSONObject(raw)
-                prior = raw
-            }
-            throw ReadFailure(reason)
+            return PageContinuity.awaitStable(guard) { service().fastControl("formRead",args) }
         }
     }
 }

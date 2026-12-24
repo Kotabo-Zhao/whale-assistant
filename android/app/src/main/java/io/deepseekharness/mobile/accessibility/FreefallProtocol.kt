@@ -35,17 +35,23 @@ internal object FreefallProtocol {
         val window: Window, val version: String, val targets: List<Target>,
         val scroll: ScrollArea? = null, val admission: Long = 0,
         val practiceBlocked: Boolean = false,
+        // Present only after a complete, guarded native scan. Never supplied by the model.
+        val controlVersion: String = "",
     )
     /** A time label changing elsewhere is not evidence that the requested list moved. */
     fun moved(before: Frame, after: Frame, action: Resolution): Boolean {
         if (before.window != after.window || before.admission != after.admission) return false
-        if (action is Resolution.Review) return before.version != after.version
+        if (action is Resolution.Review) {
+            if (before.controlVersion.isEmpty()) return before.version != after.version
+            // A banner can change between the review and dispatch. It is not proof of a click.
+            return after.controlVersion.isNotEmpty() && before.controlVersion != after.controlVersion
+        }
         if (action !is Resolution.Move) return false
         val area = action.area
         fun within(frame: Frame) = frame.targets.asSequence()
             .filter { it.path.take(area.path.size) == area.path && it.box.top < area.box.bottom &&
                 it.box.bottom > area.box.top && it.box.left < area.box.right && it.box.right > area.box.left }
-            .map { it.label to it.box }.toList()
+            .map { (if (it.canPress) it.label else PageContinuity.passive(it.label)) to it.box }.toList()
         val old = within(before)
         val fresh = within(after)
         return fresh.isNotEmpty() && old != fresh
@@ -210,7 +216,21 @@ internal object FreefallProtocol {
         return Resolution.Review(target)
     }
 
-    data class Proposal(val frame: Frame, val target: Target, val started: Long) {
+    data class Proposal(val frame: Frame, val target: Target, val started: Long, val userReviewed: Boolean = false) {
+        /** Re-read a reviewed control without inheriting the old numeric ref or extending its lifetime. */
+        fun refresh(current: Frame, mode: Mode, now: Long): Proposal? {
+            if (!valid(frame, mode, now)) return null
+            if (current == frame) return this
+            if (frame.window != current.window || frame.admission != current.admission ||
+                frame.controlVersion.isEmpty() || frame.controlVersion != current.controlVersion ||
+                frame.scroll != current.scroll || frame.practiceBlocked != current.practiceBlocked) return null
+            val intent = Intent.Find(target.label, true)
+            val live = resolve(current, intent, mode, null, now, false) as? Resolution.Review ?: return null
+            if (live.target.copy(ref = target.ref) != target ||
+                frame.targets.count { normalize(it.label) == normalize(target.label) } != 1) return null
+            return copy(frame = current, target = live.target)
+        }
+
         fun valid(current: Frame, mode: Mode, now: Long) =
             mode == Mode.ASSIST && now - started in 0..REVIEW_MS && current == frame &&
                 target.canPress && target in current.targets && sharable(target.label, 60)

@@ -4,7 +4,6 @@ import android.graphics.Rect
 import android.os.Bundle
 import android.view.accessibility.AccessibilityNodeInfo
 import io.deepseekharness.mobile.DeviceControlState
-import io.deepseekharness.mobile.companion.CompanionKnowledgeWrite
 import io.deepseekharness.mobile.shizuku.DeviceCommandResult
 import org.json.JSONArray
 import org.json.JSONObject
@@ -49,6 +48,7 @@ internal object FormSurface {
         val top = root() ?: return refusal ?: denied()
         val nodes = mutableListOf<AccessibilityNodeInfo>()
         val items = JSONArray()
+        val omitted = JSONArray()
         var count = 0
         fun walk(n: AccessibilityNodeInfo, path: String, depth: Int) {
             if (++count > 900 || depth > 32 || n.childCount > 150) throw FormTooLarge()
@@ -68,11 +68,20 @@ internal object FormSurface {
                 if (kind.isNotEmpty()) {
                     if (items.length() >= 120 || value.length > 4096) throw FormTooLarge()
                     val combined = listOf(id,hint,desc,value).joinToString(" ")
-                    if (AccessibilityAutomationPolicy.containsSensitiveText(combined)) throw RestrictedField()
-                    items.put(JSONObject().put("ref",nodes.size).put("kind",kind).put("value",value)
-                        .put("label",desc.ifBlank { hint }).put("id",id).put("path",path)
-                        .put("bounds",bounds.flattenToString()).put("class",n.className?.toString()))
-                    nodes.add(n)
+                    if (AccessibilityAutomationPolicy.containsOtherSensitiveText(combined)) throw RestrictedField()
+                    // A mention previously cleared by the guarded window scan is not an actionable form
+                    // item. Keep the surrounding controls available without exposing this label.
+                    if (!AccessibilityAutomationPolicy.containsSensitiveText(combined)) {
+                        items.put(JSONObject().put("ref",nodes.size).put("kind",kind).put("value",value)
+                            .put("label",desc.ifBlank { hint }).put("id",id).put("path",path)
+                            .put("interactive",n.isClickable || n.isLongClickable || n.isCheckable || n.isEditable)
+                            .put("bounds",bounds.flattenToString()).put("class",n.className?.toString()))
+                        nodes.add(n)
+                    } else {
+                        if (n.isEditable || listOf(id,hint,desc,value).none { "支付" in it }) throw RestrictedField()
+                        omitted.put(JSONArray().put(path).put(kind).put(id).put(hint).put(desc).put(value)
+                            .put(bounds.flattenToString()))
+                    }
                 }
             }
             for (i in 0 until n.childCount) n.getChild(i)?.let { walk(it,"$path/$i",depth+1) }
@@ -86,15 +95,17 @@ internal object FormSurface {
         }
         if (items.length() == 0) return denied()
         val page = JSONObject().put("packageName",pkg).put("window",top.windowId).put("items",items)
+        if (omitted.length() > 0) page.put("excludedRevision",
+            io.deepseekharness.mobile.companion.CompanionKnowledgeWrite.revision(omitted.toString()))
         if (args.has("display")) page.put("display",args.getInt("display")).put("session",args.getString("session"))
-        val seal = CompanionKnowledgeWrite.revision(page.toString())
-        if (operation == "formRead") return DeviceCommandResult(true,0,page.put("seal",seal).toString(),false,null)
-        if (seal != args.getString("seal")) return denied()
+        PageContinuity.inspect(page)
+        if (operation == "formRead") return DeviceCommandResult(true,0,page.toString(),false,null)
+        if (!PageContinuity.accepts(page,args,operation)) return denied()
         val ref = args.getInt("ref")
         val node = nodes.getOrNull(ref) ?: return denied()
         val item = items.getJSONObject(ref)
         if (root()?.windowId != top.windowId || !node.refresh() || !node.isVisibleToUser ||
-            node.isPassword || !node.isEnabled || node.windowId != top.windowId || node.packageName?.toString() != pkg ||
+            WindowContent.sensitiveTarget(node) || !node.isEnabled || node.windowId != top.windowId || node.packageName?.toString() != pkg ||
             node.contentDescription?.toString().orEmpty().ifBlank {
                 if (android.os.Build.VERSION.SDK_INT >= 26) node.hintText?.toString().orEmpty() else ""
             } != item.getString("label")) return denied()

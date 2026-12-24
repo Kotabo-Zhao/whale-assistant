@@ -123,9 +123,10 @@ internal class GuideSession(
             display(State.Rejected(Reason.STALE))
             return
         }
-        // Home banners and counters refresh frequently. Entries and cards are re-read on confirmation.
-        // User gestures, focus changes and every ordinary preview still revoke immediately.
-        if ((reviewingEntry || practiceRequest != null) && !transition && !gesture) return
+        // Passive redraws do not spend the user's approval. A fresh guarded scan is mandatory
+        // on confirmation. A gesture, focus change or manual intervention still revokes it.
+        if (!transition && !gesture && (practiceRequest != null ||
+                approval?.frame?.controlVersion?.isNotEmpty() == true)) return
         if (transition) scroll = null
         if (transition || (activePreview && lastFrame?.window?.id == changedWindow)) {
             val pending = activePreview || working
@@ -161,7 +162,7 @@ internal class GuideSession(
         reviewingEntry = studyEntry
         lastFrame = frame
         activePreview = true
-        if (review) approval = Proposal(frame, target, clock())
+        if (review) approval = Proposal(frame, target, clock(), userReviewed = true)
         display(State.Marked(target, review))
     }
 
@@ -208,8 +209,9 @@ internal class GuideSession(
         }
         display(State.Looking)
         run(ticket) { valid ->
-            val checked = if (checkEntry) Vocabulary.refreshEntry(proposal, screen.read(valid), clock()) else proposal
-            if (checked == null) {
+            val checked = if (proposal.frame.controlVersion.isNotEmpty())
+                proposal.refresh(screen.read(valid), mode, clock()) else proposal
+            if (checked == null || checkEntry && Vocabulary.entry(checked.frame) != checked.target.label) {
                 post(ticket) { display(State.Rejected(Reason.STALE)) }
                 return@run
             }

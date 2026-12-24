@@ -17,6 +17,7 @@ internal class FreefallElementTable(
     private val height: Int,
     private val at: Long,
     val elements: List<CompactElement>,
+    private val complete: Boolean = true,
 ) {
     fun fresh(
         window: Window,
@@ -33,11 +34,29 @@ internal class FreefallElementTable(
         height: Int,
         now: Long,
         visible: List<CompactElement>,
+        liveComplete: Boolean = true,
     ): CompactElement? {
         if (!fresh(window, width, height, now) || ref !in 1..elements.size) return null
         val original = elements[ref - 1].takeIf { it.ref == ref } ?: return null
-        val live = visible.getOrNull(ref - 1) ?: return null
-        if (live != original || live.left < 0 || live.top < 0 || live.right > width || live.bottom > height ||
+        val atRef = visible.getOrNull(ref - 1)
+        val live = if (atRef == original) original else {
+            // Only passive rows may renumber a control. Compare the complete ordered control
+            // set, not a nearest label or coordinate. Never transfer an edit or an opaque tap.
+            if (!complete || !liveComplete || !original.clickable || original.editable || original.label.isBlank() ||
+                !FreefallProtocol.sharable(original.label, 80)) return null
+            fun controls(rows: List<CompactElement>) = rows.filter { it.clickable || it.scrollable || it.editable }
+                .map { it.copy(ref = 0) }
+            if (controls(elements) != controls(visible)) return null
+            fun unique(rows: List<CompactElement>) = rows.singleOrNull {
+                FreefallProtocol.normalize(it.label) == FreefallProtocol.normalize(original.label)
+            }
+            if (unique(elements) != original) return null
+            val found = unique(visible) ?: return null
+            if (found.ref !in 1..visible.size || visible[found.ref - 1] != found ||
+                found.copy(ref = ref) != original) return null
+            found
+        }
+        if (live.left < 0 || live.top < 0 || live.right > width || live.bottom > height ||
             live.left >= live.right || live.top >= live.bottom) return null
         return live
     }

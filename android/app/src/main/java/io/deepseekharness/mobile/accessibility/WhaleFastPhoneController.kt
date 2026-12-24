@@ -78,8 +78,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
                             val mutableBmp = scaled.copy(android.graphics.Bitmap.Config.ARGB_8888, true)
                             scaled.recycle()
                             runCatching {
-                                val elements = WhaleUiTreeCompactor.compact(collectRawNodes(root), metrics.widthPixels, metrics.heightPixels, 60)
-                                lastSnapshot.set(table(root, pkg, elements))
+                                val raw = collectRawNodes(root)
+                                val elements = WhaleUiTreeCompactor.compact(raw, metrics.widthPixels, metrics.heightPixels, 60)
+                                lastSnapshot.set(table(root, pkg, elements, raw.size < MAX_RAW_NODES && elements.size < 60))
                                 drawSetOfMarkOverlay(mutableBmp, elements, metrics.widthPixels, metrics.heightPixels)
                             }
                             mutableBmp
@@ -115,9 +116,9 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         if (!done) return ScreenCaptureResult(false, error = "无障碍截屏超时")
         return resultRef.get() ?: ScreenCaptureResult(false, error = "未获取到截屏结果")
     }
-    private fun table(root: AccessibilityNodeInfo, pkg: String, elements: List<WhaleUiTreeCompactor.CompactElement>) =
+    private fun table(root: AccessibilityNodeInfo, pkg: String, elements: List<WhaleUiTreeCompactor.CompactElement>, complete: Boolean) =
         FreefallElementTable(FreefallProtocol.Window(pkg, root.windowId), service.resources.displayMetrics.widthPixels,
-            service.resources.displayMetrics.heightPixels, SystemClock.elapsedRealtime(), elements)
+            service.resources.displayMetrics.heightPixels, SystemClock.elapsedRealtime(), elements, complete)
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val lastSnapshot = AtomicReference<FreefallElementTable?>(null)
@@ -184,7 +185,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val metrics = service.resources.displayMetrics
         val rawNodes = collectRawNodes(root)
         val compact = WhaleUiTreeCompactor.compact(rawNodes, metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
-        lastSnapshot.set(table(root, pkg, compact))
+        lastSnapshot.set(table(root, pkg, compact, rawNodes.size < MAX_RAW_NODES && compact.size < MAX_COMPACT_ELEMENTS))
 
         val payload = JSONObject()
             .put("packageName", pkg)
@@ -313,7 +314,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val node = candidates.singleOrNull() ?: return null
         val current = WhaleUiTreeCompactor.compact(raw, metrics.widthPixels, metrics.heightPixels, MAX_COMPACT_ELEMENTS)
         val found = table.resolve(ref, window, metrics.widthPixels, metrics.heightPixels,
-            SystemClock.elapsedRealtime(), current) ?: return null
+            SystemClock.elapsedRealtime(), current, raw.size < MAX_RAW_NODES && current.size < MAX_COMPACT_ELEMENTS) ?: return null
         if (!node.refresh() || node.windowId != root.windowId || node.packageName?.toString() != pkg ||
             !node.isEnabled || !node.isVisibleToUser || node.isPassword ||
             node.isEditable != found.editable || node.isClickable != found.clickable ||
@@ -421,7 +422,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
 
         // Strategy 2: Match by viewId or visible text/contentDescription in live tree
         val matched = when {
-            viewId.isNotEmpty() -> findNodeByViewId(root, viewId)
+            viewId.isNotEmpty() -> findNodeByViewId(root, viewId, text)
             text.isNotEmpty() -> findNodeByText(root, text)
             else -> null
         }
@@ -430,7 +431,16 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             val clickable = findClickableAncestor(matched)
             if (clickable != null && WindowContent.sensitiveTarget(clickable)) return sensitiveTargetFailure()
             val act = if (longClick) AccessibilityNodeInfo.ACTION_LONG_CLICK else AccessibilityNodeInfo.ACTION_CLICK
-            if (clickable != null && clickable.performAction(act)) {
+            if (!matched.refresh() || matched.windowId != root.windowId || !matched.isEnabled ||
+                !matched.isVisibleToUser || matched.packageName?.toString() != pkg ||
+                service.rootInActiveWindow?.windowId != root.windowId || service.isLockedOrScreenOff() ||
+                WindowContent.sensitiveTarget(matched)) return staleReference()
+            if (clickable != null) {
+                if (!clickable.refresh() || !clickable.isEnabled || !clickable.isVisibleToUser ||
+                    clickable.windowId != root.windowId || clickable.packageName?.toString() != pkg ||
+                    WindowContent.sensitiveTarget(clickable)) return staleReference()
+                if (!clickable.performAction(act)) return DeviceCommandResult(false,1,
+                    "未确认点击，请重新查看当前页面。",false,"ACCESSIBILITY_ACTION_UNCONFIRMED")
                 return DeviceCommandResult(true, 0, "已点击「${text.ifBlank { viewId }}」", false, null)
             }
             val rect = Rect().also(matched::getBoundsInScreen)
@@ -502,7 +512,7 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
         val target: AccessibilityNodeInfo? = when {
             ref > 0 -> resolveRef(root, pkg, ref)?.takeIf { it.isEditable } ?: return staleReference()
             viewId.isNotEmpty() -> findNodeByViewId(root, viewId)
-            else -> root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findFirstEditable(root)
+            else -> root.findFocus(AccessibilityNodeInfo.FOCUS_INPUT) ?: findUniqueEditable(root)
         }
 
         if (target == null) {
@@ -634,8 +644,6 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
     private fun findNodeByViewId(
         root: AccessibilityNodeInfo,
         targetId: String,
-        targetCx: Int? = null,
-        targetCy: Int? = null,
         labelHint: String = "",
     ): AccessibilityNodeInfo? {
         val direct = runCatching { root.findAccessibilityNodeInfosByViewId(targetId) }
@@ -660,73 +668,50 @@ internal class WhaleFastPhoneController(private val service: DeepSeekAccessibili
             matches
         }
         if (candidates.isEmpty()) return null
-        if (candidates.size == 1) return candidates.first()
-
         val hint = labelHint.trim()
-        fun nodeLabel(n: AccessibilityNodeInfo): String {
-            val t = n.text?.toString()?.trim().orEmpty()
-            val d = n.contentDescription?.toString()?.trim().orEmpty()
-            return if (t.isNotEmpty()) t else d
+        if (hint.isEmpty()) return candidates.singleOrNull()
+        return candidates.singleOrNull { node ->
+            node.text?.toString()?.trim().equals(hint, true) ||
+                node.contentDescription?.toString()?.trim().equals(hint, true) ||
+                (node.childCount > 0 && GuideNodes.pressLabel(node,FreefallProtocol.Window(
+                    root.packageName.toString(),root.windowId)).equals(hint,true))
         }
-        if (targetCx != null && targetCy != null) {
-            return candidates.minByOrNull { node ->
-                val rect = Rect().also(node::getBoundsInScreen)
-                val dx = (rect.centerX() - targetCx).toLong()
-                val dy = (rect.centerY() - targetCy).toLong()
-                val distSq = dx * dx + dy * dy
-                val labelPenalty = if (hint.isNotEmpty()) {
-                    val lbl = nodeLabel(node)
-                    when {
-                        lbl.equals(hint, ignoreCase = true) -> 0L
-                        lbl.isNotEmpty() && (lbl.contains(hint, ignoreCase = true) || hint.contains(lbl, ignoreCase = true)) -> 2500L
-                        else -> 40_000L
-                    }
-                } else 0L
-                distSq + labelPenalty
-            }
-        }
-        if (hint.isNotEmpty()) {
-            candidates.firstOrNull { nodeLabel(it).equals(hint, ignoreCase = true) }?.let { return it }
-            candidates.firstOrNull { nodeLabel(it).contains(hint, ignoreCase = true) }?.let { return it }
-        }
-        return candidates.first()
     }
 
     private fun findNodeByText(root: AccessibilityNodeInfo, query: String): AccessibilityNodeInfo? {
         val needle = query.trim()
-        var exact: AccessibilityNodeInfo? = null
-        var fuzzy: AccessibilityNodeInfo? = null
+        val exact = mutableListOf<AccessibilityNodeInfo>()
+        val partial = mutableListOf<AccessibilityNodeInfo>()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || exact != null || depth > MAX_WALK_DEPTH) return
+            if (node == null || depth > MAX_WALK_DEPTH || exact.size > 1) return
             if (node.isVisibleToUser && !node.isPassword) {
                 val t = node.text?.toString()?.trim().orEmpty()
                 val d = node.contentDescription?.toString()?.trim().orEmpty()
-                if (t.equals(needle, ignoreCase = true) || d.equals(needle, ignoreCase = true)) {
-                    exact = node
-                    return
-                }
-                if (fuzzy == null && (t.contains(needle, ignoreCase = true) || d.contains(needle, ignoreCase = true))) {
-                    fuzzy = node
-                }
+                if (t.equals(needle, true) || d.equals(needle, true)) {
+                    exact.add(node)
+                    // Only the checked, single passive label inside this control is redundant.
+                    if (node.isClickable && node.childCount > 0 && GuideNodes.pressLabel(node,
+                            FreefallProtocol.Window(root.packageName.toString(), root.windowId)).equals(needle,true)) return
+                } else if (partial.size < 2 && (t.contains(needle, true) || d.contains(needle, true))) partial.add(node)
             }
             for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
         }
         walk(root, 0)
-        return exact ?: fuzzy
+        return if (exact.isEmpty()) partial.singleOrNull() else exact.singleOrNull()
     }
 
-    private fun findFirstEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        var found: AccessibilityNodeInfo? = null
+    private fun findUniqueEditable(root: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val fields = mutableListOf<AccessibilityNodeInfo>()
         fun walk(node: AccessibilityNodeInfo?, depth: Int) {
-            if (node == null || found != null || depth > MAX_WALK_DEPTH) return
+            if (node == null || fields.size > 1 || depth > MAX_WALK_DEPTH) return
             if (node.isVisibleToUser && node.isEditable && !node.isPassword) {
-                found = node
+                fields.add(node)
                 return
             }
             for (i in 0 until node.childCount) walk(node.getChild(i), depth + 1)
         }
         walk(root, 0)
-        return found
+        return fields.singleOrNull()
     }
 
     private fun findClickableAncestor(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {

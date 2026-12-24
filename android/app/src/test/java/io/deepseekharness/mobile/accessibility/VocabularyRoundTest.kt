@@ -78,7 +78,7 @@ class VocabularyRoundTest {
 
     @Test fun homeOnlyProposesOneReviewedEntryAndNeverAnswersSelfRatings() {
         current = Frame(window, "home", listOf(node(1,"单词本"), node(2,"会员"), node(3,"新学",true)),
-            admission = 6, practiceBlocked = true)
+            admission = 6, practiceBlocked = true, controlVersion = "home")
         val session = make()
         session.submit("用百词斩自动学单词")
         assertEquals("新学", (events.last() as State.Marked).target.label)
@@ -106,7 +106,7 @@ class VocabularyRoundTest {
 
     @Test fun staleHomeButtonsAndManualTakeoverNeverReceiveATap() {
         val entry = node(2, "新学", true)
-        val home = Frame(window, "home", listOf(node(1,"单词本"),entry), admission = 6)
+        val home = Frame(window, "home", listOf(node(1,"单词本"),entry), admission = 6, controlVersion = "home")
         for (changed in listOf(home.copy(admission = 7), home.copy(window = window.copy(id = 35)),
             home.copy(targets = home.targets + entry.copy(ref = 3)),
             home.copy(targets = listOf(home.targets.first(), entry.copy(box = Box(0, 5, 200, 40)))),

@@ -101,7 +101,8 @@ internal object BrowseSurface {
             if (currentWindow()!=root.windowId || service.isLockedOrScreenOff() ||
                 pkg !in AccessibilityAutomationStore.allowedPackages(service)) return fail()
             if (!args.has("ref")) return DeviceCommandResult(true,0,snapshot,false,null)
-            if (args.optString("expected") != snapshot || service.containsSensitiveWindow(root)) return fail()
+            if (!PageContinuity.sameBrowse(args.optString("expected").takeIf { it.isNotBlank() }, snapshot) ||
+                service.containsSensitiveWindow(root)) return fail()
             val op = args.getString("browse")
             DeviceControlState.checkCurrent()
             val ok = if (op=="back") back() else {

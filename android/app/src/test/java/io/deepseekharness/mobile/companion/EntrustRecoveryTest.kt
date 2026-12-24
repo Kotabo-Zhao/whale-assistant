@@ -11,6 +11,17 @@ class EntrustRecoveryTest {
     private fun page(vararg fields: JSONObject) = JSONObject().put("packageName","app.example").put("window",2)
         .put("items",JSONArray(fields.toList()))
 
+    @Test fun aReusedFieldMustNotFollowAnotherRecordOrDisplay() {
+        fun record(who:String,timer:String) = page(field("备注",""),field("联系人",who).put("kind","text"),
+            field("时间",timer).put("kind","text"))
+        val first = record("甲","12:00:01")
+        fun match(next:JSONObject) = EntrustRecovery.bind(first,next,mapOf(0 to "内容"),0)
+        assertEquals(mapOf(0 to 0),match(record("甲","12:00:02")))
+        assertNull(match(record("乙","12:00:01")))
+        assertNull(match(record("甲","12:00:01").put("display",2)))
+        assertNull(match(record("甲","12:00:01").put("session","new")))
+    }
+
     @Test fun reorderRequiresUniqueUnchangedTargets() {
         val before = page(field("甲",""),field("乙",""))
         val current = page(field("乙",""),field("甲","一"))

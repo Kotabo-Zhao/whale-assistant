@@ -1,5 +1,6 @@
 package io.deepseekharness.mobile.companion
 
+import io.deepseekharness.mobile.accessibility.PageContinuity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -15,9 +16,22 @@ internal object EntrustRecovery {
     /** Rebind only uniquely identifiable fields in the same window. Never rebind buttons. */
     fun bind(before: JSONObject, now: JSONObject, targets: Map<Int,String>, done: Int): Map<Int,Int>? {
         if (before.getString("packageName") != now.getString("packageName") ||
-            before.getInt("window") != now.getInt("window")) return null
+            before.getInt("window") != now.getInt("window") ||
+            before.opt("session") != now.opt("session") || before.opt("display") != now.opt("display") ||
+            before.opt("excludedRevision") != now.opt("excludedRevision")) return null
         val old = controls(before)
         val fresh = controls(now)
+        // A field id can be reused for another recipient in the same activity. Ignore only
+        // passive clocks and the values of the fields being filled, never the surrounding record.
+        val planned = targets.keys.map { identity(old.getOrNull(it) ?: return null) }.toSet()
+        fun context(items: List<JSONObject>) = items.mapNotNull { item ->
+            val key = identity(item)
+            if (key in planned) return@mapNotNull null
+            val value = item.optString("value")
+            key to if (item.optString("kind") == "text" && !item.optBoolean("interactive"))
+                PageContinuity.passive(value) else value
+        }
+        if (context(old) != context(fresh)) return null
         val result = linkedMapOf<Int,Int>()
         val fixedLayout = done > 0 && old.size == fresh.size && old.indices.all { i ->
             val a = old[i]
@@ -25,7 +39,8 @@ internal object EntrustRecovery {
             identity(a) == identity(b) && a.optString("path") == b.optString("path") &&
                 (i in targets || a.optString("value") == b.optString("value"))
         }
-        val unchanged = before.optString("seal").isNotEmpty() && before.optString("seal") == now.optString("seal")
+        val unchanged = before.optString("seal").isNotEmpty() && now.optString("seal").isNotEmpty() &&
+            PageContinuity.key(before) == PageContinuity.key(now)
         for ((position,pair) in targets.entries.withIndex()) {
             val item = old.getOrNull(pair.key) ?: return null
             if (item.getString("kind") != "field") return null

@@ -16,6 +16,17 @@ internal object EntrustPolicy {
             val evidence = obj.getString("intentQuote")
             require(obj.opt("explicit") == true && evidence.isNotBlank() && message.contains(evidence))
         }
+        // Merely naming an app must not lock an interactive task into the form-only tool.
+        // Never downgrade explicit write plans, document creation, or an existing execution.
+        if (obj.getString("action") == "execute" && obj.has("formApps") &&
+            (!obj.has("writeApps") || obj.optJSONArray("writeApps")?.length() == 0) &&
+            !obj.has("localCreateQuote") && !obj.has("exportQuote") && !obj.has("lookups")) {
+            val quote = obj.optString("formQuote").trim()
+            val apps = obj.optJSONArray("formApps")
+            if (quote.isBlank() || !message.contains(quote) || apps == null ||
+                (0 until apps.length()).any { apps.optString(it) == quote })
+                return JSONObject().put("action","chat")
+        }
         if (obj.getString("action") == "research") {
             require(obj.getString("channel") in EntrustResearch.channels)
             val quote = obj.getString("scopeQuote")
@@ -67,7 +78,8 @@ execute 用户明确把需要现在实际调用工具、查阅多种资料、核
 即时托付中资料来源与交付方式分别判断，可以自由组合。若明确要求在手机浏览器进行公开搜索并实际翻屏，选 execute，系统默认浏览器不填 formApps。lookups 仅列一条 web，quote 为连续完整搜索主题原文，顶层另附 browserQuote（明确要求浏览器的原文）、turns（要求向下翻屏次数，默认2）、searchUrl（选择可访问的公开搜索服务 HTTPS 搜索网址，查询值用占位符 {query}，仅一个参数，不能带私有数据）。
 独立判断交付方式。仅当用户明确要求在指定应用新建本地文稿、无发送或发布意图时用 execute，formApps 和 writeApps 均填用户原话中的目标应用名，另附 localCreateQuote（含应用原名与新建要求的连续原话），不用于修改现有内容或对外提交。
 execute 另附 routine，使用简短通用的动宾短语概括可复用的任务目的，相同目的保持一致，排除具体名称、对象、数字、日期和应用名。
-用户明确委托在手机应用中实际填写、编辑、保存、跨应用搬运资料时用 execute，附 formApps 字符串数组，按顺序逐字摘录本轮明确允许读取或编辑的应用名称。另附 writeApps 数组，只列用户明确要求写入的目标应用，必须是 formApps 的子集。只读来源不得写入；只保存到鲸鱼时 writeApps 为空。若明确要求另存文件，附 exportQuote 逐字引用本轮另存要求。仅从本轮提取，不从屏幕、历史或附件补充应用。应用不明确先澄清。需要最终对外发送或提交必须等独立确认。此模式只在主屏处理普通非敏感资料，不可处理付款、删除、凭据、权限。只有查阅不填表仍按 inspect 或 explore。resume 需要新增应用时也附本轮明确指定的 formApps。
+连续操作界面、逐步练习、切换选项等常规交互交给普通控屏，返回 {"action":"chat"}，不能因用户提到应用名或屏幕出现输入框就选表单。仅查阅、翻页和导航按前述规则。
+用户明确委托在手机应用中实际填写、编辑、保存、跨应用搬运资料时用 execute，附 formQuote（逐字摘录本轮要求填写、整理或保存资料的连续原话，不能只填应用名），附 formApps 字符串数组，按顺序逐字摘录本轮明确允许读取或编辑的应用名称。另附 writeApps 数组，只列用户明确要求写入的目标应用，必须是 formApps 的子集。只读来源不得写入；只保存到鲸鱼时 writeApps 为空。若明确要求另存文件，附 exportQuote 逐字引用本轮另存要求。仅从本轮提取，不从屏幕、历史或附件补充应用。应用不明确先澄清。需要最终对外发送或提交必须等独立确认。此模式只在主屏处理普通非敏感资料，不可处理付款、删除、凭据、权限。只有查阅不填表仍按 inspect 或 explore。resume 需要新增应用时也附本轮明确指定的 formApps。
 未指定后台和多任务且同一托付既要查资料又要填写、整理保存或跟进时优先用 execute，不能拆成 research、inspect 和 create 多件事。除 formApps、writeApps 外附 lookups 数组，每项 {"channel":"web|knowledge|memory","quote":"本轮用户明确要求检索的主题连续原文"}。每项只能用用户明确允许的来源。检索主题较长时可附 alternative，必须是 quote 中仍能独立代表原主题的连续原话，用于空结果补查。web 仅含本轮可公开搜索的主题，不能含个人信息、附件、历史或应用内容。仅查手机页面不填 lookups。若明确要求在指定事项时间前复核或提醒，execute 与 resume 也提供下方时间和提前复核字段。复核只更新材料，不再提交。
 resume 用户明确要求继续办理当前对话已有的执行托付，可同时给出修正。仅对 items 中唯一对应的事项返回其 id，否则用 list。executable 为 false 时只有用户明确要求基于该事项现在调用工具继续实做才能使用。不得把闲聊或查进度当成继续执行。
 create 用户明确委托跟进一项具体事务、会议、出行或待办，准备并保管材料。不能只因看到一份通知就创建。

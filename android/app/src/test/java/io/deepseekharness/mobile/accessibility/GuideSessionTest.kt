@@ -85,6 +85,33 @@ class GuideSessionTest {
         assertEquals(1, attempts)
     }
 
+    @Test fun ordinaryReviewedControlsFollowRedrawsOnceWithoutTransferringApproval() {
+        current = current.copy(controlVersion = "stable")
+        val old = current
+        val session = make()
+        session.submit("click Search")
+        val updated = search.copy(ref = 2)
+        current = current.copy(version = "tick", targets = listOf(updated))
+        session.takeover(false, 7)
+        session.confirmClick()
+        session.confirmClick()
+        assertEquals(listOf(Resolution.Review(updated)), actions)
+        assertFalse(FreefallProtocol.moved(old,old.copy(version = "new banner"),Resolution.Review(search)))
+        val proposal = Proposal(old,search,100)
+        for (change in listOf(old.copy(window = Window("reader.app",7)),old.copy(admission = 77),
+                old.copy(window = old.window.copy(display = 1)),old.copy(controlVersion = "changed"),
+                old.copy(targets = listOf(search,updated)),old.copy(targets = listOf(search.copy(path = listOf(5)))),
+                old.copy(targets = listOf(search.copy(box = Box(1,1,60,70)))))) {
+            assertNull(proposal.refresh(change,Mode.ASSIST,150))
+        }
+        assertNull(proposal.refresh(old.copy(version = "tick"),Mode.ASSIST,20_000))
+        current = old
+        session.submit("click Search")
+        session.takeover(false, 7, gesture = true)
+        session.confirmClick()
+        assertEquals(1,actions.size)
+    }
+
     @Test fun aTapNeedsOneRecentReviewAndCanOnlyRunOnce() {
         val session = make()
         session.submit("click Search")

@@ -1,5 +1,6 @@
 package io.deepseekharness.mobile.companion
 
+import io.deepseekharness.mobile.accessibility.PageContinuity
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -69,7 +70,7 @@ internal class DeepBrowse(
                 row.optBoolean("forward"),row.optBoolean("backward"))
         }
         val entries = items.filter { it.kind=="entry" }
-        val signature = lines to items.map {
+        val signature = lines.map(PageContinuity::passive) to items.map {
             if (it.kind=="scroll") "${it.forward}/${it.backward}" else it.label
         }
         fun scroll(forward:Boolean): Item? {
@@ -94,7 +95,7 @@ internal class DeepBrowse(
             if (attempt > 0 || before != null) pause(if (attempt==0) 270L else 130L)
             check()
             val raw = io(JSONObject().put("browse","read"))
-            if (raw != null && raw==previous) {
+            if (raw != null && PageContinuity.sameBrowse(previous,raw)) {
                 val v = View(raw)
                 if (v.lines.isNotEmpty() && (before==null || before.signature!=v.signature)) return v
             }
@@ -163,7 +164,7 @@ internal class DeepBrowse(
         require(goal.isNotBlank() && goal.length <= 100)
         val (page,entry) = locate(stable(),goal)
         check()
-        if (io(JSONObject().put("browse","read")) != page.raw)
+        if (!PageContinuity.sameBrowse(io(JSONObject().put("browse","read")), page.raw))
             throw Incomplete("列表已刷新，需重新定位。")
         return entry.label
     }
@@ -176,7 +177,7 @@ internal class DeepBrowse(
             repeat(2) {
                 val (from,item) = locate(screen,name)
                 check()
-                if (io(JSONObject().put("browse","read")) == from.raw) {
+                if (PageContinuity.sameBrowse(io(JSONObject().put("browse","read")), from.raw)) {
                     screen = move(from,"open",item.ref)
                     return from
                 }

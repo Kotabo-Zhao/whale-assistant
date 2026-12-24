@@ -45,12 +45,54 @@ internal object GuideNodes {
 
     private val riskyClass = Regex("EditText|SeekBar|CheckBox|Switch|Toggle|RadioButton|Password|Keyguard", RegexOption.IGNORE_CASE)
 
+    // Material navigation items often expose the same name on the clickable container
+    // and its printed label. Accept one matching passive label and at most one icon only.
+    private fun labelledGroup(node: AccessibilityNodeInfo, window: Window, rect: Rect,
+                              label: String, refresh: Boolean): Boolean {
+        var labels = 0
+        var icons = 0
+        var indicators = 0
+        fun children(parent: AccessibilityNodeInfo, bounds: Rect, depth: Int): Boolean {
+            if (depth > 3 || parent.childCount !in 1..2) return false
+            for (i in 0 until parent.childCount) {
+                val item = child(parent,i) ?: return false
+                try {
+                    if ((refresh && !item.refresh()) || item.windowId != window.id ||
+                        item.packageName?.toString() != window.app || !item.isEnabled ||
+                        item.isClickable || item.isLongClickable || item.isFocusable || item.isEditable ||
+                        item.isCheckable || item.isPassword || item.isScrollable || !item.hintText.isNullOrEmpty() ||
+                        !item.contentDescription.isNullOrEmpty() || item.actionList.any {
+                            it.id == AccessibilityNodeInfo.ACTION_CLICK || it.id == AccessibilityNodeInfo.ACTION_LONG_CLICK
+                        }) return false
+                    val id = item.viewIdResourceName.orEmpty()
+                    if (id.isNotBlank() && !FreefallProtocol.safeToPress(id)) return false
+                    val box = Rect().also(item::getBoundsInScreen)
+                    if (box.isEmpty || !bounds.contains(box)) return false
+                    val text = item.text.orEmptyText().trim()
+                    // The selection highlight can be an invisible, empty sibling of the icon.
+                    if (item.className.orEmptyText() == "android.view.View" && item.childCount == 0 &&
+                        text.isEmpty() && ++indicators == 1) continue
+                    if (!item.isVisibleToUser) return false
+                    when (item.className.orEmptyText()) {
+                        "android.widget.TextView" -> if (item.childCount != 0 || text != label || ++labels > 1) return false
+                        "android.widget.ImageView" -> if (item.childCount != 0 || text.isNotEmpty() || ++icons > 1) return false
+                        "android.widget.FrameLayout", "android.widget.LinearLayout", "android.view.ViewGroup" ->
+                            if (text.isNotEmpty() || !children(item,box,depth+1)) return false
+                        else -> return false
+                    }
+                } finally { item.recycle() }
+            }
+            return true
+        }
+        return children(node,rect,1) && labels == 1
+    }
+
     /**
      * Lists often put the click on a small wrapper and the text on its only child. Require a
      * single, unbroken chain with one visible label. Never walk up to a row of sibling choices.
      * The identical check runs again on freshly acquired nodes just before dispatch.
      */
-    private fun pressLabel(
+    internal fun pressLabel(
         node: AccessibilityNodeInfo, window: Window, parent: Rect? = null,
         depth: Int = 0, refresh: Boolean = false,
     ): String? {
@@ -71,6 +113,8 @@ internal object GuideNodes {
             return text.ifEmpty { description }.takeIf { it.isNotEmpty() }
         }
         val kind = node.className.orEmptyText()
+        if (parent == null && description.isNotEmpty() && text.isEmpty() && node.hintText.isNullOrBlank() &&
+            kind.endsWith("Layout") && labelledGroup(node,window,rect,description,refresh)) return description
         if (node.childCount !in 1..3 || text.isNotEmpty() || description.isNotEmpty() || !node.hintText.isNullOrBlank() ||
             !(kind.endsWith("Layout") || kind == "android.view.View")) return null
         var result: String? = null
@@ -112,6 +156,8 @@ internal object GuideNodes {
         val windowId = root.windowId
         val frame = Window(packageName, windowId)
         val digest = MessageDigest.getInstance("SHA-256")
+        val controls = MessageDigest.getInstance("SHA-256")
+        var includeControl = false
         val targets = mutableListOf<Target>()
         val buttonGroups = mutableSetOf<List<Int>>()
         val descriptions = mutableSetOf<Int>()
@@ -126,8 +172,13 @@ internal object GuideNodes {
             digest.update((bytes.size ushr 8).toByte())
             digest.update(bytes.size.toByte())
             digest.update(bytes)
+            if (includeControl) {
+                controls.update((bytes.size ushr 8).toByte())
+                controls.update(bytes.size.toByte())
+                controls.update(bytes)
+            }
         }
-        fun visit(node: AccessibilityNodeInfo, path: List<Int>, claimed: Boolean = false) {
+        fun visit(node: AccessibilityNodeInfo, path: List<Int>, claimed: Boolean = false, inControl: Boolean = false) {
             check(valid())
             if (path.size > MAX_DEPTH || ++count > MAX_NODES) throw IncompleteGuideFrame()
             if (SystemClock.elapsedRealtime() > deadline) throw IncompleteGuideFrame()
@@ -151,6 +202,10 @@ internal object GuideNodes {
                     // filters below still reject payment labels, including study options.
                     Vocabulary.prohibited(it.replace("支付", ""))
                 })) practiceBlocked = true
+            // Include every action and its nested labels, even if omitted from the visible list.
+            // Standalone passive text (clocks, tips, counters) still participates in the full digest.
+            val inside = inControl || node.isClickable || node.isLongClickable || node.isCheckable || node.isEditable
+            includeControl = inside || node.isScrollable || node.isSelected || path.isEmpty()
             val actions = node.actionList.map { it.id }
             account("$path/$box/$size/$kind/$actions")
             account(listOf(node.isClickable, node.isVisibleToUser, node.isEnabled, node.isEditable, node.isChecked, node.isSelected).joinToString())
@@ -187,7 +242,7 @@ internal object GuideNodes {
             }
             for (i in 0 until size) {
                 val child = child(node, i) ?: throw IncompleteGuideFrame(transient = true)
-                try { visit(child, path + i, claimedChildren) } finally { child.recycle() }
+                try { visit(child, path + i, claimedChildren, inside) } finally { child.recycle() }
             }
         }
         visit(root, emptyList())
@@ -205,7 +260,8 @@ internal object GuideNodes {
             .groupBy { it.path.dropLast(1) to it.label }.values.mapNotNull { group ->
                 if (group.size == 2) group.singleOrNull { it.ref in descriptions }?.ref else null
             }.toSet()
-        return Frame(frame, revision, targets.filterNot { it.ref in duplicates }, scroll, admission, practiceBlocked)
+        return Frame(frame, revision, targets.filterNot { it.ref in duplicates }, scroll, admission, practiceBlocked,
+            Base64.encodeToString(controls.digest(), Base64.NO_WRAP))
     }
 
     /** Dispatch only semantic node actions. Never tap a coordinate, inject keys or paste. */

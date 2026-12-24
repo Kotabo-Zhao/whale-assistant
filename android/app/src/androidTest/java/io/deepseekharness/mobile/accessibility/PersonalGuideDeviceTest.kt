@@ -81,6 +81,7 @@ class PersonalGuideDeviceTest {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
             lateinit var dialog: Dialog
             lateinit var title: TextView
+            lateinit var tabText: TextView
             scenario.onActivity { activity ->
                 dialog = Dialog(activity).apply {
                     requestWindowFeature(android.view.Window.FEATURE_NO_TITLE)
@@ -95,6 +96,17 @@ class PersonalGuideDeviceTest {
                                 title = TextView(context).apply { text = "Class"; gravity = Gravity.CENTER }
                                 addView(title)
                             })
+                        })
+                        addView(LinearLayout(context).apply {
+                            orientation = LinearLayout.HORIZONTAL
+                            contentDescription = "Library"
+                            setOnClickListener { count.addAndGet(1000) }
+                            addView(android.widget.FrameLayout(context).apply {
+                                addView(android.view.View(context).apply { visibility = android.view.View.INVISIBLE },32,32)
+                                addView(android.widget.ImageView(context),32,32)
+                            }, 32, 32)
+                            tabText = TextView(context).apply { text = "Library" }
+                            addView(tabText)
                         })
                         addView(LinearLayout(context).apply {
                             orientation = LinearLayout.HORIZONTAL
@@ -118,6 +130,12 @@ class PersonalGuideDeviceTest {
                 val first = settledFrame(::frame)
                 val target = first.targets.single { it.label == "Class" }
                 assertTrue(target.canPress)
+                val library = first.targets.single { it.label == "Library" }
+                assertTrue(library.canPress)
+                onMain { tabText.text = "Archive" }
+                await("changed tab") { frame().targets.any { it.label == "Archive" } }
+                assertFalse(ownRoot { GuideNodes.perform(it, first, Resolution.Review(library)) { true } })
+                assertFalse(frame().targets.single { it.label == "Library" }.canPress)
                 assertFalse(target.shareable)
                 assertFalse(first.targets.single { it.label == "First" }.canPress)
                 assertTrue(first.targets.single { it.label == "新学" }.canPress)
@@ -186,7 +204,13 @@ class PersonalGuideDeviceTest {
                 assertTrue(approval.valid(initial, Mode.ASSIST, 120L))
                 assertFalse(ownRoot { GuideNodes.perform(it, initial, press) { false } })
                 assertEquals(0, count.get())
-                assertTrue(ownRoot { GuideNodes.perform(it, initial, press) { approval.valid(initial, Mode.ASSIST, 200L) } })
+                onMain { note.text = "移动支付的发展与应用" }
+                await("passive text refreshed") { frame().version != initial.version }
+                val fresh = frame()
+                val checked = checkNotNull(approval.refresh(fresh, Mode.ASSIST, 200L))
+                assertTrue(ownRoot { GuideNodes.perform(it, fresh, Resolution.Review(checked.target)) {
+                    checked.valid(fresh, Mode.ASSIST, 200L)
+                } })
                 await("reviewed click arrived") { count.get() == 1 }
                 val current = frame()
                 val move = FreefallProtocol.resolve(current, Intent.Scroll(1f), Mode.ASSIST, null, 300L, false)

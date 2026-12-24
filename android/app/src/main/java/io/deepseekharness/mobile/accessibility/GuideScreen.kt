@@ -101,21 +101,26 @@ internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityServ
             if (mode != Mode.ASSIST || !valid()) return@guarded false
             withRoot { root ->
                 val current = GuideNodes.snapshot(root, frame.admission, valid)
-                if (current != frame) return@withRoot false
-                when (result) {
-                    is Resolution.Review -> if (approved == null || approved.target != result.target ||
-                        !approved.valid(current, mode, SystemClock.elapsedRealtime())) return@withRoot false
-                    is Resolution.Move -> if (approved != null) return@withRoot false
+                // A final redraw may race the user's confirmation. Autonomous answer choices
+                // and scrolls require the exact old frame, even if their label still exists.
+                val checked = when (result) {
+                    is Resolution.Review -> {
+                        if (approved == null || approved.frame != frame || approved.target != result.target ||
+                            current != frame && !approved.userReviewed) return@withRoot false
+                        approved.refresh(current, mode, SystemClock.elapsedRealtime()) ?: return@withRoot false
+                    }
+                    is Resolution.Move -> if (approved != null || current != frame) return@withRoot false else null
                     else -> return@withRoot false
                 }
+                val liveAction = checked?.let { Resolution.Review(it.target) } ?: result
                 service.guideAction {
-                    GuideNodes.perform(root, current, result, service.guideEcho) {
+                    GuideNodes.perform(root, current, liveAction, service.guideEcho) {
                         DeviceControlState.checkRoute(frame.admission)
                         val live = service.rootInActiveWindow
                         try {
                             permitted(frame.window.app) && live != null && live.windowId == frame.window.id &&
                                 live.packageName?.toString() == frame.window.app &&
-                                (approved == null || approved.valid(current, mode, SystemClock.elapsedRealtime())) && valid()
+                                (checked == null || checked.valid(current, mode, SystemClock.elapsedRealtime())) && valid()
                         } finally { live?.recycle() }
                     }
                 }

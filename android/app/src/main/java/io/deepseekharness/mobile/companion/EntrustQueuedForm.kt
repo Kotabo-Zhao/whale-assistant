@@ -1,5 +1,6 @@
 package io.deepseekharness.mobile.companion
 
+import io.deepseekharness.mobile.accessibility.PageContinuity
 import android.content.Context
 import io.deepseekharness.mobile.DeviceControlState
 import io.deepseekharness.mobile.accessibility.DeepSeekAccessibilityService
@@ -70,24 +71,18 @@ internal object EntrustQueuedForm {
         }
         guard()
         return WhaleNativeAgentEngine(app).navigator(control,valid).withQueuedTarget(pkg) { binding ->
-            fun command(action: String,args: JSONObject): JSONObject {
+            fun send(action: String,args: JSONObject): io.deepseekharness.mobile.shizuku.DeviceCommandResult {
                 guard()
                 args.put("packageName",pkg).put("display",binding.getInt("displayId"))
                     .put("session",binding.getString("sessionId")).put("revision",binding.getLong("revision"))
-                val result = service.fastControl(action,args.toString())
+                return service.fastControl(action,args.toString())
+            }
+            fun command(action: String,args: JSONObject): JSONObject {
+                val result = send(action,args)
                 check(result.ok)
                 return JSONObject(result.text)
             }
-            fun stable(): JSONObject {
-                var previous = ""
-                repeat(10) {
-                    Thread.sleep(145)
-                    val page = command("formRead",JSONObject())
-                    if (page.getString("seal") == previous) return page
-                    previous = page.getString("seal")
-                }
-                error("Unstable form")
-            }
+            fun stable() = PageContinuity.awaitStable(::guard) { send("formRead",JSONObject()) }
             perform(form,job,binding.getLong("revision"),::stable,::command,persist,park)
         }
     }
@@ -126,7 +121,7 @@ internal object EntrustQueuedForm {
                 for (attempt in 0..1) {
                     state.put("writing",mark)
                     persist()
-                    val result = command("formWrite",JSONObject().put("ref",index).put("seal",seal).put("text",value))
+                    val result = command("formWrite",JSONObject().put("ref",index).put("seal",seal).put("readSeal",PageContinuity.key(page)).put("text",value))
                     page = read()
                     if (EntrustRecovery.observed(page,mark) != null) break
                     if (result.getBoolean("accepted") || page.getString("seal") != seal) error("Unverified edit")
