@@ -65,17 +65,17 @@ it('discards a delayed search after the next result and keeps the unfinished add
 
 it('keeps the first unseen task when marking an earlier task done moves it to a later page', async () => {
   const records = ['今天', '明天', '周五'].map((text, i) => ({ text, id: String(i), revision: 'a'.repeat(64), state: 'open' }))
-  setup(async req => {
+  setup(req => {
     if (req.operation === 'taskUpdate') {
       const first = records.shift()!
       records.push({ ...first, state: 'done', revision: 'b'.repeat(64) })
-      return { ok: true, revision: 'b'.repeat(64) }
+      return Promise.resolve({ ok: true, revision: 'b'.repeat(64) })
     }
     const offset = Number(req.offset)
-    return {
+    return Promise.resolve({
       items: records.slice(offset, offset + 2),
       nextOffset: offset + 2 < records.length ? offset + 2 : null,
-    }
+    })
   })
   const first = await screen.findByRole('article', { name: '今天' })
   fireEvent.click(within(first).getByRole('button', { name: '完成' }))
