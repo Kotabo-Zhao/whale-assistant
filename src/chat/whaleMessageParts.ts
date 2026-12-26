@@ -41,6 +41,8 @@ export interface WhaleChatMessage {
   prompt?: string
   /** 本地确认或插话，没有进过模型上下文。 */
   local?: boolean
+  /** Occurrence reference from a local reminder. Always re-read the schedule before editing. */
+  reminderKey?: string
   /** 这一轮相对上一轮不是纯追加（首轮或压缩后）。 */
   prefixFresh?: boolean
   reasoning?: string

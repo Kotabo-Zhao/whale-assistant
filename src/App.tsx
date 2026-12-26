@@ -3407,6 +3407,12 @@ export function App() {
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
   const [agendaTarget, setAgendaTarget] = useState<AgendaTarget>()
   const consumeAgendaTarget = useCallback(() => setAgendaTarget(undefined), [])
+  const openAgenda = useCallback((target?: AgendaTarget) => {
+    invalidateDayBook(runtimeBridge)
+    if (activeViewRef.current === 'agenda') window.dispatchEvent(new Event('whale:ui-refresh'))
+    setAgendaTarget(target)
+    setActiveView('agenda')
+  }, [activeViewRef, setActiveView])
   useEffect(() => {
     if (activeView !== 'agenda') setAgendaTarget(undefined)
   }, [activeView])
@@ -3871,10 +3877,7 @@ export function App() {
       void runtimeBridge.consumeWhaleShortcut?.().then(({ destination, kind, id }) => {
         if (disposed) return
         if (destination === 'agenda') {
-          invalidateDayBook(runtimeBridge)
-          if (activeViewRef.current === 'agenda') window.dispatchEvent(new Event('whale:ui-refresh'))
-          setAgendaTarget(id && (kind === 'reminders' || kind === 'routines') ? { id, kind } : undefined)
-          setActiveView('agenda')
+          openAgenda(id && (kind === 'reminders' || kind === 'routines') ? { id, kind } : undefined)
         } else if (destination === 'note' || destination === 'remind' || destination === 'guide') openChat({ panel: destination })
       }).catch(() => undefined)
     }
@@ -3947,7 +3950,7 @@ export function App() {
       disposed = true
       if (cleanup) void cleanup()
     }
-  }, [activeViewRef, setActiveView, openChat])
+  }, [openAgenda, setActiveView, openChat])
 
   useEdgeBack(activeView !== 'whale-chat' && activeView !== 'harness' && !resetOpen && !pendingInstall && !onboardingOpen, backToView)
 
@@ -5553,7 +5556,7 @@ export function App() {
         >
           <Suspense fallback={<div className="terminal-loading" role="status">{t("正在加载页面…")}</div>}>
             <WhaleChatScreen bridge={runtimeBridge} isVisible={activeView === 'whale-chat'} onNavigate={setActiveView}
-              notifications={manageNotifications}
+              notifications={manageNotifications} openAgenda={openAgenda}
               request={chatRequest} onRequestConsumed={consumeChatRequest} onActivity={setChatActivity}
               connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
               checkingModel={settings === null && initialSettingsPending}

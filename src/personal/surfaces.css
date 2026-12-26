@@ -35,6 +35,17 @@
 .tide-usage dt { color:var(--t-mid); }
 .tide-usage dd { margin:0; text-align:right; font-weight:650; font-variant-numeric:tabular-nums; }
 :root #root .classic-shell .whale-chat-stream > * { flex-shrink:0; }
+#root .classic-shell .reminder-notice { align-self:flex-start; width:min(100%, 440px); }
+#root .classic-shell .reminder-notice > button {
+  width:100%; padding:14px; display:flex; align-items:center; gap:12px; text-align:start;
+  background:var(--t-paper); color:var(--t-ink); border:1px solid var(--t-line);
+  border-radius:18px; box-shadow:none; font:500 16px/1.4 var(--t-font);
+}
+#root .classic-shell .reminder-notice > button:active { background:var(--t-dew); }
+.reminder-notice > button > span:nth-child(2) { flex:1; min-width:0; }
+.reminder-notice small { display:flex; gap:4px 8px; flex-wrap:wrap; color:var(--t-mid); font-size:12px; }
+.reminder-notice strong { display:block; margin-top:3px; overflow-wrap:anywhere; white-space:pre-wrap; }
+.reminder-notice > button > svg { color:var(--t-mid); flex:none; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-bubble { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-assistant { max-width:100%; }
 :root #root .classic-shell .whale-msg-user .whale-msg-bubble { box-shadow:none !important; }

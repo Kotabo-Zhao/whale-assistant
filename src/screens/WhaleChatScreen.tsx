@@ -1,6 +1,8 @@
 import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { useChatPresence } from '../chat/useChatPresence'
+import { ReminderNotice } from '../personal/ReminderNotice'
+import type { AgendaTarget } from '../personal/PlanPage'
 import { WhaleDesk } from './WhaleDesk'
 import { studyRequest } from '../personal/studyRequest'
 import { quickAction, type QuickPanel } from '../personal/quickAction'
@@ -380,6 +382,7 @@ export interface WhaleChatScreenProps {
   checkingModel?: boolean
   connect?: () => void
   notifications?: (permission: boolean) => void
+  openAgenda?: (target?: AgendaTarget) => void
   request?: ChatRequest | null
   onRequestConsumed?: () => void
   onActivity?: (running: boolean) => void
@@ -418,7 +421,7 @@ export function WhaleChatScreen(props: WhaleChatScreenProps) {
   return <ChatView {...props} archive={archive ?? undefined} />
 }
 
-function ChatView({ bridge, onNavigate, isVisible = true, connected = true, checkingModel = false, connect, notifications, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
+function ChatView({ bridge, onNavigate, isVisible = true, connected = true, checkingModel = false, connect, notifications, openAgenda, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
   const en = useLanguage() === 'en'
   const [focusErrand, focusOnErrand] = useState<string>()
   const consumedRequest = useRef<ChatRequest | null>(null)
@@ -969,7 +972,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
       const pushed: WhaleChatMessage = {
         id: `push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
-        text: detail?.source === 'reminder' && detail.title ? `**${detail.title}**\n\n${reply}` : reply,
+        text: reply,
+        reminderKey: detail?.source === 'reminder' ? outboxKey ?? '' : undefined,
         local: true,
         model: detail?.source === 'side_lane' ? 'side-lane-fast' : 'coordinator',
       }
@@ -2106,6 +2110,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
             onGuide={() => { setSlashOpen(false); inputRef.current?.blur(); setGuideOpen(true) }}/>
         ) : (
           settledMessages.map(msg => {
+            if (msg.local && msg.role === 'assistant' && typeof msg.reminderKey === 'string') {
+              return <ReminderNotice key={msg.id} id={msg.id} itemKey={msg.reminderKey} text={msg.text}
+                open={openAgenda ?? (() => onNavigate('agenda'))}/>
+            }
             const msgIdx = messages.indexOf(msg, begin)
             const editions = msg.variants
             const choose = (step: number) => {

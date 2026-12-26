@@ -30,6 +30,28 @@ describe('WhaleChatScreen', () => {
     })
   })
 
+  it('shows a local reminder as a single literal card and opens the original agenda item', () => {
+    const openAgenda = vi.fn()
+    const id = 'b06c8735-35e0-47e0-a46d-eaf445712d95'
+    const outboxKey = 'recurring:' + id + ':1782503112000'
+    const detail = { outboxKey, source: 'reminder', title: '重复提醒', reply: '练习 **十分钟** [查看](https://example.org)' }
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} openAgenda={openAgenda}/>)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '没写完的草稿' } })
+    act(() => {
+      window.dispatchEvent(new CustomEvent('whale:assistant-push', { detail }))
+      window.dispatchEvent(new CustomEvent('whale:assistant-push', { detail }))
+    })
+    const card = screen.getByRole('button', { name: /重复提醒.*练习/ })
+    expect(card).toHaveTextContent(detail.reply)
+    expect(screen.queryByRole('link')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+    fireEvent.click(card)
+    expect(openAgenda).toHaveBeenCalledWith({ kind: 'routines', id })
+    expect(input).toHaveValue('没写完的草稿')
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('opens study setup locally and only starts the guide after a tap', async () => {
     const companionDashboard = vi.fn().mockResolvedValue({ ok: true, status: 'ready', active: false })
     render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()} />)
