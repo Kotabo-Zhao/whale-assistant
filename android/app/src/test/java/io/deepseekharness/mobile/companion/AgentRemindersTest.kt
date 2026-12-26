@@ -57,4 +57,42 @@ class AgentRemindersTest {
             ReminderRequest.parse(date, dispatch, zone, received).at)
         assertTrue(runCatching { ReminderRequest.parse(fields.put("requestedAt", 1), dispatch, zone) }.isFailure)
     }
+
+    @Test fun aShiftUsesTheOriginalInstantAndItsExactRevision() {
+        val row = JSONObject().put("id", "single").put("text", "取书").put("state", "scheduled")
+            .put("at", now + 80 * 60_000L)
+        val args = JSONObject().put("ref", ReminderRequest.reference(row)).put("text", "模型重写的标题").put("shiftMinutes", 30)
+        val moved = ReminderRequest.shifted(args, row, now, zone)
+        assertEquals(now + 110 * 60_000L, moved.at)
+        assertEquals("取书", moved.text)
+        assertTrue(runCatching { ReminderRequest.shifted(JSONObject(args.toString()).put("time", "09:30"), row, now, zone) }.isFailure)
+        assertTrue(runCatching { ReminderRequest.shifted(args, JSONObject(row.toString()).put("at", moved.at), now, zone) }.isFailure)
+        for (delta in listOf("0", "-80", "-90", "1.5", "525601", "-525601")) {
+            assertTrue(delta, runCatching { ReminderRequest.shifted(args.put("shiftMinutes", delta), row, now, zone) }.isFailure)
+        }
+        assertTrue(runCatching { ReminderRequest.parse(args.put("shiftMinutes", 30), now, zone) }.isFailure)
+        val linked = row.put("linkedItem", true)
+        assertTrue(runCatching { ReminderRequest.shifted(args.put("ref", ReminderRequest.reference(linked)), linked, now, zone) }.isFailure)
+    }
+
+    @Test fun weeklyMidnightRollsTheWeekdayAndDailyStaysDaily() {
+        fun shifted(day: Int, h: Int, m: Int, delta: Int): ReminderRequest {
+            val row = JSONObject().put("id", "recurring").put("text", "读书").put("state", "scheduled")
+                .put("nextAt", CompanionRecurringPolicy.next(now, h, m, day, zone))
+                .put("weekday", day).put("hour", h).put("minute", m)
+            val args = JSONObject().put("ref", ReminderRequest.reference(row)).put("shiftMinutes", delta)
+            return ReminderRequest.shifted(args, row, now, zone)
+        }
+        val monday = shifted(7, 23, 45, 30)
+        assertEquals(1, monday.weekday)
+        assertEquals("00:15", monday.time.toString())
+        val sunday = shifted(1, 0, 10, -20)
+        assertEquals(7, sunday.weekday)
+        assertEquals("23:50", sunday.time.toString())
+        val daily = shifted(0, 0, 0, -15)
+        assertEquals(0, daily.weekday)
+        assertEquals("23:45", daily.time.toString())
+        assertTrue(runCatching { shifted(0, 8, 0, 1440) }.isFailure)
+        assertTrue(runCatching { shifted(7, 8, 0, -10080) }.isFailure)
+    }
 }

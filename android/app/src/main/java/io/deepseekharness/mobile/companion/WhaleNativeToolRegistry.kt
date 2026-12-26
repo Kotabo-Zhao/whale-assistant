@@ -92,6 +92,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         mapOf(
             "text" to "提醒内容，避免敏感信息",
             "delayMinutes" to "从现在起几分钟，正整数，和 date、time 互斥",
+            "shiftMinutes" to "已有提醒改期，用 ref 和相对原时间的分钟数，推迟为正、提前为负，保留原名和周期。不要传 date、time、delayMinutes",
             "date" to "单次日期 today、tomorrow 或 YYYY-MM-DD",
             "time" to "手机当地 24 小时制 HH:mm",
             "repeat" to "可选 once、daily、weekly，重复时只传 time 和周期",

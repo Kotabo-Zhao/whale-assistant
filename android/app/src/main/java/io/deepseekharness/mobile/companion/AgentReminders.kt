@@ -31,6 +31,37 @@ internal data class ReminderRequest(
             }
         }
 
+        /** Shift a reviewed record, never the device's current time. Keep its original title and cycle. */
+        fun shifted(args: JSONObject, source: JSONObject, now: Long, zone: ZoneId): ReminderRequest {
+            require(args.keys().asSequence().all { it in setOf("text", "shiftMinutes", "ref") }) {
+                "相对原提醒改期只需要 ref 和 shiftMinutes，不要同时指定新日期、周期或延时"
+            }
+            val ref = args.optString("ref").trim()
+            require(ref.matches(Regex("[a-f0-9]{20}")) && ref == reference(source)) { "原提醒已变化，请重新查询" }
+            require(PersonalQuery.usable(source)) { "这条提醒当前不可改期，请重新查询" }
+            val delta = args.optString("shiftMinutes").toLongOrNull()
+            require(delta != null && delta != 0L && delta in -525600..525600) { "请给出提前或延后的整数分钟数" }
+            val text = source.getString("text")
+            if (!source.has("nextAt")) {
+                val original = source.getLong("at")
+                val at = original + delta * 60_000L
+                require(original > now && CompanionReminderPolicy.isFuture(at, now)) { "调整后的时间已过或太近，原提醒未变" }
+                return ReminderRequest(text, at, ref = ref)
+            }
+            val weekday = source.getInt("weekday")
+            val period = if (weekday == 0) 1440L else 7 * 1440L
+            require(kotlin.math.abs(delta) < period) { "改期跨度超过重复周期，请提供新的重复时刻" }
+            val base = source.getInt("hour") * 60 + source.getInt("minute")
+            val shifted = base + delta.toInt()
+            val minute = Math.floorMod(shifted, 1440)
+            val time = LocalTime.of(minute / 60, minute % 60)
+            val day = if (weekday == 0) 0 else Math.floorMod(weekday - 1 + Math.floorDiv(shifted, 1440), 7) + 1
+            val next = CompanionRecurringPolicy.next(now, time.hour, time.minute, day, zone)
+            return ReminderRequest(text, next, time, day, ref = ref)
+        }
+
+        fun reference(row: JSONObject) = CompanionMemorySuppression.digest(row.toString()).take(20)
+
         fun parse(args: JSONObject, now: Long, zone: ZoneId, requestedAt: Long = now): ReminderRequest {
             require(args.keys().asSequence().all { it in keys }) { "不支持这种提醒条件。只能按明确的日期和时间或分钟数提醒。" }
             val text = (args.opt("text") as? String)?.trim().orEmpty()
@@ -88,16 +119,17 @@ internal class AgentReminders(context: Context) {
         }
     }
 
-    private fun ref(row: JSONObject) = CompanionMemorySuppression.digest(row.toString()).take(20)
     private fun due(row: JSONObject) = row.getLong(if (row.has("nextAt")) "nextAt" else "at")
 
     private fun summary(row: JSONObject, occurrence: Long = due(row)): JSONObject {
         val weekday = row.optInt("weekday")
-        return JSONObject().put("ref", ref(row)).put("text", row.getString("text"))
+        return JSONObject().put("ref", ReminderRequest.reference(row)).put("text", row.getString("text"))
             .put("localTime", iso.format(local(occurrence)))
             .put("repeat", if (!row.has("nextAt")) "once" else if (weekday == 0) "daily" else "weekly")
             .apply { if (weekday != 0) put("weekday", weekday) }
     }
+
+    fun isSeries(ref: String) = ref.isNotBlank() && records(true).any { ReminderRequest.reference(it) == ref }
 
     fun list(args: JSONObject): JSONObject {
         require(args.keys().asSequence().all { it == "query" || it == "date" || it == "offset" }) { "只能按日期、关键词和分页位置查询提醒" }
@@ -126,12 +158,16 @@ internal class AgentReminders(context: Context) {
 
     fun set(args: JSONObject, requestedAt: Long? = null): JSONObject = synchronized(lock) {
         val now = System.currentTimeMillis()
-        val request = ReminderRequest.parse(args, now, zone, requestedAt ?: now)
-        val rows = records(request.recurring)
-        val existing = if (request.ref.isEmpty()) null else requireNotNull(rows.singleOrNull { ref(it) == request.ref }) {
+        val shift = args.has("shiftMinutes")
+        val planned = if (shift) null else ReminderRequest.parse(args, now, zone, requestedAt ?: now)
+        val pool = if (planned != null) records(planned.recurring) else records(false) + records(true)
+        val key = args.optString("ref").trim()
+        val existing = if (!shift && key.isEmpty()) null else requireNotNull(pool.singleOrNull { ReminderRequest.reference(it) == key }) {
             "原提醒已改变或周期类型不匹配，请重新查询，勿另建一条"
         }
-        val same = rows.firstOrNull { row ->
+        val request = planned ?: ReminderRequest.shifted(args, requireNotNull(existing), now, zone)
+        val same = pool.firstOrNull { row ->
+            if (request.recurring != row.has("nextAt")) return@firstOrNull false
             row.getString("text") == request.text && if (request.time == null) {
                 kotlin.math.abs(due(row) - request.at) <= if (request.relative) 30_000L else 0L
             } else row.getInt("hour") == request.time.hour && row.getInt("minute") == request.time.minute &&

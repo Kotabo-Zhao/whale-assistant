@@ -1,6 +1,7 @@
 package io.deepseekharness.mobile.companion
 
 import org.json.JSONObject
+import java.time.LocalDateTime
 
 /** The chat gets the saved title and display fields, never the edit token or the full ledger row. */
 internal data class AgendaReceipt(val key: String, val display: JSONObject) {
@@ -23,6 +24,7 @@ internal data class AgendaReceipt(val key: String, val display: JSONObject) {
                 val kind = row.getString("kind").takeIf { it == "reminders" || it == "routines" } ?: return null
                 val title = row.getString("text").trim().takeIf { it.length in 1..200 } ?: return null
                 val time = row.getString("localTime").takeIf(localTime::matches) ?: return null
+                LocalDateTime.parse(time)
                 val change = row.getString("change").takeIf { it in setOf("created", "updated", "unchanged") } ?: return null
                 val repeat = row.getString("repeat")
                 if (kind == "reminders" && repeat != "once") return null

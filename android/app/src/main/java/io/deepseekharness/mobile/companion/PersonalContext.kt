@@ -10,6 +10,7 @@ import java.time.ZoneId
 internal class PersonalContext private constructor(internal val entries: List<Entry>) {
     internal data class Entry(val ref: SourceRef, val label: String, val text: String)
     private val references = linkedMapOf<SourceRef, String>()
+    private val reminderRefs = linkedMapOf<String, String>()
     private val opened = linkedSetOf<SourceRef>()
 
     private fun shortId(ref: SourceRef): String = references.getOrPut(ref) {
@@ -26,6 +27,13 @@ internal class PersonalContext private constructor(internal val entries: List<En
 
     /** Resolve compact references solely against the current request. Never trust a guessed replacement ID. */
     fun arguments(name: String, input: String): String {
+        if (name == "whale_reminder_set") {
+            val args = runCatching { JSONObject(input) }.getOrNull() ?: return input
+            if (!args.has("ref")) return input
+            val key = args.optString("ref").trim()
+            val ref = reminderRefs.entries.singleOrNull { (real, alias) -> key == real || key.equals(alias, true) }?.key
+            return args.put("ref", ref ?: "unavailable").toString()
+        }
         val key = when (name) {
             "whale_memory_save" -> "supersedesId"
             "whale_knowledge_read" -> "id"
@@ -45,6 +53,16 @@ internal class PersonalContext private constructor(internal val entries: List<En
 
     /** Version stamps stay on the phone. Only the excerpts and reusable short IDs go to the model. */
     fun toolResult(tool: String, output: String): String {
+        if (tool == "whale_reminder_list") {
+            val data = runCatching { JSONObject(output) }.getOrNull() ?: return output
+            val rows = data.optJSONArray("items") ?: return output
+            for (index in 0 until rows.length()) {
+                val row = rows.optJSONObject(index) ?: continue
+                val ref = row.optString("ref").takeIf { it.matches(Regex("[a-f0-9]{20}")) } ?: continue
+                row.put("ref", reminderRefs.getOrPut(ref) { "R" + (reminderRefs.size + 1) })
+            }
+            return data.toString()
+        }
         if (tool !in setOf("whale_recall", "whale_knowledge_read", "whale_knowledge_save", "whale_memory_save")) return output
         val data = runCatching { JSONObject(output) }.getOrNull() ?: return output
         if (tool == "whale_recall") {
@@ -149,7 +167,7 @@ internal class PersonalContext private constructor(internal val entries: List<En
                         val fn = call.optJSONObject("function") ?: continue
                         val name = ToolInvocation.resolve(fn.optString("name"), fn.optString("arguments")).name
                         if (name in setOf("whale_recall", "whale_knowledge_read", "whale_knowledge_search", "whale_memory_search",
-                                "whale_knowledge_list", "whale_memory_digest", "whale_memory_thin_index", "whale_owner_profile")) {
+                                "whale_reminder_list", "whale_secretary_list", "whale_knowledge_list", "whale_memory_digest", "whale_memory_thin_index", "whale_owner_profile")) {
                             call.optString("id").takeIf { it.isNotEmpty() }?.let(reads::add)
                         }
                     }

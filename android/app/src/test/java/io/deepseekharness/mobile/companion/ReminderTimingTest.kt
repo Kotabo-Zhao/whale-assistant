@@ -73,4 +73,85 @@ class ReminderTimingTest {
             assertNull(text, ReminderDuration.minutes(text))
         }
     }
+
+    @Test fun directionalChangesNeedAReferenceAndAreNotNewTimers() {
+        for ((query, expected) in mapOf("取书那条提醒帮我往后挪半个小时，别再建一条。" to 30,
+            "把明天的会推迟一刻钟" to 15, "每周的交接提前二十五分钟" to -25,
+            "把那条提醒延后一个半小时" to 90, "往前调 1 小时 10 分钟" to -70,
+            "Move my pickup reminder 30 minutes later" to 30,
+            "Move the reminder half an hour earlier" to -30, "postpone my alarm by an hour" to 60)) {
+            val timing = at(query)
+            assertEquals(query, expected, timing.shiftMinutes())
+            assertNull(query, timing.prepare(delay))
+            val args = JSONObject(timing.prepare("""{"ref":"R1","delayMinutes":"4","text":"wrong","time":"09:20"}""")!!)
+            assertEquals(query, expected, args.getInt("shiftMinutes"))
+            assertEquals("R1", args.getString("ref"))
+            assertEquals(2, args.length())
+        }
+    }
+
+    @Test fun neverMistakeAnActivityDurationOrArbitraryLatinWordForATimer() {
+        for (query in listOf("提醒我练习 English 三十分钟", "提醒我读 PDF 半小时", "Remind me to walk for 30 minutes",
+            "Do not move my reminder 10 minutes later", "别把它往后挪半小时", "过十分钟不要提醒我",
+            "Don't set a timer for 15 minutes", "十分钟后别叫我", "下班后半小时叫我", "提前五分钟还是十分钟？")) {
+            val timing = at(query)
+            assertNull(query, timing.prepare(delay))
+            assertNull(query, timing.prepare("""{"shiftMinutes":"30","ref":"anything"}"""))
+        }
+        assertNull(at("不要把提醒改到九点").prepare(clock))
+        assertNull(at("Don’t move the reminder to 4pm").prepare(clock))
+        assertEquals(30, JSONObject(at("Remind me in half an hour").prepare(delay)!!).getInt("delayMinutes"))
+        assertEquals(5, JSONObject(at("remind me in five minutes to call").prepare(delay)!!).getInt("delayMinutes"))
+    }
+
+    @Test fun onlyThisTurnsReminderLookupResolvesAnAlias() {
+        val packet = PersonalContext.select("取书", emptyList(), JSONObject())
+        val ref = "a".repeat(20)
+        val query = JSONObject().put("items", JSONArray().put(JSONObject().put("text", "取书").put("ref", ref)))
+        val wire = packet.toolResult("whale_reminder_list", query.toString())
+        assertTrue(wire.contains("R1"))
+        assertFalse(wire.contains(ref))
+        val edit = """{"ref":"R1","shiftMinutes":15}"""
+        assertEquals(ref, JSONObject(packet.arguments("whale_reminder_set", edit)).getString("ref"))
+        val other = PersonalContext.select("取书", emptyList(), JSONObject())
+        assertEquals("unavailable", JSONObject(other.arguments("whale_reminder_set", edit)).getString("ref"))
+    }
+
+    @Test fun anExplicitTimerCanRecoverFromAStatusOnlyToolRound() {
+        assertEquals(1, at("帮我查一下手机电量，一分钟后提醒我给兰花喷水。").requestedDelay())
+        assertEquals(10, at("Call up the battery and remind me in ten minutes to water the plants").requestedDelay())
+        for (input in listOf("谁能在一分钟后提醒我吗？", "如果要在一分钟后提醒我，你会怎么做", "一分钟后天气怎么样",
+            "翻译“一分钟后提醒我给花喷水”", "不用在一分钟后提醒我", "Remind me to read for five minutes",
+            "Tell me how to remind me in 10 minutes", "明天起床后五分钟叫我")) {
+            assertNull(input, at(input).requestedDelay())
+        }
+        val retry = PersonalTurn.recheck(JSONArray(), delay = 12).getJSONObject(0).getString("content")
+        assertTrue(retry.contains("whale_reminder_set") && retry.contains("delayMinutes=12"))
+    }
+
+    @Test fun aSingleOccurrenceMustNeverRewriteTheSeries() {
+        for (input in listOf("闹钟只改今天这次，往后挪半小时", "把提醒改到九点，其他时间不变", "Move my alarm 10 minutes later for today only")) {
+            val timing = at(input)
+            assertTrue(input, timing.onlyOccurrence())
+            assertNull(input, timing.prepare("""{"ref":"R1","repeat":"daily","time":"09:00"}"""))
+            assertNull(input, timing.prepare("""{"date":"today","time":"09:00"}"""))
+        }
+        assertFalse(at("把每天的提醒都提前半小时").onlyOccurrence())
+        assertNull(at("如果把取书提醒提前半小时会是几点？").shiftMinutes())
+        assertNull(at("What if we move this reminder 30 minutes later?").shiftMinutes())
+        assertNull(at("What if we move this reminder 30 minutes later?").prepare(delay))
+        assertNull(at("昨晚十分钟的事").shiftMinutes())
+    }
+
+    @Test fun priorScheduleLookupsNeverReplayAnAliasOrAnOutdatedAppointment() {
+        for (tool in listOf("whale_reminder_list", "whale_secretary_list")) {
+            val call = JSONObject().put("id", "c").put("function", JSONObject().put("name", tool).put("arguments", "{}"))
+            val query = JSONObject().put("role", "assistant").put("tool_calls", JSONArray().put(call))
+            val reply = JSONObject().put("role","tool").put("tool_call_id", "c").put("content", "取书 R1")
+            val history = PersonalContext.forHistory(JSONArray().put(query).put(reply))
+            assertTrue(history.getJSONObject(1).getString("content").contains("previous_lookup"))
+            assertFalse(history.toString().contains("R1"))
+            assertEquals("取书 R1", reply.getString("content"))
+        }
+    }
 }

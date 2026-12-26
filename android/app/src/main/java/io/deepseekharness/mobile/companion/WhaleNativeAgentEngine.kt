@@ -1313,9 +1313,10 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 WhaleHarnessCore.ImageOffloadPolicy.offloadOldestImages(messages)
             }
             var partialStream = ""
-            val preview = if (personalStart) PersonalTurn.Preview() else null
+            val verifiedReminder = personalStart && steps.any { it.ok && it.tool == "whale_reminder_set" && it.agenda != null }
+            val preview = if (personalStart) PersonalTurn.Preview(waitForReceipt = verifiedReminder) else null
             val grounded = personalContext?.attach(messages, currentUser, trimmed) ?: messages
-            val request = if (round == checkReceiptRound) PersonalTurn.recheck(grounded, checkMemory) else grounded
+            val request = if (round == checkReceiptRound) PersonalTurn.recheck(grounded, checkMemory, timing.shiftMinutes(), timing.requestedDelay()) else grounded
             val turn = try {
                 callChatCompletionsWithRetry(
                     endpoint = endpoint,
@@ -1402,6 +1403,14 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             if (personalStart && toolCalls?.length() == 1 && steps.isEmpty()) {
                 val fn = toolCalls.optJSONObject(0)?.optJSONObject("function")
                 if (fn?.optString("name") == "whale_reminder_set" && timing.prepare(fn.optString("arguments")) == null) {
+                    if (timing.shiftMinutes() != null) {
+                        if (checkReceiptRound < 0 && round + 1 < maxRounds) {
+                            checkReceiptRound = round + 1
+                            continue
+                        }
+                        finalReply = if (english && trimmed.none { it in '\u4e00'..'\u9fff' }) "Which reminder should I move?" else "要改的是哪条提醒？"
+                        break
+                    }
                     finalReply = if (english && trimmed.none { it in '\u4e00'..'\u9fff' }) "When should I remind you?" else "想让我什么时候提醒你？"
                     break
                 }
@@ -1423,7 +1432,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     finalReply = PersonalTurn.unverified(english && trimmed.none { it in '\u4e00'..'\u9fff' }, steps)
                     break
                 }
-                preview?.flush { streamBridge?.onDelta(it) }
+                if (!verifiedReminder) preview?.flush { streamBridge?.onDelta(it) }
                 if (route?.focused == true && steps.isNotEmpty()) {
                     finalReply = route.terminal() ?: "未能独立核实目标页面，已停止操作。"
                     break
@@ -1466,7 +1475,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 val invocation = ToolInvocation.resolve(fnName, fnArgs)
                 planned.add(PlannedCall(callId, fnName, fnArgs, invocation, forms != null || tools.isMutating(invocation.name)))
             }
-            if (content.isBlank() && !emittedAck && planned.size > 1 && !isWorkerSession && !english) {
+            if (!personalStart && content.isBlank() && !emittedAck && planned.size > 1 && !isWorkerSession && !english) {
                 val first = planned.first().invocation
                 val hint = describeRealAction(first.name, first.arguments).second
                 val ack = WhaleConversationExperience.composeAck(trimmed, hint)
@@ -1489,6 +1498,11 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                         ?: return WhaleNativeToolRegistry.ToolOutcome(p.fnName, "需要明确提醒时间", false,
                             """{"status":"missing_time","hint":"未设置提醒。用户明确要新建提醒时才追问时间。若只是在整理资料，直接给出所需内容。"}""") to 1L
                 } else null
+                if (reminderArgs != null && timing.onlyOccurrence() &&
+                    AgentReminders(app).isSeries(JSONObject(reminderArgs).optString("ref"))) {
+                    return WhaleNativeToolRegistry.ToolOutcome(p.fnName, "未改动重复提醒", false,
+                        """{"status":"single_occurrence","hint":"原提醒仍有效。单独改其中一次还不支持，请说明情况。不要更改整个周期或新建重复提醒。"}""") to 1L
+                }
                 if (route != null && !route.accepts(p.fnName)) {
                     return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"不属于本轮候选工具",false,"{}") to 1L
                 }
@@ -1977,6 +1991,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 )
             }.getOrNull()
             finalReply = summaryTurn?.content?.trim().orEmpty()
+        }
+        if (personalStart && !wasCancelled && finalReply.isNotBlank()) {
+            finalReply = ReminderResponse.ground(finalReply, steps, english && trimmed.none { it in '\u4e00'..'\u9fff' })
         }
         val modelTextForTranscript = if (!wasCancelled && finalReply.isNotBlank()) finalReply else ""
         if (finalReply.isBlank()) {
@@ -2623,6 +2640,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             }
             fnName == "whale_reminder_set" -> "tasks" to if (arg("ref").isEmpty()) "设置提醒" else "修改提醒"
             fnName == "whale_reminder_list" -> "tasks" to "查看提醒"
+            fnName == "whale_device_status" -> "phone" to "查看手机状态"
+            fnName == "whale_recall" -> "memory" to "查找相关资料"
             fnName.startsWith("whale_secretary") || fnName.startsWith("whale_calendar") || fnName.startsWith("whale_todo") || fnName.startsWith("whale_goal") -> {
                 val t = arg("title").ifBlank { arg("query") }.take(18)
                 "tasks" to if (t.isNotEmpty()) "处理事项「$t」" else "查询与整理日程待办"
