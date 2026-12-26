@@ -2833,10 +2833,6 @@ body {
     padding: 4px 6px !important;
   }
 
-  :root[data-style='cute'] .whale-chat-composer-wrap {
-    padding-bottom: calc(68px + env(safe-area-inset-bottom, 10px)) !important;
-  }
-
   :root[data-style='cute'][data-keyboard-open='true'] .bottom-navigation {
     display: none !important;
   }

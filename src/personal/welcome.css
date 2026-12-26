@@ -190,3 +190,31 @@
 @media (max-height: 360px), (max-width: 659px) and (max-height: 510px) {
   #root .daily-intro { display: none; }
 }
+
+/* The IME, a reminder preview and a running task all reduce the space above the composer.
+   Match the space actually left for the welcome screen, including split-screen windows. */
+#root .whale-chat-stream:has(> .daily-welcome) { container: greeting / size; }
+@container greeting (max-height: 400px) and (max-width: 610px) {
+  #root .classic-shell .daily-welcome { gap: 14px !important; padding-block: 4px !important; }
+  #root .daily-welcome .daily-intro .whale-hero-stage { height: 72px; max-width: 184px; }
+  #root .daily-actions { gap: 10px; }
+}
+@container greeting (max-height: 344px) and (max-width: 610px) {
+  #root .daily-welcome .daily-intro .whale-hero-stage { display: none; }
+  #root .daily-welcome .daily-greeting { margin: 0; }
+}
+@container greeting (max-height: 278px) and (max-width: 610px) {
+  #root .daily-welcome .daily-intro { display: none; }
+}
+@container greeting (max-height: 246px) {
+  #root .classic-shell .daily-welcome { padding-block: 0 !important; }
+  #root .daily-actions { gap: 6px; }
+  #root .daily-shortcuts button { gap: 4px; }
+  #root .daily-shortcuts span { height: 36px; width: 36px; }
+  #root .daily-brief .daily-item { padding-block: 7px; }
+}
+@container greeting (max-height: 185px) {
+  #root .daily-intro { display: none; }
+  :root[data-keyboard-open=true] #root .daily-brief { display: none; }
+  #root .daily-actions { max-width: 460px; }
+}

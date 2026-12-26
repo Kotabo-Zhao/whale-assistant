@@ -490,7 +490,7 @@
 :root[data-style] .whale-sessions-list li { padding-inline:0 }
 @media (max-width:899px) {
   :root[data-style=cute] .bottom-navigation { width:min(360px,calc(100% - 24px)) !important }
-  :root[data-style=cute] .whale-chat-composer-wrap {padding-bottom:calc(76px + env(safe-area-inset-bottom,0px)) !important}
+  :root[data-style=cute]:not([data-keyboard-open=true]) .classic-shell:has(> .bottom-navigation) .whale-chat-composer-wrap {padding-bottom:calc(76px + env(safe-area-inset-bottom,0px)) !important}
 }
 @keyframes upload-lift { 0%,100%{transform:translateY(2px)} 55%{transform:translateY(-3px)} }
 @keyframes file-print { from {stroke-dashoffset:12} to {stroke-dashoffset:0} }

@@ -1,3 +1,21 @@
+/* Keep short reads quiet. A slow open or a recovery action stays readable above the tabs. */
+#root .is-chat-main > :is(.terminal-loading, .history-recovery) {
+  display:flex; flex:1; height:100%; align-items:center; justify-content:center; flex-direction:column;
+  gap:12px; padding:16px; color:var(--t-mid); text-align:center; font:500 14px/1.4 var(--t-font);
+}
+#root .is-chat-main > :is(.terminal-loading, .history-recovery:not(:has(button))) {
+  animation:chat-opening 160ms ease 360ms backwards;
+}
+#root .is-chat-main > :is(.terminal-loading, .history-recovery:not(:has(button)))::before {
+  content:""; width:20px; height:20px; border-radius:50%; border:2px solid var(--t-line);
+  border-top-color:var(--t-accent); animation:chat-loading 850ms linear infinite;
+}
+@keyframes chat-opening { from {opacity:0} to {opacity:1} }
+@keyframes chat-loading { to {transform:rotate(360deg)} }
+@media (prefers-reduced-motion:reduce) {
+  #root .is-chat-main > :is(.terminal-loading, .history-recovery:not(:has(button)))::before { display:none; }
+}
+
 /* The same navigation geometry is used with every character and colour preference. */
 :root #root .classic-shell .tide-title-row {
   display:flex; position:relative; align-items:center; justify-content:flex-start; flex:none;
