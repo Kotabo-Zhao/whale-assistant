@@ -48,29 +48,24 @@ internal object UnifiedRecallEngine {
     fun tokenizeQuery(query: String): List<String> {
         val clean = query.trim().lowercase(Locale.ROOT)
         if (clean.isEmpty()) return emptyList()
-        val out = LinkedHashSet<String>()
-        for (part in clean.split(splitRegex)) {
-            val p = part.trim()
-            if (p.length >= 2) out.add(p)
-            enWordRegex.findAll(p).forEach { m ->
-                val tok = m.value.trim('.')
-                if (tok.length >= 2) out.add(tok)
-            }
-            cjkRunRegex.findAll(p).forEach { m ->
-                val run = m.value
-                if (run.length <= 6) {
-                    out.add(run)
-                }
-                if (run.length >= 3) {
-                    val maxBigrams = minOf(run.length - 1, 10)
-                    for (i in 0 until maxBigrams) {
-                        out.add(run.substring(i, i + 2))
-                    }
-                }
+        val whole = LinkedHashSet<String>()
+        val grams = LinkedHashSet<String>()
+        // Preserve complete entities, then sample across the question. A long
+        // preamble must not crowd the subject out of the inverted index.
+        for (part in clean.take(600).split(splitRegex)) {
+            if (part.length in 2..32) whole.add(part)
+            enWordRegex.findAll(part).forEach { m -> m.value.trim('.').takeIf { it.length >= 2 }?.let(whole::add) }
+            cjkRunRegex.findAll(part).forEach { match ->
+                val run = match.value
+                if (run.length <= 8) whole.add(run)
+                if (run.length > 2) grams.addAll(CompanionMemorySearch.terms(run))
             }
         }
-        if (out.isEmpty() && clean.isNotEmpty()) out.add(clean)
-        return out.take(18)
+        val words = whole.take(10)
+        val room = 24 - words.size
+        val pairs = grams.filter { it !in whole && it !in PersonalQuery.filler }
+        val sampled = if (pairs.size <= room) pairs else (0 until room).map { pairs[it * (pairs.size - 1) / (room - 1)] }
+        return (words + sampled).ifEmpty { listOf(clean.take(100)) }
     }
 
     /** 并行检索 L1 核心记忆与 L2 知识资料库，返回统一精炼证据包。 */
@@ -81,55 +76,70 @@ internal object UnifiedRecallEngine {
         domain: String? = null,
         topic: String? = null,
         limit: Int = 6,
+        session: String = "whale-main",
+        timeoutMs: Long = 1_800L,
+        allowSemantic: Boolean = true,
     ): JSONObject {
         val app = context.applicationContext
-        val cleanQuery = query.trim()
+        val access = RecallAccess.read(app, session)
+        val cleanQuery = query.trim().take(320)
         val cleanScope = scope.trim().lowercase(Locale.ROOT).ifEmpty { "all" }
         val wantMem = cleanScope == "all" || cleanScope == "memory" || cleanScope == "l1"
         val wantKn = cleanScope == "all" || cleanScope == "knowledge" || cleanScope == "l2"
         val cappedLimit = limit.coerceIn(1, 12)
         val tokens = tokenizeQuery(cleanQuery)
 
-        val memFuture = if (wantMem) {
-            recallPool.submit(Callable { recallMemories(app, cleanQuery, tokens, domain, cappedLimit) })
+        val deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeoutMs.coerceIn(1L, 3_000L))
+        val memFuture = if (wantMem && access.memory) {
+            recallPool.submit(Callable { recallMemories(app, cleanQuery, domain, cappedLimit, allowSemantic) })
         } else null
-        val knFuture = if (wantKn) {
-            recallPool.submit(Callable { recallKnowledge(app, cleanQuery, tokens, topic, cappedLimit) })
+        val knFuture = if (wantKn && access.knowledge) {
+            recallPool.submit(Callable { recallKnowledge(app, cleanQuery, tokens, topic, cappedLimit, allowSemantic) })
         } else null
 
         val out = JSONObject()
             .put("query", cleanQuery)
             .put("tokens", JSONArray(tokens))
             .put("scope", cleanScope)
-        if (memFuture != null) {
-            val memArr = runCatching { memFuture.get(1500L, TimeUnit.MILLISECONDS) }.getOrElse { JSONArray() }
-            out.put("memories", memArr)
-            out.put("memoryCount", memArr.length())
+        fun append(name: String, count: String, future: java.util.concurrent.Future<JSONArray>?) {
+            val rows = if (future == null) {
+                out.put(name + "Status", "disabled")
+                JSONArray()
+            } else try {
+                future.get((deadline - System.nanoTime()).coerceAtLeast(0L), TimeUnit.NANOSECONDS)
+            } catch (failure: Exception) {
+                future.cancel(true)
+                if (failure is InterruptedException) Thread.currentThread().interrupt()
+                out.put(name + "Status", "unavailable")
+                JSONArray()
+            }
+            out.put(name, rows).put(count, rows.length())
         }
-        if (knFuture != null) {
-            val knArr = runCatching { knFuture.get(1800L, TimeUnit.MILLISECONDS) }.getOrElse { JSONArray() }
-            out.put("knowledge", knArr)
-            out.put("knowledgeCount", knArr.length())
-        }
+        if (wantMem) append("memories", "memoryCount", memFuture)
+        if (wantKn) append("knowledge", "knowledgeCount", knFuture)
+        // Recheck after asynchronous reads. A switch may have changed during an embedding request.
+        val current = RecallAccess.read(app, session)
+        if (wantMem && !current.memory) append("memories", "memoryCount", null)
+        if (wantKn && !current.knowledge) append("knowledge", "knowledgeCount", null)
         return out
     }
 
     private fun recallMemories(
         app: Context,
         query: String,
-        tokens: List<String>,
         domain: String?,
         limit: Int,
+        allowSemantic: Boolean,
     ): JSONArray {
         val store = CompanionMemoryStore(app)
         val rawRows = store.listForUser()
         val allRows = buildList(rawRows.length()) {
             for (i in 0 until rawRows.length()) {
-                rawRows.optJSONObject(i)?.let { add(it) }
+                rawRows.optJSONObject(i)?.takeIf { PersonalSources.usableMemory(it) }?.let { add(it) }
             }
         }
         // 若启用了云端向量索引，异步发起语义检索并设独立超时，绝不因网络慢而丢弃本地瞬时召回
-        val semFuture = if (query.isNotEmpty() && SemanticControl(app).enabled) {
+        val semFuture = if (allowSemantic && query.isNotEmpty() && SemanticControl(app).memoryEnabled) {
             runCatching {
                 semanticPool.submit(Callable {
                     val semJson = JSONObject(SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
@@ -190,6 +200,8 @@ internal object UnifiedRecallEngine {
                 JSONObject()
                     .put("id", row.optString("id"))
                     .put("layer", "L1_memory")
+                    .put("revision", PersonalSources.memoryRevision(row))
+                    .put("status", "confirmed")
                     .put("domain", row.optString("category"))
                     .put("domainLabel", row.optString("categoryLabel"))
                     .put("salience", row.optInt("salience", 3))
@@ -210,13 +222,14 @@ internal object UnifiedRecallEngine {
         tokens: List<String>,
         topic: String?,
         limit: Int,
+        allowSemantic: Boolean,
     ): JSONArray {
         val store = CompanionKnowledgeStore(app)
         val topicNorm = topic?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val candidateMap = LinkedHashMap<String, JSONObject>()
 
         // 1. 若启用云端向量索引，异步发起语义检索并设独立超时，绝不阻塞/丢弃本地词法召回
-        val semFuture = if (query.isNotEmpty() && SemanticControl(app).enabled) {
+        val semFuture = if (allowSemantic && query.isNotEmpty() && SemanticControl(app).enabled) {
             runCatching {
                 semanticPool.submit(Callable {
                     val semJson = JSONObject(SemanticKnowledgeSearch.execute(app, JSONObject().put("query", query).put("limit", limit).toString()))
@@ -234,24 +247,20 @@ internal object UnifiedRecallEngine {
 
         // 2. 多词拆解词法召回（彻底替代死板的整串 searchPage）
         if (query.isNotEmpty()) {
+            val terms = (listOf(query.take(100)) + tokens.filter { it.length in 2..80 && it !in PersonalQuery.filler }.take(6)).distinct()
             runCatching {
-                store.lexicalCandidates(query.take(100), 16).forEach { row ->
-                    val id = row.optString("id")
-                    if (id.isNotBlank()) candidateMap.putIfAbsent(id, row)
-                }
-            }
-            for (tok in tokens.take(6)) {
-                if (tok.length < 2) continue
-                runCatching {
-                    store.lexicalCandidates(tok, 8).forEach { row ->
-                        val id = row.optString("id")
-                        if (id.isNotBlank()) candidateMap.putIfAbsent(id, row)
+                store.withParseDatabase { db ->
+                    for ((i, term) in terms.withIndex()) {
+                        if (Thread.currentThread().isInterrupted) break
+                        db.lexicalCandidates(term, if (i == 0) 16 else 8).forEach { row ->
+                            val id = row.optString("id")
+                            if (id.isNotBlank()) candidateMap.putIfAbsent(id, row)
+                        }
                     }
                 }
             }
         }
 
-        // 合并云端语义候选（独立超时，超时立即降级为纯本地召回）
         val semanticRank = if (semFuture != null) {
             runCatching { semFuture.get(950L, TimeUnit.MILLISECONDS) }
                 .onFailure { semFuture.cancel(true) }
@@ -281,7 +290,7 @@ internal object UnifiedRecallEngine {
         val qLower = query.lowercase(Locale.ROOT)
         val eligible = mutableListOf<Triple<String, JSONObject, Double>>()
         for (row in candidateMap.values) {
-            if (row.optString("source") == "original" && row.optString("coverage") == "not_parsed") continue
+            if (!PersonalSources.usableNote(row)) continue
             val meta = parseKnowledgeMeta(row)
             if (topicNorm.isNotEmpty()) {
                 val topicMatch = meta.topic.lowercase(Locale.ROOT).contains(topicNorm) ||
@@ -309,7 +318,8 @@ internal object UnifiedRecallEngine {
                     }
                     val titleCov = titleHits.toDouble() / tokens.size.toDouble()
                     val bodyCov = bodyHits.toDouble() / tokens.size.toDouble()
-                    lex += titleCov * 0.65 + bodyCov * 0.55
+                    val matches = maxOf(titleHits, bodyHits)
+                    lex += titleCov * 0.65 + bodyCov * 0.55 + matches.coerceAtMost(4) * 0.07
                 }
                 if (lex <= 0.08 && semRrf <= 0.0) continue
             }
@@ -350,9 +360,11 @@ internal object UnifiedRecallEngine {
                 JSONObject()
                     .put("id", row.optString("id"))
                     .put("layer", "L2_knowledge")
+                    .put("revision", PersonalSources.noteRevision(row))
                     .put("kind", meta.kind)
                     .put("topic", meta.topic)
                     .put("title", meta.title)
+                    .put("hasTitle", meta.hasTitle)
                     .put("source", row.optString("source"))
                     .put("snippet", snippet)
                     .put("length", text.length)
@@ -372,16 +384,18 @@ internal object UnifiedRecallEngine {
         tags: List<String> = emptyList(),
         salience: Int? = null,
         supersedesId: String? = null,
+        supersedesRevision: String? = null,
     ): String {
         val app = context.applicationContext
         val cleanText = text.trim()
         val store = CompanionMemoryStore(app)
         val req = JSONObject().put("op", "save").put("text", cleanText)
-        val rawResult = store.execute(req.toString(), fromPetTurn = true)
+        val rawResult = store.execute(req.toString(), fromPetTurn = true, supersedesId = supersedesId?.trim(),
+            supersedesRevision = supersedesRevision)
         val parsed = runCatching { JSONObject(rawResult) }.getOrNull()
         val savedId = parsed?.optJSONObject("item")?.optString("id")
             ?: parsed?.optString("id").orEmpty()
-        if (savedId.isNotBlank()) {
+        if (savedId.isNotBlank() && parsed?.optBoolean("alreadyExists") == false) {
             val cleanDomain = domain?.trim()?.takeIf { it.isNotEmpty() }
             val cleanTags = tags.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(6)
             if (cleanDomain != null || salience != null || cleanTags.isNotEmpty()) {
@@ -394,14 +408,18 @@ internal object UnifiedRecallEngine {
                     )
                 }
             }
-            val oldId = supersedesId?.trim().orEmpty()
-            if (oldId.isNotBlank() && oldId != savedId) {
-                runCatching {
-                    store.updateMetadataForUser(id = oldId, supersededBy = savedId)
-                }
-            }
         }
-        return rawResult
+        if (savedId.isBlank() || parsed == null) return rawResult
+        val rows = store.listForUser()
+        val row = (0 until rows.length()).asSequence().mapNotNull(rows::optJSONObject)
+            .singleOrNull { it.optString("id") == savedId && it.optString("text") == cleanText }
+            ?: error("记忆已变化，请重新核对")
+        val pending = CompanionMemoryConfirmation.requiresConfirmation(row)
+        check(pending || PersonalSources.usableMemory(row)) { "相同内容已过期或已被替换，请核对当前记忆" }
+        return parsed.put("textRevision", CompanionKnowledgeWrite.revision(cleanText))
+            .put("revision", CompanionMemoryRevision.of(row)).put("pending", pending)
+            .apply { if (pending) put("notice", "待用户在聊天中的卡片确认，尚未生效。请简短提示确认，不能承诺已记住。") }
+            .toString()
     }
 
     /** 结构化写入 L2 本地资料库：自动规范化 [类型/主题] 标题 与正文，便于后续主题目录展示与高权召回。 */
@@ -415,6 +433,8 @@ internal object UnifiedRecallEngine {
     ): JSONObject {
         val app = context.applicationContext
         val cleanText = text.trim()
+        require(CompanionStore(app).knowledgeModelWrite) { "对话写入资料库已关闭" }
+        require(cleanText.isNotBlank()) { "请提供要保存的正文" }
         val cleanKind = kind?.trim()?.lowercase(Locale.ROOT)?.takeIf {
             it in setOf("note", "article", "document", "image", "wiki")
         } ?: "note"
@@ -431,9 +451,18 @@ internal object UnifiedRecallEngine {
             }
             append(cleanText)
         }
-        val saved = CompanionKnowledgeStore(app).saveText(formatted, source = "whale_native_chat", origin = null)
+        val store = CompanionKnowledgeStore(app)
+        val saved = store.saveText(formatted, source = "text_file", origin = null)
+        val stored = saved.recordIds.singleOrNull()?.let(store::findById)
+        if (formatted.length <= CompanionKnowledgeData.MAX_RECORD_TEXT) {
+            check(stored?.optString("text") == formatted) { "保存后无法核对原文，请先查询资料库" }
+        }
         return JSONObject()
-            .put("saved", saved.added)
+            .put("saved", saved.recordIds.isNotEmpty())
+            .put("alreadyExists", !saved.added)
+            .apply {
+                if (stored != null) put("id", stored.getString("id")).put("revision", PersonalSources.noteRevision(stored))
+            }
             .put("recordIds", JSONArray(saved.recordIds))
             .put("layer", "L2_knowledge")
             .put("kind", cleanKind)
@@ -444,6 +473,7 @@ internal object UnifiedRecallEngine {
     /** 生成 L2 本地资料库薄地图（主题分布 + 最近收藏标题），注入首轮系统提示词。 */
     fun buildKnowledgeMap(context: Context, maxChars: Int = 340): String {
         val app = context.applicationContext
+        if (!CompanionStore(app).knowledgeModelAccess) return ""
         val store = CompanionKnowledgeStore(app)
         val total = runCatching { store.count() }.getOrDefault(0L)
         if (total <= 0L) return ""
@@ -474,7 +504,17 @@ internal object UnifiedRecallEngine {
         }.take(maxChars)
     }
 
-    internal data class KnowledgeMeta(val kind: String, val topic: String, val title: String)
+    internal data class KnowledgeMeta(val kind: String, val topic: String, val title: String, val hasTitle: Boolean = true)
+
+    /** Strip only the generated metadata line, never a user-authored bracketed note. */
+    internal fun noteBody(text: String): String {
+        val first = text.substringBefore('\n')
+        if ('\n' !in text || !first.startsWith("[")) return text
+        val header = topicHeaderRegex.matchEntire(first) ?: return text
+        if (header.groupValues[1] !in setOf("article", "note", "document", "image", "wiki") ||
+            header.groupValues[2].isBlank()) return text
+        return text.substringAfter('\n').ifBlank { text }
+    }
 
     internal fun parseKnowledgeMeta(row: JSONObject): KnowledgeMeta {
         val rawText = row.optString("text", "").trim()
@@ -488,8 +528,11 @@ internal object UnifiedRecallEngine {
             val rest = match.groupValues[3].trim()
             val kind = if (g2.isNotEmpty()) g1 else inferKindFromSource(source)
             val topic = if (g2.isNotEmpty()) g2 else g1
-            val title = rest.substringBefore(" #").trim().ifBlank { displayName.ifBlank { firstLine.take(32) } }
-            return KnowledgeMeta(kind = kind, topic = topic, title = title)
+            val given = rest.substringBefore(" #").trim().takeUnless { it.startsWith('#') }.orEmpty()
+            val title = given.ifBlank {
+                displayName.ifBlank { noteBody(rawText).substringBefore('\n').take(36) }
+            }
+            return KnowledgeMeta(kind, topic, title, given.isNotBlank() || displayName.isNotBlank())
         }
         val kind = inferKindFromSource(source)
         val topic = when {
@@ -499,7 +542,7 @@ internal object UnifiedRecallEngine {
             else -> "未归类"
         }
         val title = displayName.ifBlank { firstLine.take(36) }
-        return KnowledgeMeta(kind = kind, topic = topic, title = title)
+        return KnowledgeMeta(kind, topic, title, displayName.isNotBlank())
     }
 
     private fun inferKindFromSource(source: String): String = when (source) {
@@ -509,23 +552,33 @@ internal object UnifiedRecallEngine {
         else -> "note"
     }
 
-    private fun buildBestSnippet(text: String, query: String, tokens: List<String>, maxChars: Int): String {
+    internal fun buildBestSnippet(text: String, query: String, tokens: List<String>, maxChars: Int): String {
         if (text.length <= maxChars) return text
-        val lower = text.lowercase(Locale.ROOT)
-        var anchor = if (query.isNotBlank()) lower.indexOf(query.lowercase(Locale.ROOT)) else -1
-        if (anchor < 0) {
-            for (tok in tokens) {
-                val idx = lower.indexOf(tok)
-                if (idx >= 0) {
-                    anchor = idx
-                    break
+        val terms = tokens.filter { it.length >= 2 && it !in PersonalQuery.filler }.distinct().take(28)
+        val exact = if (query.isBlank()) -1 else text.indexOf(query, ignoreCase = true)
+        val starts = linkedSetOf(0)
+        if (exact >= 0) {
+            starts.clear()
+            starts.add((exact - maxChars / 5).coerceAtLeast(0))
+        } else {
+            // Select the densest passage rather than stopping at the first common word.
+            for (term in terms) {
+                var at = text.indexOf(term, ignoreCase = true)
+                repeat(3) {
+                    if (at >= 0) {
+                        starts.add((at - maxChars / 5).coerceAtLeast(0))
+                        at = text.indexOf(term, at + term.length, ignoreCase = true)
+                    }
                 }
             }
         }
-        val start = if (anchor > 80) (anchor - 80).coerceAtLeast(0) else 0
-        val end = (start + maxChars).coerceAtMost(text.length)
-        val prefix = if (start > 0) "…" else ""
-        val suffix = if (end < text.length) "…" else ""
-        return prefix + text.substring(start, end) + suffix
+        val start = starts.maxByOrNull { from ->
+            val excerpt = text.substring(from, minOf(text.length, from + maxChars))
+            terms.sumOf { if (excerpt.contains(it, ignoreCase = true)) it.length.coerceAtMost(8) else 0 }
+        } ?: 0
+        val left = if (start > 0 && text[start].isLowSurrogate()) start - 1 else start
+        var end = minOf(left + maxChars, text.length)
+        if (end > left && text[end - 1].isHighSurrogate()) end--
+        return (if (left > 0) "…" else "") + text.substring(left, end) + (if (end < text.length) "…" else "")
     }
 }

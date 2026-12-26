@@ -67,6 +67,9 @@ internal class CompanionDashboard(private val context: Context) {
                 JSONObject().put("ok", reading != null).put("reply", reading?.reply.orEmpty())
             }
             "personalOverview" -> PersonalOverview.read(context, request)
+            "personalPreparation" -> PersonalPreparation.read(context)
+            "personalSources" -> PersonalSources.inspect(context, request)
+            "personalMemory" -> MemoryReceipt.review(context, request)
             "quietOverview" -> JSONObject()
                 .put("ok", true)
                 .put("metrics", QuietMetricsStore.snapshotJson(context))
@@ -766,6 +769,7 @@ internal class CompanionDashboard(private val context: Context) {
                         .put("id", item.id).put("text", item.title).put("state", item.state)
                         .put("assessment", item.assessment?.let { JSONObject(it) } ?: JSONObject.NULL)
                         .put("sourceKind", source)
+                        .put("note", PersonalOverview.taskNote(item))
                         .put("sourcePreview", if (source == "conversation") "" else data.queue.sourceEvent(item.eventId)?.second?.take(500) ?: "")
                         .put("sourceRecordId", sourceRecordId ?: JSONObject.NULL)
                         .put("sourceRevision", sourceRevision ?: JSONObject.NULL)

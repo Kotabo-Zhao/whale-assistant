@@ -25,7 +25,8 @@ class CompanionMemoryStore(context: Context) {
             }
         }
 
-    fun execute(param: String, fromPetTurn: Boolean = false): String = synchronized(lock) {
+    fun execute(param: String, fromPetTurn: Boolean = false, supersedesId: String? = null,
+                supersedesRevision: String? = null): String = synchronized(lock) {
         if (!enabled) throw RuntimeFailure("MEMORY_DISABLED", "用户已关闭长期记忆")
         val request = runCatching { JSONObject(param) }.getOrNull()
         if (request?.optString("op") in setOf("save", "update") && !fromPetTurn &&
@@ -50,7 +51,8 @@ class CompanionMemoryStore(context: Context) {
         }
         // Conversation tools follow the user's approval policy. Pausing background sources
         // is independent; a conversation still cannot reintroduce a deleted fact.
-        CompanionMemoryEngine(::load, ::write, prefs.getBoolean("automatic_assistant_memory", false), !usesDatabase(), ::matchesDeletedMemory, ::rememberDeleted).execute(param)
+        CompanionMemoryEngine(::load, ::write, prefs.getBoolean("automatic_assistant_memory", false), !usesDatabase(), ::matchesDeletedMemory, ::rememberDeleted)
+            .execute(param, supersedesId, supersedesRevision)
     }
 
     internal fun profile(forUser: Boolean = false): JSONObject = synchronized(lock) {
@@ -95,7 +97,7 @@ class CompanionMemoryStore(context: Context) {
         if (!enabled) return@synchronized null
         val row = if (usesDatabase()) MemoryMigrationDatabase(UnifiedUnderstandingStore.path(app)).use { it.findById(id) }
         else loadLegacy().let { rows -> (0 until rows.length()).asSequence().map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == id } }
-        row?.takeIf(CompanionMemoryConfirmation::isConfirmed)
+        row?.takeIf { PersonalSources.usableMemory(it) }
     }
     internal fun semanticRecords(ids: Collection<String>): Map<String, JSONObject> = synchronized(lock) {
         require(ids.size <= 110)
@@ -103,13 +105,13 @@ class CompanionMemoryStore(context: Context) {
         val found = mutableMapOf<String, JSONObject>()
         if (usesDatabase()) MemoryMigrationDatabase(UnifiedUnderstandingStore.path(app)).use { db ->
             db.findByIds(ids).forEach { (id, row) ->
-                row.takeIf(CompanionMemoryConfirmation::isConfirmed)?.let { found[id] = it }
+                row.takeIf { PersonalSources.usableMemory(it) }?.let { found[id] = it }
             }
         } else {
             val wanted = ids.toSet(); val rows = loadLegacy()
             for (index in 0 until rows.length()) {
                 val row = rows.getJSONObject(index); val id = row.getString("id")
-                if (id in wanted && CompanionMemoryConfirmation.isConfirmed(row)) found[id] = row
+                if (id in wanted && PersonalSources.usableMemory(row)) found[id] = row
             }
         }
         found
@@ -345,7 +347,7 @@ class CompanionMemoryStore(context: Context) {
         for (i in 0 until rows.length()) {
             if (bumped >= 8) break
             val row = rows.optJSONObject(i) ?: continue
-            if (MemoryProvenance.explain(row, nowMs).isExpired) continue
+            if (!PersonalSources.usableMemory(row, nowMs) || MemoryProvenance.explain(row, nowMs).isExpired) continue
             val last = row.optLong("lastUsedAt", 0L)
             if (last > 0L && nowMs - last < 3_600_000L) continue
             row.put("usedCount", row.optInt("usedCount", 0) + 1)
@@ -484,7 +486,8 @@ class CompanionMemoryStore(context: Context) {
     }
     /** Explicit user-authored memory; does not ingest notification text automatically. */
     internal fun reviewForUser(text: String, excludeId: String? = null): MemorySimilarityReview = synchronized(lock) {
-        CompanionMemorySimilarity.review(load(), text, excludeId)
+        val rows = load()
+        MemoryReplacement.review(rows, excludeId, CompanionMemorySimilarity.review(rows, text, excludeId))
     }
     internal fun addForUser(text: String, source: String, expected: String? = null): UserMemoryResult = synchronized(lock) {
         if (!usesDatabase()) migrateToDatabase()
@@ -641,7 +644,8 @@ class CompanionMemoryStore(context: Context) {
             val old = load()
             fun signatures(items: JSONArray): Map<String, String> = (0 until items.length()).associate { index ->
                 val row = items.getJSONObject(index)
-                row.getString("id") to (row.getString("text") + "\u0000" + row.optString("status"))
+                row.getString("id") to listOf("text", "status", "supersededBy", "verification", "validFrom", "validUntil",
+                    "expiresAt", "expiresAtMs").joinToString("\u0000") { row.optString(it) }
             }
             val previous = signatures(old); val incoming = signatures(rows)
             val changed = (previous.keys + incoming.keys).filterTo(mutableSetOf()) { previous[it] != incoming[it] }
@@ -822,7 +826,7 @@ internal object CompanionUserMemory {
 
 /** Pure operation layer; store serializes access and provides atomic persistence. */
 internal class CompanionMemoryEngine(private val load: () -> JSONArray, private val write: (JSONArray) -> Unit, private val automaticAssistantMemory: Boolean = false, private val legacyLimit: Boolean = true, private val suppressed: (String) -> Boolean = { false }, private val onDelete: (JSONObject) -> Unit = {}) {
-    fun execute(param: String): String {
+    fun execute(param: String, supersedesId: String? = null, supersedesRevision: String? = null): String {
         val request = try { JSONObject(param) } catch (_: Exception) { throw invalid() }
         val op = request.opt("op") as? String ?: throw invalid()
         return when (op) {
@@ -837,7 +841,11 @@ internal class CompanionMemoryEngine(private val load: () -> JSONArray, private 
                 if (legacyLimit && rows.length() >= 100) throw RuntimeFailure("MEMORY_FULL", "记忆已满，请先删除不需要的条目")
                 val row = JSONObject().put("id", UUID.randomUUID().toString()).put("text", text)
                     .put("createdAt", System.currentTimeMillis()).put("source", "assistant_tool").put("status", if (automaticAssistantMemory) "confirmed" else "pending")
-                rows.put(row); write(rows)
+                val now = row.getLong("createdAt")
+                MemoryReplacement.stage(rows, row, supersedesId, now, supersedesRevision)
+                if (automaticAssistantMemory) check(MemoryReplacement.commit(rows, row, now))
+                rows.put(row)
+                write(rows)
                 JSONObject().put("id", row.getString("id")).put("alreadyExists", false).put("pending", !automaticAssistantMemory)
                     .put("revision", CompanionMemoryRevision.of(row)).toString()
             }
@@ -860,7 +868,7 @@ internal class CompanionMemoryEngine(private val load: () -> JSONArray, private 
                 if (fromMs != null && toMs != null && toMs <= fromMs) throw invalid()
                 val rows = load()
                 val confirmed = (0 until rows.length()).map { rows.getJSONObject(it) }
-                    .filter(CompanionMemoryConfirmation::isConfirmed)
+                    .filter { PersonalSources.usableMemory(it) }
                     .filter { row ->
                         val createdAt = row.optLong("createdAt", -1L)
                         (fromMs == null || createdAt >= fromMs) && (toMs == null || createdAt in 0 until toMs)
@@ -1125,6 +1133,7 @@ internal object CompanionMemoryApproval {
     fun approve(rows: JSONArray, id: String, now: Long, expectedText: String? = null): Boolean {
         val row = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: return false
         if (row.optString("status") != "pending" || (expectedText != null && row.optString("text") != expectedText)) return false
+        if (!MemoryReplacement.commit(rows, row, now)) return false
         row.put("status", "confirmed").put("confirmedAt", now)
         return true
     }
@@ -1135,6 +1144,11 @@ internal object CompanionMemoryApproval {
         val row = all.firstOrNull { it.optString("id") == id } ?: return false
         if (row.optString("status") != "pending" || row.optString("text") != expectedText) return false
         require(all.none { it !== row && it.optString("text") == value }) { "相同内容的记忆已存在，请先核对" }
+        if (!MemoryReplacement.commit(rows, row, now)) return false
+        if (row.optString("source") == "assistant_tool") {
+            row.put("reviewedDraft", CompanionKnowledgeWrite.revision(expectedText))
+                .put("approvedText", CompanionKnowledgeWrite.revision(value))
+        }
         row.put("text", value).put("source", "user_edit").put("updatedAt", now).put("confirmedAt", now).put("status", "confirmed")
         return true
     }

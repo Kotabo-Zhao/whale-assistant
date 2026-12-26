@@ -3,6 +3,18 @@ import { it, expect, vi } from 'vitest'
 import type { RuntimeBridge } from '../platform/types'
 import { WhaleDesk } from './WhaleDesk'
 
+it('opens a clean home without fetching or displaying library text when there is no active work', async () => {
+  const companionDashboard = vi.fn(({ operation }: { operation: string }) => Promise.resolve({
+    items: operation === 'knowledgeList' ? [{ id: 'only-note', text: '仅供私人阅读' }] : [],
+  }))
+  render(<WhaleDesk bridge={{ companionDashboard } as unknown as RuntimeBridge}
+    sessionIds='["s"]' resume={vi.fn()} draft={vi.fn()}>start</WhaleDesk>)
+  await waitFor(() => expect(companionDashboard).toHaveBeenCalledWith({ operation: 'entrustDesk', sessions: ['s'] }))
+  expect(companionDashboard).toHaveBeenCalledOnce()
+  expect(screen.getByText('start')).toBeVisible()
+  expect(screen.queryByText('仅供私人阅读')).toBeNull()
+})
+
 it('keeps shared text local until selected and opens the owning conversation', async () => {
   const resume = vi.fn()
   const draft = vi.fn()
@@ -14,7 +26,9 @@ it('keeps shared text local until selected and opens the owning conversation', a
   })
   render(<WhaleDesk bridge={{companionDashboard} as unknown as RuntimeBridge}
     sessionIds='["s"]' resume={resume} draft={draft}>start</WhaleDesk>)
-  fireEvent.click(await screen.findByText('活动'))
+  const entry = await screen.findByText('活动')
+  expect(companionDashboard).not.toHaveBeenCalledWith({ operation: 'knowledgeList' })
+  fireEvent.click(entry)
   expect(draft).not.toHaveBeenCalled()
   fireEvent.click(await screen.findByText('放入草稿'))
   expect(draft).toHaveBeenCalledWith(expect.stringContaining('交通安排'))

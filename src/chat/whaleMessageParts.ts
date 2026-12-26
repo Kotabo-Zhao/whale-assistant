@@ -1,4 +1,4 @@
-import type { WhaleNativeChatStep } from '../platform/types'
+import type { WhaleNativeChatStep, WhaleSource } from '../platform/types'
 import { visibleStepLabel } from './workingStatus'
 
 /** 一轮回复里可单独渲染、单独持久化的片段。旧消息只有 text，读出时迁移成 parts。 */
@@ -25,6 +25,7 @@ export interface WhaleChatMessage {
   parts?: WhaleMsgPart[]
   reactions?: WhaleReaction[]
   steps?: WhaleNativeChatStep[]
+  sources?: WhaleSource[]
   model?: string
   elapsedMs?: number
   compressionRatio?: number
@@ -415,9 +416,9 @@ export function peelStreamedInterim(streaming: string, interim: string): string 
   return `${streaming.slice(0, idx)}${streaming.slice(idx + needle.length)}`.replace(/^\n+/, '')
 }
 
-const CHOICE_RE = /([\u4e00-\u9fa5A-Za-z0-9]{2,8})还是([\u4e00-\u9fa5A-Za-z0-9]{2,8})/
+const CHOICE_RE = /(?:^|[。！？.!?\n，,])\s*([\u4e00-\u9fa5A-Za-z0-9]{2,12})还是([\u4e00-\u9fa5A-Za-z0-9]{2,10})[？?]$/u
 
-/** 模型给了胶囊就用；否则只在明确二选一或要不要时补，不给每条回复塞通用尾巴。 */
+/** Only infer replies for an actual closing choice, never for a sentence inside a draft. */
 export function chipsOnDemand(parsed: string[] | undefined, reply: string): string[] {
   const explicit = (parsed ?? []).map(item => item.trim()).filter(Boolean).slice(0, 4)
   if (explicit.length > 0) return explicit
@@ -429,9 +430,6 @@ export function chipsOnDemand(parsed: string[] | undefined, reply: string): stri
     const a = rawA.replace(/^(?:你还没说|还没说|你是想|你想|你要|你打算|打算|准备|需要|应该|请问|先|是|选|要)/, '') || rawA
     const b = choice[2].trim()
     if (a && b && a !== b) return [a, b, '先不急']
-  }
-  if (['要不要', '试试', '需要吗', '好不好', '是否'].some(token => tail.includes(token))) {
-    return ['好呀，直接做', '先不用了', '我有补充']
   }
   if (['权限弹窗', '亲手点', '登录', '验证码', '授权后'].some(token => tail.includes(token))) {
     return ['▶ 已处理，继续', '换个方式', '先停这里']

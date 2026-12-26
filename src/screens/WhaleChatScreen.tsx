@@ -3,6 +3,9 @@ import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { useChatPresence } from '../chat/useChatPresence'
 import { ReminderNotice } from '../personal/ReminderNotice'
 import { AgendaReceipts } from '../personal/AgendaReceipts'
+import { MessageSources } from '../personal/MessageSources'
+import { MemoryReview } from '../personal/MemoryReview'
+import { sourceLinks } from '../personal/sourceLinks'
 import { agendaTarget } from '../personal/agendaTarget'
 import type { AgendaTarget } from '../personal/PlanPage'
 import { invalidateDayBook } from '../personal/useDayBook'
@@ -218,7 +221,7 @@ function formatApprovalSummary(summary: string): string {
   return line
 }
 
-function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
+function extractActionReceipts(steps?: WhaleNativeChatStep[], hasNote = false): ActionReceipt[] {
   if (!steps || steps.length === 0) return []
   const receipts: ActionReceipt[] = []
   const seen = new Set<string>()
@@ -242,12 +245,12 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         view: 'assistant-todos',
         actionLabel: '查看事项',
       })
-    } else if (step.tool === 'whale_knowledge_save' && !seen.has('know-save')) {
+    } else if (step.tool === 'whale_knowledge_save' && !hasNote && !seen.has('know-save')) {
       seen.add('know-save')
       receipts.push({
         key: 'know-save',
         kind: 'knowledge',
-        title: '已自动存入本地资料库',
+        title: step.label === '资料库中已有这条笔记' ? step.label : '已存入资料库',
         view: 'assistant-memory',
         actionLabel: '打开资料库',
       })
@@ -278,15 +281,15 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         view: 'assistant-memory',
         actionLabel: '查看记忆',
       })
-    } else if (step.tool === 'whale_memory_save' && !seen.has('mem-save')) {
+    } else if (step.tool === 'whale_memory_save' && !step.memory?.pending && !seen.has('mem-save')) {
       seen.add('mem-save')
       receipts.push({
         key: 'mem-save',
         kind: 'memory',
-        title: '已记入长期记忆',
+        title: step.label === '记忆待确认' ? step.label : step.memory?.existing ? '已记住这条信息' : '已保存记忆',
         view: 'assistant-memory',
         actionLabel: '查看记忆',
-        undoId: step.detail,
+        undoId: step.memory?.existing ? undefined : step.detail,
         undoKind: 'delete',
       })
     } else if (step.tool === 'whale_memory_delete' && !seen.has('mem-forget')) {
@@ -1569,6 +1572,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           turnId: requestId,
           parts,
           steps: quickTaskIntent || delegated ? undefined : result.steps,
+          sources: result.sources?.length ? sourceLinks(result.sources) : undefined,
           model: result.model,
           elapsedMs: result.elapsedMs,
           compressionRatio: result.compressionRatio,
@@ -2195,7 +2199,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           isVisible && greeting && <ChatWelcome activeAvatar={activeAvatar} name={nickname} bridge={bridge}
             onNavigate={onNavigate} onLocal={prepareLocal} onResume={resumeFromHome} locked={locked}
             shortcutsOpen={slashOpen} recent={sessionsOpen ? undefined : recentChat}
-            notify={openNotifications} onGuide={prepareGuide}/>
+            notify={openNotifications} onGuide={prepareGuide}
+            onPrepare={hasDraft ? undefined : text => void sendText(text, [], {})}/>
         ) : (
           settledMessages.map(msg => {
             if (msg.local && msg.role === 'assistant' && typeof msg.reminderKey === 'string') {
@@ -2210,7 +2215,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
               setSessions(old => old.map(s => s.id !== currentSession.id ? s : { ...s, modelTurn: undefined, rebuildHistory: true,
                 messages: s.messages.map(m => m.id === msg.id ? selectAnswer(m, step) : m) }))
             }
-            const receipts = msg.role === 'assistant' && !msg.error ? extractActionReceipts(msg.steps) : []
+            const receipts = msg.role === 'assistant' && !msg.error
+              ? extractActionReceipts(msg.steps, msg.sources?.length === 1 && msg.sources[0].kind === 'knowledge') : []
             const prevUserMsg = msg.role === 'assistant' && msg.turnId
               ? userByTurnId.get(msg.turnId)
               : undefined
@@ -2355,6 +2361,13 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     ))}
                   </div>
                 )}
+                {msg.role === 'assistant' && !msg.error && msg.steps?.some(step => step.memory?.pending) && isVisible && (
+                  <MemoryReview steps={msg.steps} bridge={bridge} manage={() => onNavigate('assistant-memory')}/>
+                )}
+                {msg.role === 'assistant' && !msg.error && !!msg.sources?.length && isVisible && (
+                  <MessageSources sources={msg.sources} bridge={bridge}
+                    saved={msg.steps?.some(step => step.ok && step.tool === 'whale_knowledge_save')}/>
+                )}
                 {msg.role === 'assistant' && !msg.error && !!msg.steps?.length && (
                   <AgendaReceipts steps={msg.steps} open={openAgenda ?? (() => onNavigate('agenda'))}
                     access={isVisible && !sending && !local.draft && !local.receipt && msg.id === messages[messages.length - 1]?.id
@@ -2496,7 +2509,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     >
                       {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                     </button>
-                    {!msg.steps?.some(agendaTarget) && <button
+                    {!msg.steps?.some(step => agendaTarget(step) || (step.ok &&
+                      (step.tool === 'whale_memory_save' || step.tool === 'whale_knowledge_save'))) && <button
                       type="button"
                       className="whale-copy-btn"
                       aria-label={t('重新生成')}

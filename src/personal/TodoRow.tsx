@@ -37,7 +37,10 @@ export function TodoRow({ row, en, busy, toggle, schedule, more, ask }: {
 }
 
 export function TodoEvidence({ row, en }: { row: Todo; en: boolean }) {
-  if (row.sourceKind === 'conversation') return null
+  if (row.sourceKind === 'conversation') {
+    const note = typeof row.note === 'string' ? row.note.trim().slice(0, 400) : ''
+    return note && note !== row.text ? <p dir="auto" className="tide-task-note">{note}</p> : null
+  }
   const assessment = row.assessment && typeof row.assessment === 'object' ? row.assessment as Record<string, unknown> : null
   const source = typeof row.sourcePreview === 'string' ? row.sourcePreview : ''
   if (!assessment && !source) return null

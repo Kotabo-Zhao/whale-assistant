@@ -11,6 +11,7 @@ import type { RuntimeBridge } from '../platform/types'
 import type { AppView } from '../ui/appNavigation'
 import { entryLabel, greeting, needsDecision, relativeTime, type DayEntry } from './daybook'
 import { useDayBook } from './useDayBook'
+import { Preparation } from './Preparation'
 import { focusOf } from './focus'
 import { Details, ReminderForm, type Persist } from './DayActions'
 import { Sheet } from './Sheet'
@@ -24,6 +25,7 @@ type Props = {
   onNavigate: (view: AppView) => void
   onLocal: (panel: 'remind' | 'note' | 'routine') => void
   onGuide: () => void
+  onPrepare?: (text: string) => void
   onResume: (session: string, errand?: string) => void
   notify: (permission: boolean) => void
   recent?: { id: string; title: string }
@@ -32,7 +34,7 @@ type Props = {
 }
 
 export const ChatWelcome = memo(function ChatWelcome({
-  activeAvatar, name, bridge, onNavigate, onLocal, onGuide, onResume, notify, recent, locked, shortcutsOpen,
+  activeAvatar, name, bridge, onNavigate, onLocal, onGuide, onPrepare, onResume, notify, recent, locked, shortcutsOpen,
 }: Props) {
   const style = useInterfaceStyle()
   const en = useLanguage() === 'en'
@@ -119,6 +121,8 @@ export const ChatWelcome = memo(function ChatWelcome({
               <ArrowUpRight aria-hidden="true" size={18}/>
             </button>
           )}
+          {book && !retry && onPrepare &&
+            <Preparation book={book} bridge={bridge} now={now} focus={focus} prepare={onPrepare} locked={locked}/>}
           {retry && <button type="button" className="daily-retry" onClick={() => void refresh()}>
             <RefreshCw size={15}/>{en ? 'Some items are unavailable. Retry' : '部分安排未能读取，点此重试'}
           </button>}

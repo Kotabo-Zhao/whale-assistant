@@ -51,6 +51,7 @@ internal class WhaleNativeAgentEngine(
         val durationMs: Long,
         val detail: String = "",
         val agenda: AgendaReceipt? = null,
+        val memory: JSONObject? = null,
     ) {
         fun json(): JSONObject {
             val obj = JSONObject()
@@ -60,6 +61,7 @@ internal class WhaleNativeAgentEngine(
                 .put("durationMs", durationMs)
             if (detail.isNotBlank()) obj.put("detail", detail)
             if (agenda != null) obj.put("agenda", agenda.display)
+            if (memory != null) obj.put("memory", memory)
             return obj
         }
     }
@@ -145,6 +147,7 @@ internal class WhaleNativeAgentEngine(
         val cacheHitRatio: Double? = null,
         val prefixFresh: Boolean = false,
         val approvals: List<Pair<String, String>> = emptyList(),
+        val sources: List<SourceRef> = emptyList(),
     ) {
         fun json(): JSONObject {
             val stepsArr = JSONArray()
@@ -167,6 +170,7 @@ internal class WhaleNativeAgentEngine(
                 out.put("cacheHitRatio", cacheHitRatio)
             }
             if (prefixFresh) out.put("prefixFresh", true)
+            if (sources.isNotEmpty()) out.put("sources", JSONArray(sources.map { it.json() }))
             if (approvals.isNotEmpty()) {
                 val approvalArr = JSONArray()
                 approvals.forEach { (id, state) ->
@@ -910,28 +914,17 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
 
         val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
         val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
-        val systemPrompt = if (personalStart) {
-            PersonalTurn.system(activePersona?.let { PetRoleplayPrompt.character(it, emptyList()).take(3000) }.orEmpty())
-        } else if (forms != null && execution?.transfer != null) {
-            "你是用户的手机管家，仅用 whale_form 完成当前托付。"+forms.transferHint()+
-                "每步调用一次，必须等回执。有 lookups 先 collect 一次，不要重复采集。依据来源归纳，若个别信息缺失可在文稿中注明待核实，严禁虚构。已核实导入就结束。"
-        } else if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
-            WhalePromptLayout.workerSystemPrompt()
-        } else {
-            buildStaticSystemPrompt(activePersona) + memorySteeringHint
-        }
-        val personaHash = WhalePrefixTrace.messageHashes(
-            JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt)),
-        ).firstOrNull().orEmpty()
-        if (useTranscript && !transcriptState?.personaHash.isNullOrBlank() && transcriptState?.personaHash != personaHash && pendingBreakReason.isEmpty()) {
-            pendingBreakReason = "persona_change"
-        }
         var frozen = ""
         val priorMessages = JSONArray()
         if (useTranscript) {
             val storedFrozen = transcriptState?.frozenStablePrefix.orEmpty()
-            val dirty = transcriptState?.frozenDirty == true || storedFrozen.isEmpty()
-            if (transcriptState == null || dirty) {
+            // Older prefixes included private data. Never restore those after a permission or content change.
+            val dirty = transcriptState?.frozenDirty == true || !storedFrozen.startsWith("[记忆与资料边界]")
+            if (personalStart) {
+                // No frozen titles or excerpts. Re-read confirmed profile fields
+                // and collect current evidence only for the outgoing request.
+                if (RecallAccess.read(app, sessionId).memory) frozen = confirmedProfile().trim()
+            } else if (transcriptState == null || dirty) {
                 val builtFrozen = buildStableSessionContext(
                     deferredCustomNames = schemaBundle.deferredCustomNames,
                     deferredMcpNames = schemaBundle.deferredMcpNames,
@@ -954,7 +947,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             val savedMessages = transcriptState?.messages
             if (rebuild && history.isNotEmpty() && pendingBreakReason.isEmpty()) pendingBreakReason = "history_rebuild"
             if (rebuild && history.isNotEmpty()) liveHashes = emptyList()
-            val adopted = WhalePromptLayout.adoptPrior(rebuild, history, savedMessages)
+            val adopted = PersonalContext.forHistory(WhalePromptLayout.adoptPrior(rebuild, history, savedMessages))
             for (i in 0 until adopted.length()) priorMessages.put(adopted.get(i))
         } else {
             history.forEach { (role, text) ->
@@ -964,6 +957,27 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             }
         }
         // 连续对话不再上传界面历史。压缩率的历史项以转录本身为基准，空的客户端历史不能当成「已经压完」。
+        val personalContext = if (personalStart) runCatching {
+            PersonalContext.collect(app, sessionId, trimmed, priorMessages, control?.requestedAt ?: startedAt)
+        }.getOrNull() else null
+        // Keep character roleplay in casual chat. Factual work should use the owner's writing preferences.
+        val groundedWork = personalContext?.entries?.isNotEmpty() == true
+        val systemPrompt = if (personalStart) {
+            PersonalTurn.system(if (groundedWork) "" else activePersona?.let { PetRoleplayPrompt.character(it, emptyList()).take(3000) }.orEmpty())
+        } else if (forms != null && execution?.transfer != null) {
+            "你是用户的手机管家，仅用 whale_form 完成当前托付。"+forms.transferHint()+
+                "每步调用一次，必须等回执。有 lookups 先 collect 一次，不要重复采集。依据来源归纳，若个别信息缺失可在文稿中注明待核实，严禁虚构。已核实导入就结束。"
+        } else if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
+            WhalePromptLayout.workerSystemPrompt()
+        } else {
+            buildStaticSystemPrompt(activePersona) + memorySteeringHint
+        }
+        val personaHash = WhalePrefixTrace.messageHashes(
+            JSONArray().put(JSONObject().put("role", "system").put("content", systemPrompt)),
+        ).firstOrNull().orEmpty()
+        if (useTranscript && !transcriptState?.personaHash.isNullOrBlank() && transcriptState?.personaHash != personaHash && pendingBreakReason.isEmpty()) {
+            pendingBreakReason = "persona_change"
+        }
         val compactHistoryChars = priorMessages.toString().length
         val rawHistoryChars = compactHistoryChars
 
@@ -979,7 +993,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 app, currentChannel, transcriptState?.lastSharedSyncMs ?: 0L)
             crossChannelSyncedAtMs = since
             val now = SimpleDateFormat("yyyy-MM-dd EEE HH:mm z", Locale.CHINA).format(Date(control?.requestedAt ?: startedAt))
-            listOf("[手机时间] $now", bridge, activePersona?.let { PetRoleplayPrompt.afterHistory(it) }.orEmpty())
+            listOf("[手机时间] $now", bridge, if (groundedWork) "" else activePersona?.let { PetRoleplayPrompt.afterHistory(it) }.orEmpty())
                 .filter(String::isNotBlank).joinToString("\n").also { rawDynamicCtxChars = it.length }
         } else if (route?.focused == true) route.prompt() else if (research != null) java.time.ZonedDateTime.now().toString() else if (isWorkerSession) {
             buildWorkerDynamicContext().also { rawDynamicCtxChars = it.length }
@@ -1083,6 +1097,11 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         } else {
             userBody
         }
+        val stableTools = if (personalStart) "" else frozen
+        if (useTranscript && !personalStart) {
+            frozen = listOf(privateSessionContext(RecallAccess.read(app, sessionId)), stableTools)
+                .filter(String::isNotBlank).joinToString("\n")
+        }
         val continuations = ToolContinuations()
         val messages = WhalePromptLayout.assemble(
             systemPrompt,
@@ -1091,7 +1110,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             userContent,
         )
         val headerCount = WhalePromptLayout.headerCount(frozen.takeIf { it.isNotBlank() })
-
+        val currentUser = messages.getJSONObject(messages.length() - 1)
         // A live phase already describes ordinary turns. Only announce a real multi-step plan.
         val english = io.deepseekharness.mobile.AppLanguage.current(app) == "en"
         var emittedAck = false
@@ -1116,6 +1135,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         var emptyContentRetries = 0
         var checkReceiptRound = -1
+        var checkMemory = false
         val timing = ReminderTiming(trimmed, priorMessages)
         val personalEffort = if (personalStart && routeDecision.tier != WhaleModelRouter.Tier.DEEP) {
             val selected = runThinkingEffort ?: ThinkingEffort.parseOrNull(ThinkingEffortStore.from(app).readRaw())
@@ -1294,7 +1314,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             }
             var partialStream = ""
             val preview = if (personalStart) PersonalTurn.Preview() else null
-            val request = if (round == checkReceiptRound) PersonalTurn.recheck(messages) else messages
+            val grounded = personalContext?.attach(messages, currentUser, trimmed) ?: messages
+            val request = if (round == checkReceiptRound) PersonalTurn.recheck(grounded, checkMemory) else grounded
             val turn = try {
                 callChatCompletionsWithRetry(
                     endpoint = endpoint,
@@ -1372,6 +1393,12 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 WhaleLiveIslandBus.clearForeground()
                 return ChatResult("", emptyList(), endpoint.model, nowMillis() - startedAt, mode = PersonalTurn.HANDOFF)
             }
+            if (personalStart && checkReceiptRound < 0 && round + 1 < maxRounds &&
+                PersonalTurn.canRecheck(steps) && personalContext?.missingTarget(trimmed, toolCalls) == true) {
+                checkReceiptRound = round + 1
+                checkMemory = true
+                continue
+            }
             if (personalStart && toolCalls?.length() == 1 && steps.isEmpty()) {
                 val fn = toolCalls.optJSONObject(0)?.optJSONObject("function")
                 if (fn?.optString("name") == "whale_reminder_set" && timing.prepare(fn.optString("arguments")) == null) {
@@ -1380,9 +1407,16 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
             }
             if (toolCalls == null || toolCalls.length() == 0) {
-                if (personalStart && PersonalTurn.missingReceipt(content, steps)) {
+                val missedMemory = personalStart && PersonalTurn.needsMemoryReceipt(trimmed, content, steps)
+                if (personalStart && (missedMemory || PersonalTurn.missingReceipt(content, steps))) {
+                    val answer = PersonalTurn.usableAnswer(content, steps)
+                    if (answer != null) {
+                        finalReply = answer
+                        break
+                    }
                     if (checkReceiptRound < 0 && PersonalTurn.canRecheck(steps) && round + 1 < maxRounds) {
                         checkReceiptRound = round + 1
+                        checkMemory = missedMemory
                         listener?.onPhase("analyzing|${WorkStatusPhrase.SYNTHESIS}")
                         continue
                     }
@@ -1427,7 +1461,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 val callId = call.optNonNullString("id", UUID.randomUUID().toString())
                 val fn = call.optJSONObject("function") ?: continue
                 val fnName = fn.optNonNullString("name", "")
-                val fnArgs = fn.optNonNullString("arguments", "{}")
+                val wireArgs = fn.optNonNullString("arguments", "{}")
+                val fnArgs = personalContext?.arguments(fnName, wireArgs) ?: wireArgs
                 val invocation = ToolInvocation.resolve(fnName, fnArgs)
                 planned.add(PlannedCall(callId, fnName, fnArgs, invocation, forms != null || tools.isMutating(invocation.name)))
             }
@@ -1452,7 +1487,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 val reminderArgs = if (p.invocation.name == "whale_reminder_set" && !isWorkerSession && execution == null) {
                     timing.prepare(p.invocation.arguments)
                         ?: return WhaleNativeToolRegistry.ToolOutcome(p.fnName, "需要明确提醒时间", false,
-                            """{"status":"missing_time","hint":"未设置提醒。请只追问几时提醒，不得猜测或改用其他工具。"}""") to 1L
+                            """{"status":"missing_time","hint":"未设置提醒。用户明确要新建提醒时才追问时间。若只是在整理资料，直接给出所需内容。"}""") to 1L
                 } else null
                 if (route != null && !route.accepts(p.fnName)) {
                     return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"不属于本轮候选工具",false,"{}") to 1L
@@ -1772,7 +1807,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     }
                 }
                 val memoryId = when {
-                    p.fnName == "whale_memory_save" && outcome.ok ->
+                    p.invocation.name == "whale_memory_save" && outcome.ok ->
                         WhaleConversationExperience.memoryIdFromPayload(outcome.payload).orEmpty()
                     p.fnName == "whale_memory_delete" && outcome.ok ->
                         WhaleConversationExperience.undoTokenFromPayload(outcome.payload).orEmpty()
@@ -1780,8 +1815,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
                 val jobId = runCatching { JSONObject(outcome.payload).optString("jobId") }.getOrDefault("")
                 val agenda = AgendaReceipt.from(p.invocation.name, outcome)
-                val step = StepRecord(if (agenda != null) p.invocation.name else p.fnName, outcome.label, outcome.ok, dt,
-                    detail = agenda?.key ?: memoryId.ifBlank { jobId }, agenda = agenda)
+                val memory = if (p.invocation.name == "whale_memory_save" && memoryId.isNotBlank()) MemoryReceipt.from(outcome.payload) else null
+                val step = StepRecord(if (agenda != null || memory != null) p.invocation.name else p.fnName, outcome.label, outcome.ok, dt,
+                    detail = agenda?.key ?: memoryId.ifBlank { jobId }, agenda = agenda, memory = memory)
                 steps += step
                 if (forms != null && stopForApproval) execution?.parkForm(JSONObject(outcome.payload).getString("approvalId"))
                 execution?.checkpoint(p.fnName,p.fnArgs,p.mutating && forms == null,outcome.label,outcome.ok,
@@ -1830,7 +1866,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
                 listener?.onStep(step)
                 val milestone = WhaleConversationExperience.classifyMilestone(p.fnName, outcome.ok, outcome.label)
-                if (milestone != null) listener?.onProgress(milestone.text, milestone.level)
+                if (milestone != null && memory == null && agenda == null) listener?.onProgress(milestone.text, milestone.level)
                 val stepPhrase = WorkStatusPhrase.forTool(p.fnName, p.fnArgs)
                 if (!isWorkerSession) {
                     WhaleLiveIslandBus.reportForeground("鲸鱼助手", stepPhrase, "已完成 ${steps.size} 步")
@@ -1839,11 +1875,12 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 onProgress?.invoke(round + 1, stepPhrase, previewLine)
                 roundToolIndices.add(messages.length())
                 val rawOut = outcome.payload
+                val modelOut = if (outcome.ok && personalContext != null) personalContext.toolResult(effectiveName, rawOut) else rawOut
                 val isLongOutputTool = effectiveName in setOf("whale_code_run", "whale_knowledge_read", "whale_knowledge_list")
                 val boundedOut = WhaleHarnessCore.SpillAndPruneManager.boundToolOutput(
                     context = app,
                     toolName = p.fnName,
-                    rawPayload = WhaleContextBudgeter.compactToolPayload(rawOut),
+                    rawPayload = WhaleContextBudgeter.compactToolPayload(modelOut),
                     maxInlineChars = if (isLongOutputTool) 14_000 else WhaleContextBudgeter.TOOL_INLINE_MAX_CHARS,
                     headPoints = if (isLongOutputTool) 9_000 else WhaleContextBudgeter.TOOL_INLINE_HEAD_POINTS,
                     tailPoints = if (isLongOutputTool) 4_000 else WhaleContextBudgeter.TOOL_INLINE_TAIL_POINTS,
@@ -1962,7 +1999,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             }
         }
         val (cleanReply, parsedSuggestions) = extractSuggestions(finalReply)
-        val suggestions = WhaleConversationExperience.chipsOnDemand(parsedSuggestions, cleanReply, wasCancelled)
+        val suggestions = if (personalStart && parsedSuggestions.isEmpty()) emptyList()
+            else WhaleConversationExperience.chipsOnDemand(parsedSuggestions, cleanReply, wasCancelled)
         // 若软件在后台、仅桌宠在前台，且本轮回复需要用户做选择或回答问题，自动经桌宠推送交互式提问卡
         if (!isWorkerSession && !wasCancelled && !io.deepseekharness.mobile.AppForeground.isForeground() &&
             suggestions.isNotEmpty() && (cleanReply.trimEnd().endsWith("？") || cleanReply.trimEnd().endsWith("?"))
@@ -2012,8 +2050,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             val hashArr = JSONArray()
             liveHashes.forEach { hashArr.put(it) }
             val state = transcriptState ?: WhaleSessionTranscript.State()
-            state.frozenStablePrefix = frozen
-            state.frozenDirty = false
+            state.frozenStablePrefix = stableTools
+            state.frozenDirty = personalStart
             state.personaHash = personaHash
             state.sessionModel = endpoint.model
             state.toolsHash = activeToolsHash
@@ -2022,7 +2060,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             state.clientTurnIndex = clientTurnIndex ?: (state.clientTurnIndex + 1)
             state.lastAssistantTurnId = assistantTurnId?.takeIf { it.isNotBlank() } ?: state.lastAssistantTurnId
             state.deltaSignatures = WhaleKvPrefixCacheGuard.exportDeltaSignatures(sessionId)
-            state.messages = committed
+            state.messages = PersonalContext.forHistory(committed)
             state.lastRequestHashes = hashArr
             state.hardErrorStreak = 0
             state.lastCompactedTurn = lastCompactedUserTurn
@@ -2048,6 +2086,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         return ChatResult(
             reply = cleanReply,
             steps = steps,
+            sources = personalContext?.sources.orEmpty(),
             model = endpoint.model,
             elapsedMs = (System.currentTimeMillis() - startedAt).coerceAtLeast(1L),
             suggestions = if (wasCancelled) emptyList() else suggestions,
@@ -2168,8 +2207,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
      */
     private fun confirmedProfile(): String = buildString {
         runCatching {
-            val owner = OwnerContext(app).read()
-            val fields = owner.optJSONObject("profile")?.optJSONArray("fields")
+            val store = CompanionMemoryStore(app)
+            if (!store.enabled) return@runCatching
+            val fields = store.profile().optJSONArray("fields")
             val confirmed = mutableListOf<String>()
             if (fields != null) {
                 for (i in 0 until fields.length()) {
@@ -2183,17 +2223,27 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         }
     }
 
+    private fun privateSessionContext(access: RecallAccess): String = buildString {
+        if (access.memory) append(confirmedProfile())
+        runCatching {
+            if (access.memory) {
+                val memory = CompanionMemoryStore(app)
+                val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
+                val thinIndex = memory.thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 680)
+                if (thinIndex.isNotBlank()) append(thinIndex).append("\n")
+            }
+            if (access.knowledge) {
+                val map = UnifiedRecallEngine.buildKnowledgeMap(app, maxChars = 340)
+                if (map.isNotBlank()) append(map)
+            }
+        }
+    }.trim()
+
     private fun buildStableSessionContext(
         deferredCustomNames: List<String> = emptyList(),
         deferredMcpNames: List<String> = emptyList(),
     ): String = buildString {
-        append(confirmedProfile())
         runCatching {
-            val wikiTitles = WhaleTopicWikiStore.indexTitles(app, limit = 8)
-            val thinIndex = CompanionMemoryStore(app).thinIndexForAgent(wikiTitles = wikiTitles, maxChars = 680)
-            if (thinIndex.isNotBlank()) append(thinIndex).append("\n")
-            val knowledgeMap = UnifiedRecallEngine.buildKnowledgeMap(app, maxChars = 340)
-            if (knowledgeMap.isNotBlank()) append(knowledgeMap).append("\n")
             append("[记忆与资料边界] L1(whale_memory_save)只存用户画像/偏好/约束/长期项目；L2(whale_knowledge_save)存外部文档/笔记/摘录并带 title 与 topic；检索统一用 whale_recall（支持多词与 domain/topic 过滤）。\n")
         }
         runCatching {
@@ -2311,7 +2361,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         val triggerRag = WhaleContextBudgeter.shouldTriggerAutoRag(userQuery)
         if (triggerRag) {
             runCatching {
-                val rag = WhaleNativeRagRetriever.retrieveContext(app, userQuery)
+                val rag = WhaleNativeRagRetriever.retrieveContext(app, userQuery, sessionId)
                 if (rag.isNotBlank()) addSec("rag", 2, 760, rag)
             }
         }

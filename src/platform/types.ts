@@ -2387,6 +2387,7 @@ export interface WhaleNativeChatStep {
   durationMs: number
   /** 记忆 id、后台任务 id 等短引用，给回执和任务片段用。 */
   detail?: string
+  memory?: { revision: string; pending: boolean; existing: boolean }
   agenda?: {
     title: string
     localTime?: string
@@ -2458,8 +2459,16 @@ export interface WhaleNativeChatStreamEvent {
   phase?: string
 }
 
+/** Opaque local pointers only. Source text is read on demand and version checked. */
+export interface WhaleSource {
+  kind: 'memory' | 'knowledge' | 'reminders' | 'routines'
+  id: string
+  revision: string
+}
+
 export interface WhaleNativeChatResult {
   reply: string
+  sources?: WhaleSource[]
   steps: WhaleNativeChatStep[]
   model: string
   elapsedMs: number

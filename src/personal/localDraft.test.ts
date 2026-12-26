@@ -44,6 +44,14 @@ describe('local assistant drafts', () => {
     '记一下刚才说的地址',
     '明早八点提醒我这件事',
     '把那个加入待办',
+    '把青芜出差要带的报销材料加到待办。',
+    '把上次例会里我负责的几件事加入待办',
+    '把你刚才列的事项加到我的待办',
+    '把方案中提到的设备加到待办',
+    '记一下我以后订票的偏好',
+    '明天八点提醒我带上清单里的东西',
+    'Add the items from my notes to my to-do list',
+    'Add what we discussed yesterday to my to-do list',
     'Remind me in 20 minutes about that',
   ])('sends all parts of a compound request to the assistant: %s', request => {
     expect(localDraft(request, now)).toBeNull()

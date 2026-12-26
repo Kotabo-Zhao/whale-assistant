@@ -207,6 +207,10 @@ describe('chips on demand', () => {
 
   it('offers chips only for an explicit choice', () => {
     expect(chipsOnDemand([], '你还没说今晚吃还是改明天？')).toEqual(['今晚吃', '改明天', '先不急'])
+    expect(chipsOnDemand([], '周末客流数据是否去重？\n接下来带好样机。')).toEqual([])
+    expect(chipsOnDemand([], '你希望我具体设置哪一项提醒吗？')).toEqual([])
+    expect(chipsOnDemand([], '要不要试试？')).toEqual([])
+    expect(chipsOnDemand([], '计划还是照旧。')).toEqual([])
   })
 })
 

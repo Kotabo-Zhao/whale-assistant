@@ -119,6 +119,7 @@ dialog.tide-sheet::backdrop { background:rgb(9 25 50 / 36%); }
 .tide-sheet :is(input,textarea,select) { padding:13px 14px; background:var(--t-paper); color:var(--t-ink); border:1px solid var(--t-line); min-width:0; max-width:100%; width:100%; border-radius:14px; font-size:16px; box-shadow:none; line-height:1.55; }
 .tide-form textarea { resize:vertical; }
 .tide-form p { font-size:14px; color:var(--t-mid); line-height:1.7; margin:0; }
+.tide-form .tide-task-note { margin:0; padding:12px 14px; border-radius:14px; background:var(--t-dew); color:var(--t-ink); white-space:pre-wrap; overflow-wrap:anywhere; line-height:1.6; user-select:text; }
 .tide-form .tide-detail-title { font-size:19px; font-weight:650; color:var(--t-ink); white-space:pre-wrap; overflow-wrap:anywhere; }
 .tide-form .tide-list { padding:0; background:transparent; box-shadow:none; }
 .tide-form-row,.tide-segments,.tide-chips { gap:9px; }

@@ -109,6 +109,7 @@ export function Details({ row, now, edit, submit, busy, chat, more }: {
     <p className="tide-detail-title">{row.title}</p>
     <div className="tide-small">{row.kind === 'routines' ? <Repeat2 size={17}/> : <Clock size={17}/>}
       {[entryLabel(row, now, en), relativeTime(row.at, now, en, true)].filter(Boolean).join(' · ')}</div>
+    {task && row.note && <p dir="auto" className="tide-task-note">{row.note}</p>}
     {row.hint && <p>{row.hint}</p>}
     {row.kind === 'routines' && row.state === 'failed' &&
       <button className="tide-secondary" disabled={busy} onClick={() => void submit({

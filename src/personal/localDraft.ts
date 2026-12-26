@@ -20,6 +20,10 @@ function number(raw: string) {
 // to the conversation intact for the assistant instead of splitting it here.
 function needsConversation(title: string, note = false) {
   if (/然后|并且|顺便|另外|同时|接着|(?:还|再|也|并)帮|提醒我|[，,；;。\n]\s*(?:请|麻烦|帮我|给我|再|也|把)|\b(?:then|also|remind me)\b/iu.test(title)) return true
+  // A title that refers to another record needs its context resolved before it can be saved.
+  if (/(?:上次|上回|之前|刚才|最近|你说|提到|说过|列出|说的|那份|这份|清单[里中]|[里中]的|我的(?:偏好|习惯)|按(?:我|照|原来)|根据|结合)|(?:需要|要|该|应当|负责|建议|剩下|没做|提及|提过|列的|安排的)[^，。！？]{0,12}的(?:[^，。！？]+)$/u.test(title)) return true
+  if (/\b(?:from|in|based on|according to) (?:the |my |our |that |your )?(?:notes?|list|file|document|meeting|agenda|report|conversation)\b|\bwhat (?:we|you|I)\b/iu.test(title)) return true
+  if (note && /(?:以后|今后|我(?:的|平时|一般|更|比较)?)(?:.{0,16})(?:偏好|习惯|喜欢|优先)/u.test(title)) return true
   if (!note && /[；;。！!]\s*\S|\.\s+\S/u.test(title)) return true
   return /^(?:这|那)(?:个|件事|项|条)|^(?:刚才|上面|刚刚|前面)(?:的|说的|那|这)|^(?:about )?(?:this|that|it|the (?:first|second|last) one)[.。!！]?$/iu.test(title.trim())
 }

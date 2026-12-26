@@ -165,7 +165,9 @@ export function visibleStepLabel(label: string, tool = ''): string {
   }
   const reminder = /^(已设提醒|已有提醒|已修改提醒)( · \d{4}-\d\d-\d\d \d\d:\d\d)?( · 请检查通知设置)?$/.exec(clean)
   if (reminder) return t(reminder[1]) + (reminder[2] ?? '') + (reminder[3] ? ' · ' + t('请检查通知设置') : '')
-  if (['查看提醒', '设置提醒', '修改提醒', '已添加待办', '需要明确提醒时间', '查询秘书事项'].includes(clean)) return t(clean)
+  if (['查看提醒', '设置提醒', '修改提醒', '已添加待办', '需要明确提醒时间', '查询秘书事项',
+    '查看记忆', '记忆待确认', '已记住这条信息', '已保存记忆', '核对记忆和资料', '查找资料',
+    '已存入资料库', '资料库中已有这条笔记'].includes(clean)) return t(clean)
   return clean
 }
 

@@ -11,6 +11,15 @@ function setup(request = dayPreview()) {
   return { companionDashboard, input: screen.getByRole('textbox', { name: '添加待办' }) }
 }
 
+it('shows the saved note after opening a conversational to-do', async () => {
+  setup(() => Promise.resolve({ items: [{
+    id: 'travel', state: 'open', sourceKind: 'conversation', text: '出差报销材料',
+    note: '请保留行程单和发票', revision: 'b'.repeat(64),
+  }] }))
+  fireEvent.click(await screen.findByText('出差报销材料'))
+  expect(await screen.findByText('请保留行程单和发票')).toBeVisible()
+})
+
 it('adds, completes and reopens the same to-do without inventing evidence or alerts', async () => {
   const { companionDashboard, input } = setup()
   await screen.findByText('还没有待办')

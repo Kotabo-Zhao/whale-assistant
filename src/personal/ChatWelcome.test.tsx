@@ -28,7 +28,7 @@ describe('personal chat entry', () => {
   function launch(read: RuntimeBridge['companionDashboard']) {
     const props = {
       bridge: { companionDashboard: read } as RuntimeBridge, activeAvatar: 'avatar.png', name: '小满',
-      onLocal: vi.fn(), onGuide: vi.fn(), onResume: vi.fn(), onNavigate: vi.fn(), notify: vi.fn(),
+      onLocal: vi.fn(), onGuide: vi.fn(), onResume: vi.fn(), onNavigate: vi.fn(), notify: vi.fn(), onPrepare: vi.fn(),
       recent: { id: 'last', title: '整理书单' }, locked: false, shortcutsOpen: false,
     }
     render(<ChatWelcome {...props}/>)
@@ -48,6 +48,56 @@ describe('personal chat entry', () => {
     expect(props.onLocal).toHaveBeenCalledWith('note')
     expect(read).toHaveBeenCalledOnce()
     expect(read).toHaveBeenCalledWith(expect.objectContaining({ operation: 'personalOverview' }))
+  })
+
+  it('offers a single useful preparation for an upcoming item, without sending a prompt until tapped', async () => {
+    const event = item('林场试点评审', 'scheduled', Date.now() + 3600_000)
+    const read = vi.fn().mockResolvedValueOnce({ ...empty, reminders: [event] })
+      .mockResolvedValue({ ...event, kind: 'reminders', count: 2, label: '现场反馈', text: 'never put the private body on the welcome screen' })
+    const props = launch(read)
+    const offer = await screen.findByRole('button', { name: /整理要点/ })
+    expect(offer).toHaveTextContent('现场反馈 等 2 份')
+    expect(screen.queryByText(/never put/)).toBeNull()
+    expect(read).toHaveBeenLastCalledWith({ operation: 'personalPreparation' })
+    expect(props.onPrepare).not.toHaveBeenCalled()
+    fireEvent.click(offer)
+    expect(props.onPrepare).toHaveBeenCalledWith(expect.stringContaining('林场试点评审'))
+    expect(props.onPrepare).toHaveBeenCalledOnce()
+    expect(props.onLocal).not.toHaveBeenCalled()
+    expect(props.onNavigate).not.toHaveBeenCalled()
+  })
+
+  it('keeps the decision first without hiding preparation for a different appointment', async () => {
+    const event = item('林场踏勘会', 'scheduled', Date.now() + 3600_000)
+    const overdue = item('漏掉的通知', 'failed', Date.now() - 1000)
+    const read = vi.fn().mockResolvedValueOnce({ ...empty, reminders: [event, overdue] })
+      .mockResolvedValue({ ...event, kind: 'reminders', count: 1, label: '林场踏勘记录' })
+    const props = launch(read)
+    const offer = await screen.findByRole('button', { name: /整理要点/ })
+    expect(screen.getByText('漏掉的通知')).toBeVisible()
+    expect(offer).toHaveTextContent('林场踏勘会')
+    fireEvent.click(offer)
+    expect(props.onPrepare).toHaveBeenCalledWith(expect.stringContaining('林场踏勘会'))
+    expect(props.onPrepare).not.toHaveBeenCalledWith(expect.stringContaining('漏掉的通知'))
+  })
+
+  it('uses a count instead of quoting unnamed material', async () => {
+    const event = item('林场试点走访', 'open')
+    const read = vi.fn().mockResolvedValueOnce({ ...empty, tasks: [event] })
+      .mockResolvedValue({ ...event, kind: 'tasks', count: 1, label: '', text: '私人资料不能出现在这里' })
+    launch(read)
+    expect(await screen.findByRole('button', { name: /整理要点/ })).toHaveTextContent('找到 1 份相关资料')
+    expect(screen.queryByText(/私人资料/)).toBeNull()
+  })
+
+  it('does not prepare a renamed or closed item with a stale match', async () => {
+    const event = item('访谈', 'open')
+    const read = vi.fn().mockResolvedValueOnce({ ...empty, tasks: [event] })
+      .mockResolvedValue({ ...event, title: '旧标题', kind: 'tasks', count: 2, label: '旧资料' })
+    const props = launch(read)
+    await waitFor(() => expect(read).toHaveBeenCalledTimes(2))
+    expect(screen.queryByRole('button', { name: /整理要点/ })).toBeNull()
+    expect(props.onPrepare).not.toHaveBeenCalled()
   })
 
   it('never claims the day is clear after a partial load and can retry', async () => {

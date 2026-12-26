@@ -41,9 +41,18 @@ class PersonalTurnTest {
         assertTrue(PersonalTurn.missingReceipt("已添加到待办", listOf(written)))
         assertTrue(PersonalTurn.missingReceipt("已经存入资料库。", listOf(written)))
         listOf("还没设置提醒。", "几点提醒你？", "我可以帮你设置提醒吗？", "你是想让我提醒你吗？", "请告诉我具体时间。", "我来帮你设置提醒。你想什么时候换水？",
-            "When should I set a reminder?", "I can set a reminder for you.").forEach {
+            "When should I set a reminder?", "I can set a reminder for you.", "需要我帮你查高铁时刻，或者设置提醒吗？",
+            "需要我帮你添加到待办吗？").forEach {
             assertFalse(it, PersonalTurn.missingReceipt(it, emptyList()))
         }
+    }
+
+    @Test fun aStrayPromiseDoesNotDestroyTheDocument() {
+        val copy = "这里是你要的活动说明和时间。".repeat(6)
+        val reply = copy + "\n\n---\n\n提醒已设置。"
+        assertTrue(PersonalTurn.missingReceipt(reply, emptyList()))
+        assertEquals(copy, PersonalTurn.usableAnswer(reply, emptyList()))
+        assertNull(PersonalTurn.usableAnswer("提醒已设置。", emptyList()))
     }
 
     @Test fun retryAddsNoFakeClaimToPersistentHistory() {
@@ -73,5 +82,21 @@ class PersonalTurnTest {
         short.push("几点提醒你？", output::add)
         short.flush(output::add)
         assertEquals("几点提醒你？", output.last())
+    }
+
+    @Test fun changedPreferencesCannotBeClaimedFromAParaphraseOrAPendingWrite() {
+        val result = "已确认偏好更新：以后先写成果。原偏好（M1）已覆盖，新习惯生效。"
+        assertTrue(PersonalTurn.missingReceipt(result, emptyList()))
+        assertTrue(PersonalTurn.missingReceipt("好的，我已经记住了。", emptyList()))
+        assertFalse(PersonalTurn.missingReceipt("按你已确认的偏好，这次先写成果。", emptyList()))
+        assertFalse(PersonalTurn.missingReceipt("需要我记住这个安排吗？", emptyList()))
+        assertTrue(PersonalTurn.needsMemoryReceipt("出差高铁改为过道，帮我记住。", "出差高铁改为过道。", emptyList()))
+        assertFalse(PersonalTurn.needsMemoryReceipt("这件事不要帮我记住。", "好的", emptyList()))
+        assertFalse(PersonalTurn.needsMemoryReceipt("记住我的口味", "你喜欢什么？", emptyList()))
+        val draft = WhaleNativeAgentEngine.StepRecord("whale_memory_save", "待确认", true, 1,
+            memory = JSONObject().put("pending", true))
+        assertTrue(PersonalTurn.missingReceipt(result, listOf(draft)))
+        assertTrue(PersonalTurn.unverified(false, listOf(draft)).contains("确认后"))
+        assertFalse(PersonalTurn.missingReceipt(result, listOf(draft.copy(memory = JSONObject().put("pending", false)))))
     }
 }

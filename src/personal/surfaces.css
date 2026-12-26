@@ -58,6 +58,42 @@
 .agenda-receipts strong { display:block; font-weight:600; white-space:pre-wrap; }
 .agenda-receipts small { display:block; color:var(--t-mid); font-size:12px; margin-top:2px; font-variant-numeric:tabular-nums; }
 .agenda-receipts .agenda-warning { color:var(--t-warn); }
+.whale-memory-review {
+  max-width:440px; margin:8px 0; padding:12px; border-radius:16px; border:1px solid var(--t-line);
+  background:var(--t-paper); color:var(--t-ink); font:500 14px/1.45 var(--t-font);
+}
+.whale-memory-review > div, .whale-memory-review > strong { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+.whale-memory-review > div[role="status"] { color:var(--t-mid); font-size:13px; }
+.whale-memory-review > p { white-space:pre-wrap; user-select:text; overflow-wrap:anywhere; margin:8px 0 12px; }
+.whale-memory-review > .memory-review-previous { color:var(--t-mid); font-size:13px; }
+.whale-memory-review .memory-review-edit {
+  width:100%; box-sizing:border-box; font:inherit; color:inherit; background:transparent; resize:vertical;
+  margin:8px 0 12px; border:1px solid var(--t-line); padding:9px; border-radius:10px;
+}
+#root .classic-shell .whale-memory-review button {
+  display:inline-flex; align-items:center; justify-content:center; gap:4px; border:none; border-radius:15px;
+  background:var(--t-dew); font:550 13px/1.3 var(--t-font); box-shadow:none; color:var(--t-ink);
+  cursor:pointer; min-height:38px; padding:6px 12px;
+}
+#root .classic-shell .whale-memory-review button.is-primary { background:var(--t-ink); color:var(--t-paper); }
+#root .classic-shell .whale-memory-review button:disabled { opacity:.55; }
+#root .classic-shell button.whale-source-link {
+  display:inline-flex; max-width:100%; align-items:center; gap:6px; padding:6px 9px; min-height:36px;
+  margin:5px 0; color:var(--t-mid); font:550 13px/1.35 var(--t-font); background:var(--t-paper);
+  border:1px solid var(--t-line); border-radius:16px; box-shadow:none; cursor:pointer;
+}
+#root .classic-shell button.whale-source-link:active { background:var(--t-dew); }
+.whale-source-link > span { color:var(--t-ink); font-variant-numeric:tabular-nums; }
+.source-original { min-width:0; padding:14px 0; color:var(--t-ink); overflow-wrap:anywhere; }
+.source-original + .source-original { border-top:1px solid var(--t-line); }
+.source-original > div { display:flex; align-items:center; gap:6px; color:var(--t-mid); font-size:13px; }
+.source-original > div > time { margin-inline-start:auto; font-size:12px; font-variant-numeric:tabular-nums; }
+.source-original > h3 { margin:8px 0 0; font-size:16px; line-height:1.45; }
+.source-original > p { margin:5px 0 0; font:400 15px/1.65 var(--t-font); white-space:pre-wrap; user-select:text; }
+.source-original > .source-unavailable { color:var(--t-mid); font-size:14px; }
+#root .classic-shell .source-original button {
+  display:block; box-shadow:none; padding:9px 0; background:none; color:var(--t-accent); font-size:14px; border:none;
+}
 .agenda-receipts > button > svg { color:var(--t-mid); flex:none; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-bubble { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-assistant { max-width:100%; }

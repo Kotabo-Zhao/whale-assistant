@@ -6,6 +6,12 @@ import org.json.JSONObject
 
 /** A read model, not a second task store. No model calls, acknowledgements or notification writes. */
 internal object PersonalOverview {
+    /** A task's own note can be displayed without loading the source document or event. */
+    fun taskNote(item: UnderstandingQueue.Item): String? = item.secretary?.let { body ->
+        runCatching { JSONObject(body).opt("note") as? String }.getOrNull()
+            ?.trim()?.take(400)?.takeIf { it.isNotEmpty() && it != item.title }
+    }
+
     private val sessionPattern = Regex("[A-Za-z0-9_.-]{1,200}")
 
     fun read(context: Context, request: JSONObject): JSONObject {
@@ -30,6 +36,7 @@ internal object PersonalOverview {
                 JSONArray().also { array ->
                     page.take(100).forEach {
                         array.put(JSONObject().put("id", it.id).put("title", it.title.take(240))
+                            .put("note", taskNote(it))
                             .put("state", it.state).put("at", if (it.reminderStatus == 1) it.reminderAtMs ?: 0L else 0L)
                             .put("revision", CompanionTaskModel.revision(it)))
                     }

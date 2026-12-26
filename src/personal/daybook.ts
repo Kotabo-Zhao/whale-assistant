@@ -10,6 +10,7 @@ export type DayEntry = {
   at: number
   rank: number
   hint?: string
+  note?: string
   session?: string
   review?: string
   revision?: string
@@ -75,6 +76,7 @@ export function parseDayBook(snapshot: Record<string, unknown>): DayBook {
       if (['done', 'cancelled', 'archived'].includes(state)) continue
       entries.push({
         kind, state, id: item.id, title: item.title.trim(), at: stamp(item.at),
+        note: kind === 'tasks' ? optional(item.note)?.slice(0, 400) : undefined,
         hint: optional(item.hint), session: optional(item.session),
         review: optional(item.review), revision: optional(item.revision),
         rank: integer(item.rank) ?? Number.MAX_SAFE_INTEGER,

@@ -33,6 +33,7 @@ export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children
   active?: string, revision?: number, finish?: (id: string) => void, recheck?: (id: string, token?: string) => void, proceed?: (id: string) => void
 }) {
   const [rows, setRows] = useState<Entry[]>([])
+  const [expanded, setExpanded] = useState(false)
   const [captures, setCaptures] = useState<{id: string, text: string}[]>([])
   const [saved, setSaved] = useState<Record<string,string>>({})
   const [checking, setChecking] = useState(false)
@@ -57,17 +58,7 @@ export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children
           }
         }).catch(() => {})
     }
-    const wake = () => {
-      refresh()
-      if (document.hidden || active) return
-      void bridge.companionDashboard?.({ operation: 'knowledgeList' })
-        .then(result => {
-          if (!mounted || !Array.isArray(result?.items)) return
-          setCaptures((result.items as {id: string, text: string, source?: string}[])
-            .filter(item => (!item.source || ['shared_text','image_analysis','text_file'].includes(item.source))
-              && typeof item.text === 'string' && item.text.trim() && item.text.length <= 4500).slice(0, 4))
-        }).catch(() => {})
-    }
+    const wake = refresh
     wake()
     window.addEventListener('focus', wake)
     window.addEventListener('online', wake)
@@ -89,6 +80,25 @@ export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children
       document.removeEventListener('visibilitychange', wake)
     }
   }, [bridge, sessionIds, wakeAt, active, revision])
+  // A saved note is not itself an errand. Read excerpts only while the user has opened the desk.
+  const showMaterials = !active && expanded && rows.length > 0
+  useEffect(() => {
+    if (!showMaterials) return
+    let ticket = 0
+    const load = () => {
+      const current = ++ticket
+      if (document.hidden) { setCaptures([]); return }
+      void bridge.companionDashboard?.({ operation: 'knowledgeList' }).then(result => {
+        if (current !== ticket || !Array.isArray(result?.items)) return
+        setCaptures((result.items as {id: string, text: string, source?: string}[])
+          .filter(item => (!item.source || ['shared_text','image_analysis','text_file'].includes(item.source))
+            && typeof item.text === 'string' && item.text.trim() && item.text.length <= 4500).slice(0, 4))
+      }).catch(() => { if (current === ticket) setCaptures([]) })
+    }
+    load()
+    document.addEventListener('visibilitychange', load)
+    return () => { ticket++; document.removeEventListener('visibilitychange', load) }
+  }, [bridge, showMaterials])
   const ordered = useMemo(() => [...rows].sort((a,b) => (a.rank ?? Infinity) - (b.rank ?? Infinity) || (a.due || Infinity) - (b.due || Infinity)), [rows])
   const attempted = useRef('')
   useEffect(() => {
@@ -180,7 +190,7 @@ export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children
     target.scrollIntoView?.({ block: 'nearest' })
   }, [focusId, rows])
   if (active && !first) return null
-  if (!rows.length && !captures.length) return children
+  if (!rows.length) return children
   const needle = query.trim().toLowerCase()
   const list = needle ? ordered.filter(r =>
     [r.title, r.place, r.source, r.brief, r.work?.text, r.execution?.savedDraft, r.finalDraft, r.execution?.result, r.link?.change, r.link?.draft, r.link?.revision?.brief, r.link?.fresh, r.total, r.checklist, r.missing, ...r.updates ?? []]
@@ -189,18 +199,22 @@ export function WhaleDesk({ bridge, focusId, sessionIds, resume, draft, children
     month: 'numeric', day: 'numeric', hour: '2-digit', minute: '2-digit', hour12: false
   }) : '时间待定'
   return <>
-    <details ref={container} className={active ? 'whale-desk whale-desk-inline' : 'whale-desk'} onToggle={event => { if (!event.currentTarget.open) { search(''); setReading('') } }}>
+    <details ref={container} className={active ? 'whale-desk whale-desk-inline' : 'whale-desk'} onToggle={event => {
+      if (event.target !== event.currentTarget) return
+      setExpanded(event.currentTarget.open)
+      if (!event.currentTarget.open) { search(''); setReading(''); setCaptures([]) }
+    }}>
       <summary>
         {first ? <>
           <small>{first.work?.state === 'approval' ? '等你确认' : first.work?.state === 'uncertain' ? '结果待核实' : first.link?.unread ? '等你决定' : first.link?.phase === 'foreground' ? '可继续复查' : first.link?.phase === 'ready' ? '已按新进展调整' : first.waitingFor ? first.waitingFor : first.execution ? executionLabel[first.execution.state] : first.research ? researchStatus(first) : first.work?.unread ? (first.operations ? '有办理结果' : '新稿已备好') : first.operations && first.work?.state === 'pending' ? '正在办理' : first.work?.state === 'pending' ? (first.work.scheduledAt ?? 0) > Date.now() ? '已安排复核' : '正在复核' : first.conflict ? '时间有冲突' : first.due && first.due < Date.now() ? '等你确认进展' : '正在跟进'} {((!first.execution && !first.research) || first.due > 0) && ' · ' + time(first)}</small>
           <strong>{first.link?.unread ? first.link.question : first.title}</strong>
           {!active && <span>{!first.research && first.work?.state === 'ready' ? '复核稿已备好 · ' : ''}{first.link?.change || first.total || first.missing || first.place}</span>}
-        </> : <strong>{rows.length ? '找回之前的托付' : '用最近分享的资料办事'}</strong>}
+        </> : <strong>找回之前的托付</strong>}
         <b>{pending.length || ''} ›</b>
       </summary>
       {!active && <input type="search" placeholder="查找原文、变更或已办事项" value={query} onChange={e => search(e.target.value)} />}
-      {captures.length > 0 && <details>
-        <summary>最近的文字、文件和图片摘录</summary>
+      {showMaterials && captures.length > 0 && <details>
+        <summary>使用最近的资料</summary>
         {captures.map(item => <details key={item.id}>
           <summary>{item.text.slice(0, 36)}</summary>
           <p>{item.text}</p>

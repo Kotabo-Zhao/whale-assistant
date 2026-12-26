@@ -1138,6 +1138,13 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
     private fun executeInternal(name: String, argsJson: String, callerSessionId: String, requestedAt: Long? = null): ToolOutcome {
         val args = runCatching { JSONObject(argsJson.ifBlank { "{}" }) }.getOrElse { JSONObject() }
         return try {
+            // The native tool directory and the companion use the same user-facing switches.
+            when (name) {
+                "whale_memory_search", "whale_memory_save", "whale_memory_digest", "whale_memory_thin_index",
+                "whale_owner_profile" -> require(RecallAccess.read(app, callerSessionId).memory) { "当前对话的记忆访问已关闭" }
+                "whale_knowledge_search", "whale_knowledge_list", "whale_knowledge_read" ->
+                    require(CompanionStore(app).knowledgeModelAccess) { "当前对话的资料访问已关闭" }
+            }
             when (name) {
                 "whale_app_navigate" -> {
                     val view = args.str("view", "").trim().let { if (it == "terminal") "settings-terminal" else it }
@@ -1358,11 +1365,12 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         domain = domain,
                         topic = topic,
                         limit = limit,
+                        session = callerSessionId,
                     )
                     val label = when (scope) {
-                        "memory", "l1" -> "检索 L1 核心记忆"
-                        "knowledge", "l2" -> "检索 L2 本地资料库"
-                        else -> "并行检索 L1 记忆与 L2 资料"
+                        "memory", "l1" -> "查看记忆"
+                        "knowledge", "l2" -> "查找资料"
+                        else -> "核对记忆和资料"
                     }
                     ToolOutcome(name, label, true, out.toString())
                 }
@@ -1478,9 +1486,16 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         tags = tags,
                         salience = salience,
                         supersedesId = supersedesId,
+                        supersedesRevision = args.optString("supersedesRevision").takeIf(String::isNotBlank),
                     )
                     runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
-                    ToolOutcome(name, "保存 L1 核心记忆", true, result, mutating = true)
+                    val state = JSONObject(result)
+                    val label = when {
+                        state.optBoolean("pending") -> "记忆待确认"
+                        state.optBoolean("alreadyExists") -> "已记住这条信息"
+                        else -> "已保存记忆"
+                    }
+                    ToolOutcome(name, label, state.optString("id").isNotBlank(), result, mutating = true)
                 }
                 "whale_memory_update" -> {
                     val id = args.str("id", "").trim()
@@ -1673,7 +1688,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     if (res.optBoolean("saved", false)) {
                         runCatching { WhaleKvPrefixCacheGuard.invalidateAllSessionPrefixes(WhaleSessionTranscript.forContext(app)) }
                     }
-                    ToolOutcome(name, "保存到 L2 本地资料库", res.optBoolean("saved", false), res.toString(), mutating = true)
+                    ToolOutcome(name, if (res.optBoolean("alreadyExists")) "资料库中已有这条笔记" else "已存入资料库",
+                        res.optBoolean("saved"), res.toString(), mutating = true)
                 }
                 "whale_knowledge_read" -> {
                     val id = args.str("id", "").trim()
@@ -1686,6 +1702,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         .put("source", row.optString("source"))
                         .put("createdAt", row.optLong("createdAt"))
                         .put("length", text.length)
+                        .put("revision", PersonalSources.noteRevision(row))
                         .put("text", text.take(16000))
                     ToolOutcome(name, "读取资料全文", true, out.toString())
                 }

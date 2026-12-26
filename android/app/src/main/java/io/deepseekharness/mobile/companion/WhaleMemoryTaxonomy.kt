@@ -121,7 +121,8 @@ internal object WhaleMemoryTaxonomy {
             Verification.VERIFIED.key, Verification.UNVERIFIED.key, Verification.REFUTED.key -> existingVer
             else -> {
                 val src = row.optString("source", "").lowercase(Locale.ROOT)
-                if (pinned || src in setOf("user", "manual", "profile", "chat_explicit")) Verification.VERIFIED.key else Verification.UNVERIFIED.key
+                if (pinned || src in setOf("user", "manual", "profile", "chat_explicit", "user_edit") ||
+                    row.optLong("confirmedAt") > 0L && row.optString("status") == "confirmed") Verification.VERIFIED.key else Verification.UNVERIFIED.key
             }
         }
         row.put("verification", normalizedVer)
@@ -150,11 +151,14 @@ internal object WhaleMemoryTaxonomy {
         val catFilter = parseCategory(category)?.key
         val tagFilter = tag?.trim()?.lowercase(Locale.ROOT).orEmpty()
         val qNorm = query.trim().lowercase(Locale.ROOT)
+        val qTerms = UnifiedRecallEngine.tokenizeQuery(qNorm)
+        val keywords = PersonalQuery.terms(qNorm)
         val qBigrams = if (qNorm.length >= 2) (0 until qNorm.length - 1).map { qNorm.substring(it, it + 2) }.toSet() else emptySet()
 
         return rows.mapNotNull { raw ->
             val row = enrichRow(JSONObject(raw.toString()))
-            if (!includeExpired && isExpiredOrSuperseded(row, nowMs)) return@mapNotNull null
+            if (!CompanionMemoryConfirmation.isConfirmed(row)) return@mapNotNull null
+            if (!includeExpired && !PersonalSources.usableMemory(row, nowMs)) return@mapNotNull null
             if (catFilter != null && row.optString("category") != catFilter) return@mapNotNull null
 
             val text = row.optString("text", "")
@@ -173,7 +177,6 @@ internal object WhaleMemoryTaxonomy {
 
             var lexicalScore = 0.0
             if (qNorm.isNotEmpty()) {
-                val qTerms = UnifiedRecallEngine.tokenizeQuery(qNorm)
                 if (textLower.contains(qNorm)) {
                     lexicalScore = 1.0
                 } else if (tagsLower.any { it.contains(qNorm) || qNorm.contains(it) }) {
@@ -182,7 +185,12 @@ internal object WhaleMemoryTaxonomy {
                     val termHits = qTerms.count { tok -> textLower.contains(tok) || tagsLower.any { it.contains(tok) } }
                     val termCov = termHits.toDouble() / qTerms.size.toDouble()
                     val bigramCov = if (qBigrams.isNotEmpty()) qBigrams.count { textLower.contains(it) }.toDouble() / qBigrams.size.toDouble() else 0.0
-                    lexicalScore = maxOf(termCov * 0.85, bigramCov * 0.72)
+                    // Two matching Han pairs or one distinctive word can be
+                    // decisive even inside a longer conversational request.
+                    val overlap = PersonalQuery.matched(keywords, textLower + " " + tagsLower.joinToString(" "))
+                    val weight = overlap.sumOf { if (it.length >= 4) 0.20 else 0.09 }.coerceAtMost(0.56)
+                    val specific = if (overlap.size == 1 && row.optString("verification") == Verification.VERIFIED.key) 0.15 else weight
+                    lexicalScore = maxOf(termCov * 0.85, bigramCov * 0.72, weight, specific)
                 }
                 if (lexicalScore < 0.14) return@mapNotNull null
             } else {
@@ -254,7 +262,7 @@ internal object WhaleMemoryTaxonomy {
     ): String {
         val active = rows
             .map { enrichRow(JSONObject(it.toString())) }
-            .filterNot { isExpiredOrSuperseded(it, nowMs) }
+            .filter { PersonalSources.usableMemory(it, nowMs) }
         if (active.isEmpty() && wikiTitles.isEmpty()) return ""
 
         val out = StringBuilder()
@@ -370,7 +378,7 @@ internal object WhaleMemoryTaxonomy {
         }
         if (wantedIds.isEmpty()) return emptyList()
         return allRows
-            .filter { it.optString("id") in wantedIds && !isExpiredOrSuperseded(it, nowMs) }
+            .filter { it.optString("id") in wantedIds && PersonalSources.usableMemory(it, nowMs) }
             .take(limit)
             .map { enrichRow(JSONObject(it.toString())) }
     }

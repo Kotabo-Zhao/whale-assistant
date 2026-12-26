@@ -63,7 +63,7 @@ describe('reminder notifications', () => {
 
   it('resolves an older to-do by id instead of showing a reminder with the same id', async () => {
     const { plan, companionDashboard } = setup()
-    const task = { id: 'match', state: 'open', title: '给猫换水', at: Date.now() - 1000, revision: 'r' }
+    const task = { id: 'match', state: 'open', title: '给猫换水', note: '清洗水碗并更换滤芯', at: Date.now() - 1000, revision: 'r' }
     companionDashboard.mockImplementation(request => Promise.resolve(request.operation === 'personalOverview' ? {
       tasks: request.taskId === task.id ? [task] : [], moreTasks: !request.taskId,
       reminders: [{ ...task, state: 'delivered', title: '不相关的提醒' }], routines: [], errands: [], updates: [],
@@ -71,6 +71,7 @@ describe('reminder notifications', () => {
     render(plan({ kind: 'tasks', id: 'match' }))
     const dialog = within(await screen.findByRole('dialog'))
     expect(dialog.getByText(task.title)).toBeVisible()
+    expect(dialog.getByText(task.note)).toBeVisible()
     fireEvent.click(dialog.getByRole('button', { name: '标记完成' }))
     await waitFor(() => expect(companionDashboard).toHaveBeenCalledWith({
       operation: 'taskUpdate', id: 'match', state: 'done', expectedState: 'open', expectedRevision: 'r',

@@ -22,31 +22,34 @@ internal object WhaleNativeRagRetriever {
 
     internal fun isGreetingOnly(query: String): Boolean = query.trim().length < 2 || greetingOnly.matches(query.trim())
 
-    fun retrieveContext(context: Context, userQuery: String): String {
+    fun retrieveContext(context: Context, userQuery: String, session: String = "whale-pet"): String {
         val query = userQuery.trim()
         if (query.length < 4 || greetingOnly.matches(query)) return ""
         val app = context.applicationContext
         val clippedQuery = query.take(180)
 
-        val knowledgeFuture = pool.submit(Callable { fetchKnowledgeSnippets(app, clippedQuery) })
-        val memoryFuture = pool.submit(Callable { fetchMemorySnippets(app, clippedQuery) })
+        val access = RecallAccess.read(app, session)
+        if (!access.memory && !access.knowledge) return ""
+        val knowledgeFuture = pool.submit(Callable { if (access.knowledge) fetchKnowledgeSnippets(app, clippedQuery) else emptyList() })
+        val memoryFuture = pool.submit(Callable { if (access.memory) fetchMemorySnippets(app, clippedQuery) else emptyList() })
 
-        val memoryAllowed = CompanionStore(app).bubbleMemoryAccess && CompanionMemoryStore(app).enabled
+        val memoryAllowed = access.memory
         val wikis = if (memoryAllowed) runCatching { WhaleTopicWikiStore.searchSnippets(app, clippedQuery, limit = 2, maxChars = 320) }.getOrDefault(emptyList()) else emptyList()
         val knowledge = try {
             knowledgeFuture.get(600L, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {
             knowledgeFuture.cancel(true)
-            fetchKnowledgeLocalFallback(app, clippedQuery)
+            if (access.knowledge) fetchKnowledgeLocalFallback(app, clippedQuery) else emptyList()
         }
         val memories = try {
             memoryFuture.get(400L, TimeUnit.MILLISECONDS)
         } catch (_: Throwable) {
             memoryFuture.cancel(true)
-            fetchMemoryLocalFallback(app, clippedQuery)
+            if (memoryAllowed) fetchMemoryLocalFallback(app, clippedQuery) else emptyList()
         }
 
         if (wikis.isEmpty() && knowledge.isEmpty() && memories.isEmpty()) return ""
+        if (RecallAccess.read(app, session) != access) return ""
 
         return buildString {
             append("\n[自动 RAG + 主题百科融合检索 — 仅在相关时引用，禁止编造未提及细节]\n")
@@ -95,7 +98,7 @@ internal object WhaleNativeRagRetriever {
     }
 
     private fun fetchMemorySnippets(app: Context, query: String): List<String> {
-        if (!CompanionStore(app).bubbleMemoryAccess || !CompanionMemoryStore(app).enabled) return emptyList()
+        if (!CompanionMemoryStore(app).enabled) return emptyList()
         val raw = runCatching {
             SemanticMemorySearch.execute(app, JSONObject().put("query", query).put("limit", 3).toString())
         }.getOrNull()
@@ -107,12 +110,13 @@ internal object WhaleNativeRagRetriever {
     }
 
     private fun fetchMemoryLocalFallback(app: Context, query: String): List<String> {
-        if (!CompanionStore(app).bubbleMemoryAccess || !CompanionMemoryStore(app).enabled) return emptyList()
+        if (!CompanionMemoryStore(app).enabled) return emptyList()
         val localRanked = runCatching {
             val arr = CompanionMemoryStore(app).listForUser()
             val poolItems = ArrayList<Pair<String, String>>(arr.length())
             for (i in 0 until arr.length()) {
                 val obj = arr.optJSONObject(i) ?: continue
+                if (!PersonalSources.usableMemory(obj)) continue
                 val id = obj.optString("id").ifBlank { "m_$i" }
                 val text = obj.optString("text").trim()
                 if (text.isNotEmpty()) poolItems.add(id to text)
@@ -134,6 +138,7 @@ internal object WhaleNativeRagRetriever {
         for (i in 0 until items.length()) {
             if (out.size >= maxItems) break
             val item = items.optJSONObject(i) ?: continue
+            if (item.optString("status") in setOf("unverified", "pending", "refuted", "expired", "superseded")) continue
             val title = if (item.isNull("displayName")) "" else item.optString("displayName", "").trim()
             val body = sequenceOf("excerpt", "snippet", "text")
                 .map { k -> if (item.isNull(k)) "" else item.optString(k, "").trim() }
