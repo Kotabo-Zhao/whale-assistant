@@ -353,11 +353,11 @@ body,
  * Empty State Staggered Choreography (All 3 Themes)
  * -------------------------------------------------------------------------- */
 :root[data-style='cute'] .whale-chat-hero-mark {
-  animation: whale-chan-float 3.6s ease-in-out infinite;
+  animation: whale-chan-float 3.6s ease-in-out 2;
 }
 
 :root[data-style='phantom'] .whale-chat-hero-mark {
-  animation: whale-phantom-idle 4.2s ease-in-out infinite;
+  animation: whale-phantom-idle 4.2s ease-in-out 2;
 }
 
 :root[data-style='cute'] .whale-hero-stage::before {
@@ -368,7 +368,15 @@ body,
   background: radial-gradient(circle, rgba(92, 200, 255, 0.34) 0%, rgba(255, 107, 157, 0.16) 52%, transparent 74%);
   pointer-events: none;
   z-index: -1;
-  animation: whale-halo-breathe 3.4s ease-in-out infinite;
+  opacity: .5;
+  transform: scale(.95);
+  animation: whale-halo-breathe 3.4s ease-in-out 2;
+}
+
+/* Let the welcome settle. Hidden decorations should never keep a modal redrawing. */
+.whale-chat-screen:has(dialog[open]) :is(.whale-chat-hero-mark, .whale-chat-brand-avatar, .tide-bubble),
+.whale-chat-screen:has(dialog[open]) .whale-hero-stage::before {
+  animation-play-state: paused !important;
 }
 
 /* Cute Stagger */
@@ -753,8 +761,7 @@ body,
   animation: whale-liquid-bubble-in 380ms cubic-bezier(0.34, 1.48, 0.64, 1) both;
 }
 :root[data-style='cute'] .whale-chat-brand-avatar {
-  animation: whale-liquid-float 3.4s ease-in-out infinite;
-  will-change: transform;
+  animation: whale-liquid-float 3.4s ease-in-out 2;
 }
 :root[data-style='cute'] .whale-mood-dot,
 :root[data-style='cute'] .whale-worker-capsule-dot {
@@ -807,8 +814,7 @@ body,
   animation: whale-manga-pop-in 300ms cubic-bezier(0.22, 1.42, 0.36, 1) both;
 }
 :root[data-style='phantom'] .whale-chat-brand-avatar {
-  animation: whale-manga-hop 3.2s cubic-bezier(0.34, 1.56, 0.64, 1) infinite;
-  will-change: transform;
+  animation: whale-manga-hop 3.2s cubic-bezier(0.34, 1.56, 0.64, 1) 2;
 }
 :root[data-style='phantom'] .whale-a2ui-check-row,
 :root[data-style='phantom'] .whale-next-chip,

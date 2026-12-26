@@ -245,7 +245,7 @@
   :root[data-style=cute] { --arrival: cubic-bezier(.24,1.55,.48,1); --arrive-time: 360ms }
   :root[data-style=phantom] { --arrival: cubic-bezier(.06,1.3,.32,1); --arrive-time: 185ms }
   :root[data-style=pixel] { --arrival: steps(5,end); --arrive-time: 240ms }
-  :root:not([data-power-profile=eco]) .tide-bubble { animation: tide-rise 4s ease-in-out infinite }
+  :root:not([data-power-profile=eco]) .tide-bubble { animation: tide-rise 4s ease-in-out 2 }
   :root:not([data-power-profile=eco]) .scope-trace {
     transform-origin: center;
     transform-box: fill-box;
