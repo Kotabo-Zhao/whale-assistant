@@ -32,7 +32,7 @@ class BootRecoveryReceiver : BroadcastReceiver() {
         // 避免在凭据加密存储不可用时误读为默认关闭。
         if (userManager != null && !userManager.isUserUnlocked) return
 
-        runCatching { io.deepseekharness.mobile.companion.CompanionReminder(appContext).restore() }
+        runCatching { io.deepseekharness.mobile.companion.CompanionReminder(appContext).restore(afterBoot = true) }
         runCatching { io.deepseekharness.mobile.companion.CompanionRecurringReminder(appContext).restore() }
         runCatching { io.deepseekharness.mobile.companion.WhaleScheduledTaskManager.rescheduleAll(appContext) }
         runCatching { io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.kick(appContext, includeLongTasks = true) }

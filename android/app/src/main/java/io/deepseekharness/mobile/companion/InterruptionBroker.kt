@@ -87,7 +87,7 @@ internal object InterruptionBroker {
             end = store?.quietHoursEnd ?: 8 * 60,
             minuteOfDay = minute,
         )
-        val chat = ChatPresence.isViewing(nowMs)
+        val chat = io.deepseekharness.mobile.AppForeground.isForeground() && ChatPresence.isViewing(nowMs)
         return InterruptionPolicy.World(
             nowMs = nowMs,
             chatVisible = chat,

@@ -1,6 +1,11 @@
 package io.deepseekharness.mobile.companion
 
+import android.app.PendingIntent
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
+import androidx.core.content.ContextCompat
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -135,6 +140,49 @@ class PersonalOverviewDeviceTest {
         fun closeSheet() {
             assertTrue(checkJs("document.querySelector('dialog[open] header button').click() === undefined"))
             awaitJs("!document.querySelector('dialog[open]')")
+        }
+    }
+
+    @Test fun movingOrRemovingAnAwakeReminderDropsItsQueuedCallback() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val app = instrumentation.targetContext.applicationContext
+        val action = "${app.packageName}.test.REMINDER_TICK"
+        val seen = java.util.concurrent.CopyOnWriteArrayList<String>()
+        val delivered = CountDownLatch(1)
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context, intent: Intent) {
+                val item = requireNotNull(intent.getStringExtra("item"))
+                seen.add(item)
+                if (item == "due") delivered.countDown()
+            }
+        }
+        fun operation(name: String) = PendingIntent.getBroadcast(
+            app, name.hashCode(), Intent(action).setPackage(app.packageName).putExtra("item", name),
+            PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
+        )
+        val moved = operation("moved")
+        val removed = operation("removed")
+        val due = operation("due")
+        ContextCompat.registerReceiver(app, receiver, IntentFilter(action), ContextCompat.RECEIVER_NOT_EXPORTED)
+        try {
+            instrumentation.runOnMainSync {
+                val now = System.currentTimeMillis()
+                ReminderClock.arm(moved, now)
+                ReminderClock.arm(removed, now)
+                // New instances with the same broadcast identity must replace the old ones.
+                ReminderClock.arm(operation("moved"), now + 3_600_000)
+                ReminderClock.cancel(null, operation("removed"))
+                ReminderClock.arm(due, now)
+            }
+            assertTrue(delivered.await(5, TimeUnit.SECONDS))
+            instrumentation.waitForIdleSync()
+            assertEquals(listOf("due"), seen.toList())
+        } finally {
+            for (item in listOf(moved, removed, due)) {
+                ReminderClock.cancel(null, item)
+                item.cancel()
+            }
+            app.unregisterReceiver(receiver)
         }
     }
 

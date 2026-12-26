@@ -1,5 +1,6 @@
 import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
+import { useChatPresence } from '../chat/useChatPresence'
 import { WhaleDesk } from './WhaleDesk'
 import { studyRequest } from '../personal/studyRequest'
 import { quickAction, type QuickPanel } from '../personal/quickAction'
@@ -458,9 +459,6 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     setDeleting('')
     setRenamingId(null)
   }, [sessionsOpen])
-  useEffect(() => {
-    void bridge.companionDashboard?.({ operation: 'chatPresence', visible: isVisible && document.visibilityState === 'visible' })
-  }, [bridge, isVisible])
   const [slashOpen, setSlashOpen] = useState(false)
   const [moreCommands, setMoreCommands] = useState(false)
   const [renameDraft, setRenameDraft] = useState('')
@@ -518,6 +516,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
   const anyOverlayOpen = !!guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen || !!workers.selected
+  useChatPresence(bridge, isVisible && !anyOverlayOpen)
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const activeRequestRef = useRef<string | null>(null)
   const quickTaskActiveRef = useRef(false)
@@ -970,7 +969,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
       const pushed: WhaleChatMessage = {
         id: `push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
-        text: reply,
+        text: detail?.source === 'reminder' && detail.title ? `**${detail.title}**\n\n${reply}` : reply,
         local: true,
         model: detail?.source === 'side_lane' ? 'side-lane-fast' : 'coordinator',
       }

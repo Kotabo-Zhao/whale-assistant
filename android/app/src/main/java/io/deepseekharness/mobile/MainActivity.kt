@@ -165,6 +165,7 @@ class MainActivity : BridgeActivity() {
     }
 
     override fun onStop() {
+        io.deepseekharness.mobile.companion.ChatPresence.note(false)
         AppForeground.onActivityStopped()
         super.onStop()
     }

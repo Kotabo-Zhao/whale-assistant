@@ -95,12 +95,12 @@ internal class CompanionRecurringReminder(context: Context) {
             val row = rows.getJSONObject(i)
             if (row.getString("id") == id) found = true else kept.put(row)
         }
-        if (found) { save(kept); alarm?.cancel(pending(id)) }
+        if (found) { save(kept); ReminderClock.cancel(alarm, pending(id)) }
     }
     fun removeReviewed(id: String, expected: String): Boolean = synchronized(lock) {
         val kept = CompanionRecurringPolicy.removeReviewed(read(), id, expected) ?: return@synchronized false
         save(kept)
-        alarm?.cancel(pending(id))
+        ReminderClock.cancel(alarm, pending(id))
         true
     }
     fun retry(id: String) = synchronized(lock) {
@@ -116,7 +116,12 @@ internal class CompanionRecurringReminder(context: Context) {
         val rows = read()
         for (i in 0 until rows.length()) {
             val row = rows.getJSONObject(i)
-            if (!CompanionRecurringPolicy.prepareRecovery(row, now, ZoneId.systemDefault())) continue
+            if (!CompanionRecurringPolicy.prepareRecovery(row, now, ZoneId.systemDefault())) {
+                if (row.optString("state") == "scheduled" && row.getLong("nextAt") > now) {
+                    ReminderClock.arm(pending(row.getString("id")), row.getLong("nextAt"))
+                }
+                continue
+            }
             // Commit the future occurrence first, then use the same PendingIntent to safely replace any existing alarm.
             save(rows)
             try { schedule(row); row.put("schedulePending", false) }
@@ -150,6 +155,7 @@ internal class CompanionRecurringReminder(context: Context) {
     fun deliver(id: String, now: Long = System.currentTimeMillis()) = synchronized(lock) {
         val rows = read()
         val row = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.getString("id") == id } ?: return
+        val occurrence = row.getLong("nextAt")
         if (!CompanionRecurringPolicy.claim(row, now, ZoneId.systemDefault())) return
         // Persist the next occurrence before notification, so duplicate broadcasts do not replay this one.
         save(rows)
@@ -158,11 +164,12 @@ internal class CompanionRecurringReminder(context: Context) {
         save(rows)
         val result = runCatching {
             val notification = checkNotNull(ReminderNotification.prepare(app, recurring = true))
+            val key = "recurring:$id:$occurrence"
             val decision = InterruptionBroker.submit(
                 app,
                 InterruptionPolicy.Request(
                     source = "reminder",
-                    dedupeKey = "recurring:$id:${row.optLong("nextAt", now)}",
+                    dedupeKey = key,
                     urgency = InterruptionPolicy.Urgency.URGENT,
                     eventValue = 96,
                     title = notification.title,
@@ -170,6 +177,9 @@ internal class CompanionRecurringReminder(context: Context) {
                 ),
             ) { gate ->
                 notification.post(gate.notificationId, id, row.getString("text"))
+            }
+            if (decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
+                WhaleSuperagentRelay.enqueueRelay(app, key, "reminder", notification.title, row.getString("text"))
             }
             check(decision.kind == InterruptionPolicy.Kind.NOTIFY || decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY)
         }
@@ -179,7 +189,7 @@ internal class CompanionRecurringReminder(context: Context) {
     private fun next(row: JSONObject, now: Long) = CompanionRecurringPolicy.next(now, row.getInt("hour"), row.getInt("minute"), row.getInt("weekday"), ZoneId.systemDefault())
     private fun schedule(row: JSONObject) {
         val manager = alarm ?: error("系统提醒服务不可用")
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, row.getLong("nextAt"), pending(row.getString("id")))
+        ReminderClock.schedule(manager, pending(row.getString("id")), row.getLong("nextAt"))
     }
     private fun pending(id: String): PendingIntent {
         val intent = Intent(app, CompanionRecurringReceiver::class.java).setAction(ACTION_DELIVER).setData(Uri.parse("whale-repeat://local/$id"))
@@ -204,7 +214,10 @@ internal class CompanionRecurringReminder(context: Context) {
         private val recoveryExecutor = java.util.concurrent.Executors.newSingleThreadExecutor { work -> Thread(work, "recurring-recovery").apply { isDaemon = true } }
         fun requestRecovery(context: Context) {
             val app = context.applicationContext
-            recoveryExecutor.execute { runCatching { CompanionRecurringReminder(app).recoverPending() } }
+            recoveryExecutor.execute {
+                runCatching { CompanionRecurringReminder(app).recoverPending() }
+                runCatching { CompanionReminder(app).resumePersonal() }
+            }
         }
     }
 }
@@ -221,5 +234,6 @@ class CompanionRecurringClockReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         if (intent?.action !in setOf(Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED)) return
         runCatching { CompanionRecurringReminder(context).restore(recalculate = true) }
+        runCatching { CompanionReminder(context).resumePersonal() }
     }
 }

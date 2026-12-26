@@ -96,7 +96,7 @@ internal class CompanionReminder(private val context: Context) {
             else if (row.optBoolean("linkedItem", false)) UnifiedUnderstandingStore.open(context).use { it.queue.disableItemReminder(id, row.getLong("at"), row.optInt("linkedItemRevision")) }
         }
         save(kept)
-        alarm?.cancel(pending(id))
+        ReminderClock.cancel(alarm, pending(id))
     }
 
     fun removeLinked(id: String) = synchronized(lock) {
@@ -105,14 +105,44 @@ internal class CompanionReminder(private val context: Context) {
         if (row?.optBoolean("linkedItem", false) == true) remove(id)
     }
 
-    fun restore() = synchronized(lock) {
+    private fun personal(row: JSONObject) = !row.optBoolean("linkedItem") && !row.optBoolean("entrust")
+
+    /** Also re-arm after process recreation, without resubmitting the durable alarms. */
+    fun resumePersonal(now: Long = System.currentTimeMillis()) = synchronized(lock) {
+        val rows = read()
+        for (i in 0 until rows.length()) {
+            val row = rows.getJSONObject(i)
+            if (row.optString("state") != "scheduled" || !personal(row)) continue
+            val at = row.getLong("at")
+            if (at > now || CompanionReminderPolicy.justDue(at, now)) {
+                ReminderClock.arm(pending(row.getString("id")), at)
+            }
+        }
+    }
+
+    fun restore(afterBoot: Boolean = false) = synchronized(lock) {
         val rows = read(); var changed = false
         for (i in 0 until rows.length()) {
             val row = rows.getJSONObject(i)
             if (row.optString("state") != "scheduled") continue
-            if (row.optBoolean("linkedItem", false) && !linkedCurrent(row)) { row.put("state", "cancelled"); alarm?.cancel(pending(row.getString("id"))); changed = true; continue }
-            if (CompanionReminderPolicy.isMissed(row.optLong("at"), System.currentTimeMillis())) { row.put("state", "missed"); changed = true }
-            else try { schedule(row) } catch (_: Exception) { row.put("state", "failed"); changed = true }
+            val at = row.getLong("at")
+            val now = System.currentTimeMillis()
+            val id = row.getString("id")
+            when {
+                row.optBoolean("linkedItem") && !linkedCurrent(row) -> {
+                    row.put("state", "cancelled")
+                    ReminderClock.cancel(alarm, pending(id))
+                    changed = true
+                }
+                !afterBoot && personal(row) && CompanionReminderPolicy.justDue(at, now) ->
+                    ReminderClock.arm(pending(id), at)
+                CompanionReminderPolicy.isMissed(at, now) -> {
+                    row.put("state", "missed")
+                    ReminderClock.cancel(alarm, pending(id))
+                    changed = true
+                }
+                else -> try { schedule(row) } catch (_: Exception) { row.put("state", "failed"); changed = true }
+            }
         }
         if (changed) save(rows)
         val desired = runCatching { UnifiedUnderstandingStore.open(context).use { it.queue.desiredItemReminders() } }.getOrNull().orEmpty()
@@ -131,6 +161,7 @@ internal class CompanionReminder(private val context: Context) {
         if (linked && !linkedCurrent(row)) { restore(); return }
         // A broadcast for the previous time may already be in flight when the user moves an alarm.
         if (row.optLong("at") > System.currentTimeMillis()) return
+        ReminderClock.cancel(alarm, pending(id))
         val notification = ReminderNotification.prepare(context, recurring = false)
         if (notification == null) { row.put("state", "failed"); save(rows); return }
         val decision = InterruptionBroker.submit(
@@ -144,8 +175,7 @@ internal class CompanionReminder(private val context: Context) {
                 body = row.getString("text"),
             ),
         ) { gate ->
-            val personal = !linked && !row.optBoolean("entrust")
-            notification.post(gate.notificationId, id.takeIf { personal }, row.getString("text"))
+            notification.post(gate.notificationId, id.takeIf { personal(row) }, row.getString("text"))
         }
         try {
             if (decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
@@ -161,7 +191,7 @@ internal class CompanionReminder(private val context: Context) {
 
     private fun schedule(row: JSONObject) {
         val manager = alarm ?: error("系统提醒服务不可用")
-        manager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, row.getLong("at"), pending(row.getString("id")))
+        ReminderClock.schedule(manager, pending(row.getString("id")), row.getLong("at"), personal(row))
     }
     private fun linkedCurrent(row: JSONObject): Boolean = runCatching {
         UnifiedUnderstandingStore.open(context).use { it.queue.itemReminderCurrent(row.getString("id"), row.getLong("at"), row.optInt("linkedItemRevision")) }
@@ -178,6 +208,8 @@ internal class CompanionReminder(private val context: Context) {
 internal object CompanionReminderPolicy {
     fun isFuture(at: Long, now: Long) = at > now && at - now > 10_000
     fun isMissed(at: Long, now: Long) = at <= now
+    // A refresh while the OS is batching this alarm should not turn it into a missed reminder.
+    fun justDue(at: Long, now: Long) = at > 0L && now - at in 0L..120_000L
 }
 
 class CompanionReminderReceiver : BroadcastReceiver() {
