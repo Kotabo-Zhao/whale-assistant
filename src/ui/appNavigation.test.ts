@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { appViews, hasMainTabs, needsDeviceStatus, primaryDestination, type AppView } from './appNavigation'
 
 describe('主导航归属', () => {
-  it('对话、工作台、工坊、我的各有一个归属，详情不堆叠另一套底栏', () => {
+  it('对话、安排、工具、我的各有一个归属，详情不堆叠另一套底栏', () => {
     expect(new Set(appViews.map(primaryDestination))).toEqual(new Set(['whale-chat', 'assistant-tasks', 'tools', 'settings']))
     expect(appViews.filter(hasMainTabs).sort()).toEqual(['assistant-tasks', 'settings', 'tools', 'whale-chat'])
     expect(primaryDestination('whale-chat')).toBe('whale-chat')

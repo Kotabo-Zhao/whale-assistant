@@ -1,11 +1,16 @@
 export const appViews = [
   'agenda',
+  'agenda-today',
+  'agenda-tomorrow',
+  'agenda-review',
   'reminders',
   'conversation',
   'whale-chat',
   'harness',
   'assistant-memory',
   'assistant-tasks',
+  'assistant-progress',
+  'assistant-workers',
   'assistant-todos',
   'assistant-persona',
   'sessions',
@@ -61,7 +66,12 @@ export function primaryDestination(view: AppView): PrimaryDestination {
     case 'plugins':
       return 'tools'
     case 'agenda':
+    case 'agenda-today':
+    case 'agenda-tomorrow':
+    case 'agenda-review':
     case 'assistant-tasks':
+    case 'assistant-progress':
+    case 'assistant-workers':
     case 'assistant-todos':
       return 'assistant-tasks'
     default:

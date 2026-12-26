@@ -2,7 +2,7 @@ import { dayStart } from './daybook'
 
 export type LocalDraft =
   | { panel: 'note'; title: string }
-  | { panel: 'remind'; title: string; at: number; repeat?: 'daily' }
+  | { panel: 'remind'; title: string; at: number; repeat?: 'daily' | 'weekly'; offsetMs?: number }
 
 const cn = ['零','一','二','三','四','五','六','七','八','九']
 function number(raw: string) {
@@ -31,12 +31,12 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     const title = body.trim()
     const minutes = Number(amount) * (/^h/i.test(unit) ? 60 : 1)
     if (!title || title.length > 200 || !minutes || minutes > 43200 || /\b(?:then|and|remind me)\b/i.test(title)) return null
-    return { panel: 'remind', title, at: now + minutes * 60_000 }
+    return { panel: 'remind', title, at: now + minutes * 60_000, offsetMs: minutes * 60_000 }
   }
   const match = source.replace(/^(?:请)?(?:帮我)?/, '')
     .replace(/^(?<prefix>提醒我)?\s*半个?小时后/, '$<prefix>30分钟后')
     .replace(/^(?<prefix>提醒我)?\s*一刻钟后/, '$<prefix>15分钟后')
-    .match(/^(提醒我)?\s*(?:(\d{1,3}|[一二两三四五六七八九十]{1,3})\s*(分钟|个?小时)\s*后|(今天|明天|后天|每天|明早|今晚|明晚)?\s*(上午|下午|早上|晚上|中午|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:点(半|一刻|三刻|零[一二三四五六七八九]分|[一二三四五六七八九十]{1,3}分|[0-5]?\d分?)?|[:：]([0-5]\d)))\s*[，, ]*(提醒我)?\s*(.+)$/)
+    .match(/^(提醒我)?\s*(?:(\d{1,3}|[一二两三四五六七八九十]{1,3})\s*(分钟|个?半小时|个?小时(?:\s*(?:\d{1,2}|[一二两三四五六七八九十]{1,3})\s*分钟)?)\s*后|(今天|明天|后天|每天|明早|今晚|明晚|(?:每|下|本)?(?:周|星期)[一二三四五六日天])?\s*(上午|下午|早上|晚上|中午|凌晨)?\s*(\d{1,2}|[一二两三四五六七八九十]{1,3})(?:点(半|一刻|三刻|零[一二三四五六七八九]分|[一二三四五六七八九十]{1,3}分|[0-5]?\d分?)?|[:：]([0-5]\d)))\s*[，, ]*(提醒我)?\s*(.+)$/)
   if (!match || !!match[1] === !!match[9]) return null
   const [, , amount, unit, day, period, hour, minute, digits, , body] = match
   const title = body.trim()
@@ -44,7 +44,11 @@ export function localDraft(text: string, now: number): LocalDraft | null {
   if (amount) {
     const value = number(amount)
     if (!Number.isFinite(value) || value < 1 || value > 720) return null
-    return { panel: 'remind', title, at: now + value * (unit === '分钟' ? 60_000 : 3_600_000) }
+    const tail = unit.split('小时')[1]?.replace(/分钟$/, '').trim()
+    const extra = unit.includes('半') ? 30 : tail ? number(tail) : 0
+    const minutes = unit === '分钟' ? value : value * 60 + extra
+    if (!Number.isInteger(extra) || extra < 0 || extra > 59 || minutes > 43200) return null
+    return { panel: 'remind', title, at: now + minutes * 60_000, offsetMs: minutes * 60_000 }
   }
   let h = number(hour)
   const m = minute === '半' ? 30 : minute === '一刻' ? 15 : minute === '三刻' ? 45
@@ -60,10 +64,20 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     if (h > 12 || (h === 12 && part !== '凌晨')) return null
     if (h === 12) h = 0
   }
-  const date = new Date(dayStart(now, day === '后天' ? 2 : day?.startsWith('明') ? 1 : 0))
+  const weekday = day?.match(/(?:周|星期)([一二三四五六日天])$/)?.[1]
+  let days = day === '后天' ? 2 : day?.startsWith('明') ? 1 : 0
+  if (weekday) {
+    const iso = '一二三四五六日'.indexOf(weekday === '天' ? '日' : weekday) + 1
+    days = iso - (new Date(now).getDay() || 7)
+    if (day.startsWith('下') || (days < 0 && !day.startsWith('本'))) days += 7
+  }
+  const date = new Date(dayStart(now, days))
   date.setHours(h, m, 0, 0)
+  const repeat = day === '每天' ? 'daily' : weekday && day.startsWith('每') ? 'weekly' : undefined
+  if (date.getTime() <= now) {
+    if (!repeat) return null
+    date.setDate(date.getDate() + (repeat === 'weekly' ? 7 : 1))
+  }
   if (date.getHours() !== h || date.getMinutes() !== m) return null
-  if (date.getTime() <= now && day !== '每天') return null
-  if (date.getTime() <= now) date.setDate(date.getDate() + 1)
-  return { panel: 'remind', at: date.getTime(), title, repeat: day === '每天' ? 'daily' : undefined }
+  return { panel: 'remind', at: date.getTime(), title, repeat }
 }

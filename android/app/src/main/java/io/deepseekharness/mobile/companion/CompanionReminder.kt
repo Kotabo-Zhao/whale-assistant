@@ -49,6 +49,7 @@ internal class CompanionReminder(private val context: Context) {
         try { schedule(row) } catch (e: Exception) {
             row.put("state", "failed"); save(rows); throw e
         }
+        row
     }
 
     /** Stable item ID makes retries and rescheduling idempotent. */

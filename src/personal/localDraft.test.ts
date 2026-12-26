@@ -11,7 +11,7 @@ describe('local assistant drafts', () => {
   it('recognizes spaces around the time unit without editing the reminder body', () => {
     const title = '复习百词斩里今天的 15 个错词'
     for (const duration of ['15分钟后', '15 分钟后', '15　分钟 后']) {
-      expect(localDraft(duration + '提醒我' + title, now)).toEqual({ panel: 'remind', title, at: now + 900_000 })
+      expect(localDraft(duration + '提醒我' + title, now)).toEqual({ panel: 'remind', title, at: now + 900_000, offsetMs: 900_000 })
     }
     expect(localDraft('15 分钟后提醒我复习然后打开百词斩', now)).toBeNull()
   })
@@ -24,10 +24,13 @@ describe('local assistant drafts', () => {
     ['一刻钟后提醒我出发', 15],
     ['请帮我二十五分钟后提醒我出发', 25],
     ['提醒我两个小时后出发', 120],
+    ['一个半小时后提醒我出发', 90],
+    ['提醒我两小时二十五分钟后出发', 145],
+    ['1 小时 5 分钟后提醒我出发', 65],
     ['Remind me in 2 hours to 出发', 120],
     ['remind me in 1 minute 出发', 1],
   ] as const)('prepares a relative time for %s', (request, minutes) => {
-    expect(localDraft(request, now)).toEqual({ panel: 'remind', title: '出发', at: now + minutes * 60_000 })
+    expect(localDraft(request, now)).toEqual({ panel: 'remind', title: '出发', at: now + minutes * 60_000, offsetMs: minutes * 60_000 })
   })
 
   it.each([
@@ -45,6 +48,15 @@ describe('local assistant drafts', () => {
     expect(localDraft('每天早上九点提醒我喝水', now)).toMatchObject({ repeat: 'daily', at: tomorrow(9, 0) })
     expect(localDraft('今天早上九点提醒我喝水', now)).toBeNull()
     expect(localDraft('请帮我记一下：地铁口见' + '\n带好相机', now)).toEqual({ panel: 'note', title: '地铁口见\n带好相机' })
+  })
+
+  it('uses local ISO weeks, including calendar rollovers and Sundays', () => {
+    expect(localDraft('每周五下午三点提醒我整理笔记', now)).toMatchObject({ repeat: 'weekly', at: tomorrow(15, 0), title: '整理笔记' })
+    expect(localDraft('提醒我每星期天早上九点带伞', now)).toMatchObject({ repeat: 'weekly', at: new Date(2027, 0, 3, 9).getTime() })
+    expect(localDraft('每周四上午九点提醒我跑步', now)).toMatchObject({ repeat: 'weekly', at: new Date(2027, 0, 7, 9).getTime() })
+    expect(localDraft('下周五下午三点提醒我写报告', now)).toMatchObject({ at: new Date(2027, 0, 8, 15).getTime(), repeat: undefined })
+    expect(localDraft('本周三下午三点提醒我写报告', now)).toBeNull()
+    expect(localDraft('一小时六十分钟后提醒我出发', now)).toBeNull()
   })
 
   it.each([

@@ -79,6 +79,7 @@ internal class CompanionRecurringReminder(context: Context) {
         rows.put(row); save(rows)
         try { schedule(row); row.put("schedulePending", false); save(rows) }
         catch (e: Exception) { row.put("state", "failed").put("schedulePending", false); save(rows); throw e }
+        row
     }
     fun edit(id: String, expected: String, text: String, hour: Int, minute: Int, weekday: Int): Boolean = synchronized(lock) {
         val rows = read()

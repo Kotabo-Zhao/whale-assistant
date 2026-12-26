@@ -1,3 +1,5 @@
+import type { QuickPanel } from './quickAction'
+
 /** The start page only reads projections. Mutations always go to the owning store. */
 export type EntryKind = 'reminders' | 'routines' | 'tasks' | 'errands' | 'updates'
 export type DayEntry = {
@@ -25,7 +27,7 @@ export type DayBook = {
   quietEnd?: number
 }
 
-export type ChatRequest = { session?: string; draft?: string; submit?: string; voice?: boolean; focus?: boolean; errand?: string }
+export type ChatRequest = { session?: string; draft?: string; submit?: string; voice?: boolean; focus?: boolean; errand?: string; panel?: QuickPanel }
 
 export const sessionKey = 'whale.nativeChatSessions.v2'
 export const activeSessionKey = 'whale.nativeChatActiveSession.v2'

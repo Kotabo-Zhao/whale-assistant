@@ -1,0 +1,43 @@
+import type { AppView } from '../ui/appNavigation'
+import { studyRequest } from './studyRequest'
+
+export type QuickPanel = 'remind' | 'note' | 'guide' | 'study' | 'routine' | 'task'
+type Destination = { view: AppView; title: string } | { panel: QuickPanel; title: string }
+
+/** Only a complete request to open a local page or editor is a shortcut.
+ * Attachments, quoted prose, questions for a model and compound commands stay in chat. */
+export function quickAction(raw: string, en: boolean): Destination | undefined {
+  if (raw.length > 80 || /[\r\n]/.test(raw)) return
+  const q = raw.trim().toLowerCase().replace(/[。？！?!]+$/u, '').replace(/\s+/gu, ' ')
+  if (studyRequest(q)) return { panel: 'study', title: en ? 'Baicizhan' : '百词斩背词' }
+  const zh = q.replace(/\s/gu, '').replace(/^(?:请)?(?:帮我)?/, '')
+  if (/^(?:打开|进入|启动|开启|开始)?(?:随行助手|随行控屏|控屏|屏幕控制)$/.test(zh) || /^(?:open |start )?screen control$/.test(q)) {
+    return { panel: 'guide', title: en ? 'Screen control' : '随行控屏' }
+  }
+  if (/^(?:打开|创建|添加|新建)(?:一个|一条)?提醒$/.test(zh) || /^(?:add|new) (?:a )?reminder$/.test(q)) {
+    return { panel: 'remind', title: en ? 'New reminder' : '新建提醒' }
+  }
+  if (/^(?:打开|新建|添加)?(?:随手记|记一笔|记个笔记)$|^(?:新建|添加)(?:一条)?笔记$/.test(zh) || /^(?:quick|new) note$/.test(q)) {
+    return { panel: 'note', title: en ? 'Quick note' : '随手记' }
+  }
+  if (/^(?:查看|打开|看下|看看|查一下)?(?:我)?(今天|明天)(?:我)?(?:的|有啥|有什么|有哪些|有什么要做的)?(?:安排|日程|提醒)$|^(今天|明天)(?:我)?(?:要做什么|有什么事)$/.test(zh)
+    || /^(?:show |open )?(?:my )?(?:schedule (?:for )?(?:today|tomorrow)|(?:today|tomorrow)'s schedule)$/.test(q)) {
+    const next = /明天|tomorrow/.test(q)
+    return { view: next ? 'agenda-tomorrow' : 'agenda-today', title: next ? (en ? 'Tomorrow' : '明天的安排') : (en ? 'Today' : '今天的安排') }
+  }
+  if (/^(?:(?:有)?哪些事(?:情)?(?:需要|等)我(?:决定|确认)|查看待确认(?:事项)?|有什么(?:事)?(?:等|需要)我确认)$/.test(zh)) {
+    return { view: 'agenda-review', title: en ? 'Needs review' : '等你决定' }
+  }
+  if (/^(?:打开|查看|看看)(?:我的|全部)?(?:安排|日程|提醒列表)$/.test(zh) || /^(?:open|show) (?:my )?schedule$/.test(q)) {
+    return { view: 'agenda', title: en ? 'Schedule' : '全部安排' }
+  }
+  if (/^(?:打开|查看|看看)(?:我的|全部)?待办(?:清单|事项)?$/.test(zh) || /^(?:show|open) (?:my )?to[- ]?do(?: list)?$/.test(q)) {
+    return { view: 'assistant-todos', title: en ? 'To do' : '我的待办' }
+  }
+  if (/^(?:打开|查看|看看)(?:我的|全部)?(?:进展|任务进度|委托进展|后台任务)$/.test(zh)) {
+    return { view: zh.endsWith('后台任务') ? 'assistant-workers' : 'assistant-progress', title: en ? 'Progress' : '委托进展' }
+  }
+  if (/^(?:打开|查看|看看)(?:我的)?(?:资料库|记忆资料|笔记)$/.test(zh) || /^open (?:my )?(?:library|notes)$/.test(q)) {
+    return { view: 'assistant-memory', title: en ? 'Library' : '记忆资料' }
+  }
+}

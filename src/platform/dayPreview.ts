@@ -49,11 +49,13 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
       if (!text || !Number.isFinite(row.at) || row.at <= Date.now()) throw new Error('Invalid entry')
       if (existing >= 0) reminders[existing] = row
       else reminders.push(row)
-      return { ok: true }
+      return { ok: true, id: row.id, review: JSON.stringify(row) }
     }
     if (['entrustDesk', 'assistantBriefings', 'taskList', 'memoryList'].includes(String(op))) return { items: [] }
     if (op === 'quietOverview') return { metrics: {}, activity: [] }
     if (op === 'guideStatus') return { status: 'unavailable' }
+    if (op === 'featureTools') return { items: [], drafts: [], preview: true }
+    if (op === 'workerList') return { items: [] }
     if (op === 'chatPresence' || op === 'flushOutbox') return { ok: true }
     throw new Error('浏览器预览不支持助手数据')
   }

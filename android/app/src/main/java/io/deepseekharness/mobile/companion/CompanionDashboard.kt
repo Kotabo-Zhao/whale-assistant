@@ -45,6 +45,9 @@ internal class CompanionDashboard(private val context: Context) {
     fun execute(request: JSONObject): JSONObject {
         val op = request.getString("operation")
         fun text(key: String) = request.getString(key)
+        // Capture the exact creation revision. Undo must not cancel a later edit or delivery.
+        fun createdReminder(row: JSONObject) = JSONObject().put("ok", true)
+            .put("id", row.getString("id")).put("review", row.toString())
         fun success(ok: Boolean): JSONObject { require(ok) { "内容已变化，请刷新后重试" }; return JSONObject().put("ok", true) }
         fun withCurrentKnowledge(action: (String, String, String) -> Boolean): JSONObject {
             val id = text("id")
@@ -820,7 +823,7 @@ internal class CompanionDashboard(private val context: Context) {
                 val store = CompanionStore(context); store.quietHoursStart = start; store.quietHoursEnd = end
                 JSONObject().put("ok", true)
             }
-            "reminderAdd" -> { reminder.add(text("text"), request.getLong("at")); JSONObject().put("ok", true) }
+            "reminderAdd" -> createdReminder(reminder.add(text("text"), request.getLong("at")))
             "reminderMove" -> {
                 reminder.editReviewed(text("id"), text("expected"), text("text"), request.getLong("at"))
                 JSONObject().put("ok", true)
@@ -829,7 +832,7 @@ internal class CompanionDashboard(private val context: Context) {
                 reminder.removeReviewed(text("id"), text("expected"))
                 JSONObject().put("ok", true)
             }
-            "recurringAdd" -> { recurring.add(text("text"), request.getInt("hour"), request.getInt("minute"), request.getInt("weekday")); JSONObject().put("ok", true) }
+            "recurringAdd" -> createdReminder(recurring.add(text("text"), request.getInt("hour"), request.getInt("minute"), request.getInt("weekday")))
             "recurringEdit" -> success(recurring.edit(text("id"), text("expected"), text("text"), request.getInt("hour"), request.getInt("minute"), request.getInt("weekday")))
             "recurringDelete" -> success(recurring.removeReviewed(text("id"), text("expected")))
             "recurringRetry" -> { recurring.retry(text("id")); JSONObject().put("ok", true) }
