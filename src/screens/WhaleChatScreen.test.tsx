@@ -47,6 +47,37 @@ describe('WhaleChatScreen', () => {
     expect(mockChat).not.toHaveBeenCalled()
   })
 
+  it('previews a spoken lookup, then launches one approved app locally on submit', async () => {
+    const companionDashboard = vi.fn<RuntimeBridge['companionDashboard']>().mockResolvedValue({ ok: true, status: 'ready', active: false,
+      apps: [{ packageName: 'example.reader', label: '阅读器' }] })
+    const stopVoiceRecording = vi.fn().mockResolvedValue({ ok: true, text: '在阅读器里找目录' })
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard, stopVoiceRecording }} onNavigate={vi.fn()}/>)
+    fireEvent.click(screen.getByRole('button', { name: '语音输入' }))
+    fireEvent.click(await screen.findByRole('button', { name: '停止录音并发送' }))
+    expect(await screen.findByText('打开阅读器找「目录」')).toBeVisible()
+    const input = screen.getByRole('textbox')
+    expect(input).toHaveValue('在阅读器里找目录')
+    expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'guideStart' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开' }))
+    await waitFor(() => expect(input).toHaveValue(''))
+    const launches = companionDashboard.mock.calls.filter(args => args[0].operation === 'guideStart')
+    expect(launches).toEqual([[{ operation: 'guideStart', mode: 'drive', study: false, voice: false,
+      launchPackage: 'example.reader', findLabel: '目录' }]])
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('leaves a lookup draft intact if the user closes setup', async () => {
+    const companionDashboard = vi.fn().mockResolvedValue({ ok: true, status: 'permission', active: false })
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()}/>)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '打开地图找搜索' } })
+    fireEvent.click(screen.getByRole('button', { name: '打开' }))
+    expect(await screen.findByText('去系统设置')).toBeVisible()
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
+    expect(input).toHaveValue('打开地图找搜索')
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
   it('shows the intended agenda before a local request and lets the user choose chat instead', async () => {
     const onNavigate = vi.fn()
     render(<WhaleChatScreen bridge={mockBridge} onNavigate={onNavigate}/>)

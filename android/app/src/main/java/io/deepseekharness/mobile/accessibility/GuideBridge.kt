@@ -18,6 +18,7 @@ internal object GuideBridge {
     private val ui by lazy { Handler(Looper.getMainLooper()) }
 
     private fun status(context: Context, service: DeepSeekAccessibilityService?): String = when {
+        service == null && AccessibilityAutomationStore.serviceStatus(context) == "enabled_disconnected" -> "reconnecting"
         service == null -> "permission"
         AndroidGuideScreen.selected(context).isEmpty() -> "packages"
         service.isLockedOrScreenOff() -> "locked"
@@ -32,6 +33,13 @@ internal object GuideBridge {
         val study = request.optBoolean("study", false)
         val quickNavigation = request.opt("quickNavigation") == true && mode == Mode.ASSIST && !study
         val requested = if (study) Vocabulary.APP else request.optString("launchPackage").takeIf { it.isNotBlank() }
+        val lookup = if (command == "guideStart" && request.has("findLabel")) {
+            if (study || quickNavigation || request.opt("findLabel") !is String) null
+            else GuideArrival.forLabel(requested, request.getString("findLabel").trim())
+        } else null
+        if (command == "guideStart" && request.has("findLabel") && lookup == null) {
+            return JSONObject().put("ok", false).put("status", "invalidLabel")
+        }
         // Only return the user's existing choices to the foreground setup sheet. Do package
         // lookups on the calling dashboard worker rather than slowing down overlay drawing.
         val apps = if (command == "guideStatus" && !study && AppForeground.isForeground())
@@ -52,7 +60,7 @@ internal object GuideBridge {
             val ok = when (command) {
                 "guideStop" -> { service?.guide?.stop(); true }
                 "guideStart" -> state == "ready" && service != null && AppForeground.isForeground() &&
-                    (!study || mode == Mode.ASSIST) && start(service, mode, voice && !study, study, quickNavigation) &&
+                    (!study || mode == Mode.ASSIST) && start(service, mode, voice && !study, study, quickNavigation, lookup) &&
                     (requested == null || runCatching {
                         checkNotNull(launch)
                         check(requested in AndroidGuideScreen.selected(context) &&
@@ -95,10 +103,10 @@ internal object GuideBridge {
     }
 
     private fun start(service: DeepSeekAccessibilityService, mode: Mode, voice: Boolean, studyOnly: Boolean = false,
-                      quickNavigation: Boolean = false): Boolean {
+                      quickNavigation: Boolean = false, arrival: GuideArrival? = null): Boolean {
         if (service.guide != null || service.isLockedOrScreenOff()) return false
         val overlay = GuideOverlay(service, AndroidGuideScreen(service, studyOnly), mode, AppLanguage.current(service) == "en",
-            voice, studyOnly = studyOnly, quickNavigation = quickNavigation,
+            voice, studyOnly = studyOnly, quickNavigation = quickNavigation, arrival = arrival,
             onClosed = { if (service.guide === it) service.guide = null })
         service.guide = overlay
         return overlay.start()

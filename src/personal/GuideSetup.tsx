@@ -5,22 +5,22 @@ import type { AppView } from '../ui/appNavigation'
 import type { RuntimeBridge } from '../platform/types'
 import { GuideApps } from './GuideApps'
 
-type LaunchTarget = { packageName: string; label: string }
+import { exactApp, launchTargets, type GuideRequest, type LaunchTarget } from './guideRequest'
+
 type Mode = 'guide' | 'review' | 'quick'
 
-function launchTargets(value: unknown): LaunchTarget[] {
-  return Array.isArray(value) ? value.filter((app: unknown): app is LaunchTarget =>
-    !!app && typeof app === 'object' && 'packageName' in app && 'label' in app &&
-    typeof app.packageName === 'string' && !!app.packageName && typeof app.label === 'string' && !!app.label) : []
-}
-
-export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
+export function GuideSetup({ bridge, onNavigate, onClose, study = false, lookup, started }: {
+  lookup?: GuideRequest
+  started?: () => void
   study?: boolean
   bridge: RuntimeBridge; onNavigate: (view: AppView) => void; onClose: () => void
 }) {
   const en = useLanguage() === 'en'
   const [apps, setApps] = useState<LaunchTarget[]>([])
   const [target, setTarget] = useState('')
+  const [label, setLabel] = useState(lookup?.label ?? '')
+  const firstRead = useRef(!!lookup)
+  const changedTarget = useRef(false)
   const submitting = useRef(false)
   const [voice, allowVoice] = useState(false)
   const [status, setStatus] = useState('checking')
@@ -45,7 +45,8 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       setCount(Number(result.allowed || 0))
       const targets = launchTargets(result.apps)
       setApps(targets)
-      setTarget(previous => targets.some(app => app.packageName === previous) ? previous : '')
+      const match = lookup && !changedTarget.current ? exactApp(targets, lookup.app)?.packageName : undefined
+      setTarget(previous => targets.some(app => app.packageName === previous) ? previous : match ?? '')
     }).catch(() => {
       if (ticket !== version.current) return
       setStatus('unavailable')
@@ -53,20 +54,31 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       setApps([])
       setTarget('')
     })
-  }, [bridge, study])
+  }, [bridge, study, lookup])
+  useEffect(() => {
+    if (status !== 'reconnecting') return
+    const checks = [800, 2000, 5000].map(delay => window.setTimeout(read, delay))
+    return () => checks.forEach(check => window.clearTimeout(check))
+  }, [status, read])
+
   useEffect(() => {
     mounted.current = true
     read()
     window.addEventListener('focus', read)
-    document.addEventListener('visibilitychange', read)
+    const visible = () => {
+      if (document.hidden) { firstRead.current = false; invalidate() }
+      else read()
+    }
+    document.addEventListener('visibilitychange', visible)
     return () => {
       mounted.current = false
       invalidate()
       window.removeEventListener('focus', read)
-      document.removeEventListener('visibilitychange', read)
+      document.removeEventListener('visibilitychange', visible)
     }
   }, [read, invalidate])
-  const run = async (mode: Mode | 'stop') => {
+  const run = useCallback(async (mode: Mode | 'stop' | 'lookup') => {
+    if (mode === 'lookup' && (!target || !label.trim())) return
     const stop = mode === 'stop'
     if (submitting.current) return
     submitting.current = true
@@ -83,8 +95,14 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       const result = await bridge.companionDashboard(stop ? { operation: 'guideStop' }
         : { operation: 'guideStart', mode: mode !== 'guide' || study ? 'drive' : 'guide', voice, study,
             ...(!study && mode === 'quick' && { quickNavigation: true }),
-            ...(!study && target && { launchPackage: target }) })
+            ...(!study && target && { launchPackage: target }),
+            ...(mode === 'lookup' && { findLabel: label.trim() }) })
+      if (result.status === 'invalidLabel') {
+        if (mounted.current) setError(en ? 'Use a short, public button label.' : '请只填写页面上的普通按钮名称。')
+        return
+      }
       if (!result.ok) throw new Error()
+      if (mounted.current && !stop) started?.()
       if (mounted.current && stop && study) read()
       else if (mounted.current) onClose()
       else if (!stop) await bridge.companionDashboard({ operation: 'guideStop' })
@@ -93,7 +111,19 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       read()
       setError(en ? 'Check screen access and try again.' : '请检查屏幕辅助权限后重试。')
     } finally { submitting.current = false; setPending(false) }
-  }
+  }, [bridge, en, label, onClose, read, started, study, target, voice, invalidate])
+
+  // Only an explicit composer submission may launch an exact, already approved app.
+  // Returning from permission settings or selecting a package never starts a lookup.
+  useEffect(() => {
+    if (!firstRead.current || status === 'checking') return
+    firstRead.current = false
+    if (!study && status === 'ready' && !active && lookup && !document.hidden &&
+        target && exactApp(apps, lookup.app)?.packageName === target && label === lookup.label) {
+      void run('lookup')
+    }
+  }, [status, active, lookup, study, apps, target, label, run])
+
   const openSettings = () => {
     void bridge.openAccessibilitySettings().catch(() => onNavigate('settings-automation-accessibility'))
   }
@@ -104,10 +134,11 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       <ChevronRight size={17} aria-hidden="true"/>
     </button>
   const firstPick = !active && status === 'packages' && !study
-  if (choosing || firstPick) return <GuideApps bridge={bridge} self={self} done={chosen => {
+  if (choosing || firstPick) return <GuideApps bridge={bridge} self={self} initialQuery={lookup?.app} done={chosen => {
     choose(false)
     if (firstPick && !chosen) { onClose(); return }
     if (chosen) {
+      changedTarget.current = true
       setTarget(chosen)
       setStatus('checking')
     }
@@ -119,6 +150,11 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
     {active ? <>
       <p>{en ? 'The guide is on. Tap the floating compass in an approved app.' : '随行中。在允许的应用里点悬浮指南针就可以了。'}</p>
       <button type="button" className="tide-danger" disabled={pending} onClick={() => void run('stop')}><Square size={15}/>{en ? 'Stop' : '停止随行'}</button>
+    </> : status === 'reconnecting' ? <>
+      <p role="status">{en ? 'Accessibility is on. Waiting for Whale to connect.' : '无障碍已开启，正在等小鲸连接。'}</p>
+      <button type="button" className="tide-cta" onClick={read}>{en ? 'Check again' : '重新检查'}</button>
+      <p>{en ? 'If it stays disconnected, turn Whale off and back on in Accessibility.' : '如果一直没连上，可以去系统设置里关闭再开启鲸鱼助手。'}</p>
+      <button type="button" className="tide-secondary" onClick={openSettings}>{en ? 'Open Accessibility' : '去系统设置'}</button>
     </> : status === 'permission' ? <>
       <p>{en ? 'To find buttons in other apps, enable Whale in Accessibility. Then choose which apps it can see.' : '想让小鲸帮你找按钮，先到系统无障碍设置里开启鲸鱼助手，再回来选择允许的应用。'}</p>
       <button type="button" className="tide-cta" onClick={openSettings}><Hand size={18}/>{en ? 'Open Accessibility' : '去系统设置'}</button>
@@ -134,10 +170,11 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
     </> : status === 'ready' ? <>
       <label>{en ? 'Where to start' : '从哪里开始'}
         <select value={target} disabled={pending} onChange={event => {
+          changedTarget.current = true
           if (event.target.value === '+') choose(true)
           else setTarget(event.target.value)
         }}>
-          <option value="">{en ? 'I’ll switch apps' : '我自己切换应用'}</option>
+          <option value="">{lookup ? (en ? 'Select app' : '选择应用') : en ? 'I’ll switch apps' : '我自己切换应用'}</option>
           {apps.map(app => <option key={app.packageName} value={app.packageName}>
             {apps.some(other => app.packageName !== other.packageName && app.label === other.label)
               ? app.label + ' · ' + app.packageName : app.label}
@@ -145,7 +182,20 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
           <option value="+">{en ? 'Choose another app…' : '选择其他应用…'}</option>
         </select>
       </label>
-      {launchLabel && <p>{en ? 'Start below to open ' + launchLabel : '选择下方操作后，打开「' + launchLabel + '」'}</p>}
+      {lookup && !launchLabel && <>
+        <p>{en ? 'Choose which app to use for “' + lookup.app + '”.' : '请选择“' + lookup.app + '”对应的应用。'}</p>
+        <button type="button" className="tide-secondary" onClick={() => choose(true)}>{en ? 'Find app' : '查找应用'}</button>
+      </>}
+      {(launchLabel || lookup) && <label>{en ? 'Button to find' : '帮我找'}
+        <input type="text" autoComplete="off" placeholder={en ? 'Optional button name' : '按钮名称，可留空'} maxLength={40}
+          value={label} disabled={pending} onChange={event => { setLabel(event.target.value); setError('') }}/>
+      </label>}
+      {label.trim() && (lookup || launchLabel) ? <>
+        <button type="button" className="tide-cta" disabled={pending || !target} onClick={() => void run('lookup')}>
+          <Compass size={18}/>{pending ? (en ? 'Opening…' : '正在打开…') : en ? 'Open and highlight' : '打开并标出位置'}
+        </button>
+        <p>{en ? 'Whale will highlight the button. You can ask it to turn pages or stop at any time.' : '小鲸只标出位置。需要翻页时再点悬浮指南针，长按即可停止。'}</p>
+      </> : <>
       <div className="guide-modes" role="group" aria-label={en ? 'Start guide' : '开启随行'}>
         {start('quick', Zap, en ? 'Start screen control' : '开始帮我操作', en
           ? 'Turn pages and tap unique navigation buttons like Search. Review other taps.'
@@ -177,6 +227,7 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
           {message && <p role="status">{message}</p>}
         </div>
       </details>
+      </>}
     </> : <>
       <p>{en ? 'Screen control is paused or your screen is locked.' : '手机操作已暂停，或屏幕已锁定。恢复后即可继续。'}</p>
       <button type="button" className="tide-secondary" onClick={read}>{en ? 'Check again' : '重新检查'}</button>

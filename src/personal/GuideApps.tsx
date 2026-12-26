@@ -4,11 +4,11 @@ import { useLanguage } from '../i18n'
 import type { AccessibilityAutomationState, InstalledApplication, RuntimeBridge } from '../platform/types'
 
 /** The list stays on this device. A user-set verification password is checked by Android. */
-export function GuideApps({ bridge, self, done }: {
-  bridge: RuntimeBridge; self: string; done: (chosen?: string) => void
+export function GuideApps({ bridge, self, done, initialQuery = '' }: {
+  bridge: RuntimeBridge; self: string; done: (chosen?: string) => void; initialQuery?: string
 }) {
   const en = useLanguage() === 'en'
-  const [query, setQuery] = useState('')
+  const [query, setQuery] = useState(initialQuery)
   const [apps, setApps] = useState<InstalledApplication[]>([])
   const [pages, setPages] = useState([0])
   const offset = pages[pages.length - 1]

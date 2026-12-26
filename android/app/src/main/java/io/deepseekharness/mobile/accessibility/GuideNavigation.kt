@@ -7,6 +7,21 @@ import io.deepseekharness.mobile.accessibility.FreefallProtocol.Target
 
 /** Shortcuts for local user gestures. A model response or an element number is never a shortcut. */
 internal object GuideNavigation {
+    private val label = Regex("""[\p{L}\p{N}][\p{L}\p{N} _·+-]{0,31}""")
+
+    /** A plain label defaults to highlighting. Even in quick mode, only an
+     * explicit tap request can press it. Preserve navigation and study commands. */
+    fun plainLabel(raw: String): String? {
+        val text = raw.trim()
+        if (!label.matches(text) || FreefallProtocol.parse(text) != null || Vocabulary.requested(text) ||
+            !FreefallProtocol.sharable(text, 32)) return null
+        val intent = FreefallProtocol.parse("find 「$text」") as? Intent.Find ?: return null
+        return text.takeIf { !intent.click }
+    }
+
+    fun editorCommand(text: String): String =
+        plainLabel(text)?.let { "find 「$it」" } ?: text.trim()
+
     // Exact navigation labels across applications. Other allowed taps keep their preview.
     private val destinations = setOf(
         "搜索", "查找", "首页", "目录", "分类", "筛选", "排序", "更多", "菜单", "设置", "帮助", "详情",

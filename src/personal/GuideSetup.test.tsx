@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeBridge } from '../platform/types'
 import { GuideSetup } from './GuideSetup'
@@ -32,7 +32,8 @@ describe('guide setup', () => {
   it('only passes quick navigation and the selected package for the current session', async () => {
     const { ui, companionDashboard } = setup()
     fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'example.reader' } })
-    expect(screen.getByText(/打开「阅读器」/)).toBeVisible()
+    expect(screen.getByRole('combobox')).toHaveDisplayValue('阅读器')
+    expect(screen.getByRole('textbox', { name: '帮我找' })).toHaveValue('')
     fireEvent.click(screen.getByText('开始帮我操作'))
     expect(companionDashboard).toHaveBeenCalledWith({
       operation: 'guideStart', mode: 'drive', quickNavigation: true, launchPackage: 'example.reader', study: false, voice: false,
@@ -41,6 +42,68 @@ describe('guide setup', () => {
     const next = setup()
     expect(await screen.findByRole('combobox')).toHaveValue('')
     expect(next.companionDashboard).toHaveBeenCalledOnce()
+  })
+
+  it('only highlights the initial label and never turns an app launch into a quick tap', async () => {
+    const { companionDashboard } = setup()
+    fireEvent.change(await screen.findByRole('combobox'), { target: { value: 'example.reader' } })
+    fireEvent.change(screen.getByRole('textbox', { name: '帮我找' }), { target: { value: ' 目录 ' } })
+    expect(screen.queryByText('开始帮我操作')).toBeNull()
+    fireEvent.click(screen.getByText('打开并标出位置'))
+    expect(companionDashboard).toHaveBeenCalledWith({
+      operation: 'guideStart', mode: 'drive', launchPackage: 'example.reader', study: false, voice: false, findLabel: '目录',
+    })
+  })
+
+  it('requires a human choice if two approved apps use the same display name', async () => {
+    const companionDashboard = vi.fn().mockResolvedValue({
+      ...ready, apps: [ready.apps[0], { label: '阅读器', packageName: 'second.reader' }],
+    })
+    const bridge = { companionDashboard } as unknown as RuntimeBridge
+    render(<GuideSetup bridge={bridge} onNavigate={vi.fn()} onClose={vi.fn()} lookup={{ app: '阅读器', label: '目录' }}/>)
+    const picker = await screen.findByRole('combobox')
+    expect(picker).toHaveValue('')
+    expect(screen.getByText('打开并标出位置')).toBeDisabled()
+    fireEvent.change(picker, { target: { value: 'second.reader' } })
+    expect(companionDashboard).toHaveBeenCalledOnce()
+    fireEvent.click(screen.getByText('打开并标出位置'))
+    expect(companionDashboard).toHaveBeenCalledWith(expect.objectContaining({ launchPackage: 'second.reader', findLabel: '目录' }))
+  })
+
+  it('checks a disconnected service briefly and keeps lookup under user control on recovery', async () => {
+    vi.useFakeTimers()
+    try {
+      const companionDashboard = vi.fn().mockResolvedValue({ status: 'reconnecting' })
+      const bridge = { companionDashboard } as unknown as RuntimeBridge
+      await act(async () => {
+        render(<GuideSetup bridge={bridge} onNavigate={vi.fn()} onClose={vi.fn()} lookup={{ app: '阅读器', label: '目录' }}/>)
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('status')).toHaveTextContent('无障碍已开启')
+      await act(() => vi.advanceTimersByTimeAsync(20000))
+      expect(companionDashboard).toHaveBeenCalledTimes(4)
+      companionDashboard.mockResolvedValue(ready)
+      await act(async () => {
+        fireEvent.click(screen.getByText('重新检查'))
+        await vi.advanceTimersByTimeAsync(0)
+      })
+      expect(screen.getByRole('combobox')).toHaveDisplayValue('阅读器')
+      expect(screen.getByText('打开并标出位置')).toBeEnabled()
+      expect(companionDashboard).toHaveBeenCalledTimes(5)
+      expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'guideStart' }))
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not resume an initial launch after a permission or focus change', async () => {
+    const companionDashboard = vi.fn().mockResolvedValueOnce({ status: 'permission' }).mockResolvedValue(ready)
+    const bridge = { companionDashboard } as unknown as RuntimeBridge
+    render(<GuideSetup bridge={bridge} onNavigate={vi.fn()} onClose={vi.fn()} lookup={{ app: '阅读器', label: '目录' }}/>)
+    expect(await screen.findByText('去系统设置')).toBeVisible()
+    fireEvent.focus(window)
+    expect(await screen.findByRole('combobox')).toHaveValue('example.reader')
+    expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'guideStart' }))
   })
 
   it('rechecks the allowed apps after returning and drops a removed launch target', async () => {

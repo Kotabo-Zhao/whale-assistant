@@ -21,7 +21,19 @@ describe('local destinations', () => {
   })
 
   it.each([
+    ['在阅读器里找目录', '阅读器', '目录'],
+    ['请帮我打开「小蓝书」，找一下“设置”', '小蓝书', '设置'],
+    ['打开地图找搜索。', '地图', '搜索'],
+    ['Open Blue Reader and find Chapters', 'Blue Reader', 'Chapters'],
+    ['Find Home in Maps', 'Maps', 'Home'],
+  ])('keeps app names and UI labels in %s local', (source, app, label) => {
+    expect(quickAction(source, false)).toMatchObject({ panel: 'guide', lookup: { app, label } })
+  })
+
+  it.each([
     '明天有什么安排，帮我重排一下', '他说“打开控屏”', '关闭控屏', '启动控屏然后购买礼物',
+    '在阅读器里找目录然后点击', '在网上找阅读器', '打开阅读器找目录，再跳到第三页',
+    '在文档里找到错别字', 'Find Search in Maps and click it', '打开地图点击搜索',
     '怎么打开控屏？', '今天我有什么安排，之后呢？', '打开我的笔记并做摘要', 'open notes and sort by time',
     '打开控屏\n打开日程', '请分析我的日程', '请帮我写一份明天的安排',
   ])('keeps %s as a chat prompt', text => expect(quickAction(text, false)).toBeUndefined())

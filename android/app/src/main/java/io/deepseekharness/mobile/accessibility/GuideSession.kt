@@ -184,8 +184,23 @@ internal class GuideSession(
         display(State.Marked(target, review))
     }
 
+    /** A launch request can only highlight. Recheck the window before resolving
+     * and do not interpret the label as a new command. */
+    fun pointOnArrival(window: FreefallProtocol.Window, label: String) {
+        if (!active) return
+        val intent = GuideArrival.forLabel(window.app, label)?.query ?: return
+        val ticket = invalidate()
+        scroll = null
+        display(State.Looking)
+        run(ticket) { valid ->
+            val frame = screen.readWindow(window, valid)
+            check(frame.window == window && valid())
+            resolve(ticket, frame, "find 「${intent.label}」", intent, null, valid)
+        }
+    }
+
     /** Only a local, explicit command is eligible for quick navigation. */
-    fun submit(raw: String) {
+    fun submit(raw: String, expectedWindow: Int? = null) {
         if (!active) return
         val ticket = invalidate()
         if (Vocabulary.requested(raw)) return previewPractice(ticket)
@@ -203,6 +218,10 @@ internal class GuideSession(
         display(State.Looking)
         run(ticket) { valid ->
             val frame = screen.read(valid)
+            if (expectedWindow != null && frame.window.id != expectedWindow) {
+                post(ticket) { display(State.Rejected(Reason.STALE)) }
+                return@run
+            }
             resolve(ticket, frame, raw, intent, previous, valid)
         }
     }
@@ -342,7 +361,7 @@ internal class GuideSession(
         val verified = if (changes != null && start != null) changes.observe(start, valid, probe = ::verify)
             else verify()
         if (lookup != null && verified == State.Scrolled && result is Resolution.Move) {
-            if (changes != null && start != null) changes.awaitQuiet(start.since, valid, timeout = 400)
+            if (changes != null && start != null) changes.settleScroll(start, valid)
             if (!valid()) return
             val next = screen.read(valid)
             if (next.window != frame.window || next.admission != frame.admission || next.controlVersion.isEmpty() ||

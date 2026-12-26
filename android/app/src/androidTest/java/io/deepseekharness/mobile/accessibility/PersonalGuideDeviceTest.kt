@@ -288,7 +288,24 @@ class PersonalGuideDeviceTest {
                         edit.onEditorAction(EditorInfo.IME_ACTION_SEND)
                     }
                 }
-                type("tap Search")
+                type("Search")
+                await("the keyboard action highlights a plain label") { onMain {
+                    descendants(panel).filterIsInstance<TextView>().any { it.text.contains("Here · Search") }
+                } }
+                assertEquals(0, taps.get())
+                click("Hide")
+                await("open the editor again") { onMain {
+                    descendants(panel).filterIsInstance<GuideCompass>().firstOrNull()?.performClick() == true
+                } }
+                onMain {
+                    val editor = descendants(panel).filterIsInstance<EditText>().first()
+                    assertEquals(View.VISIBLE, button("Page up")?.let { (it.parent as View).visibility })
+                    editor.setText("Search")
+                    assertEquals(View.GONE, button("Page up")?.let { (it.parent as View).visibility })
+                    assertEquals(View.VISIBLE, button("Tap")?.visibility)
+                    assertNotNull(button("Find"))
+                }
+                click("Tap")
                 if (quick) {
                     await("direct navigation") { taps.get() == 1 }
                     click("Hide")

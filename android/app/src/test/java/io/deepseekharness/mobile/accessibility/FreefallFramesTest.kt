@@ -77,6 +77,31 @@ class FreefallFramesTest {
         assertEquals(450L, time)
     }
 
+    @Test fun aDelayedScrollBurstNeedsQuietTimeAfterDeliveryAndIgnoresOtherWindows() {
+        val start = time
+        var events = 0
+        duringWait = {
+            if (time >= start + 120 && events == 0 || time >= start + 230 && events == 1) {
+                events++
+                ring.notifyChange(7, time - 100)
+            }
+            ring.notifyChange(11, time)
+        }
+        ring.settleScroll(ring.mark(7)) { true }
+        assertEquals(2, events)
+        assertTrue(time - start in 425L..490L)
+    }
+
+    @Test fun aContinuouslyAnimatedListAndCancellationCannotHangVerification() {
+        val start = time
+        duringWait = { ring.notifyChange(7, time) }
+        ring.settleScroll(ring.mark(7)) { true }
+        assertEquals(start + 800L, time)
+        duringWait = { valid = false }
+        ring.settleScroll(ring.mark(7)) { valid }
+        assertTrue(time - start <= 848L)
+    }
+
     @Test fun aClockOutsideTheListDoesNotProveScrolling() {
         val area = ScrollArea(listOf(5), Box(0,100,900,1200), 1, 2)
         val action = Resolution.Move(area, 1f, 1)

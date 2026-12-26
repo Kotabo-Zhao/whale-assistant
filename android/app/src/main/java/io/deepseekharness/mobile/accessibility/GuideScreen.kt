@@ -31,6 +31,8 @@ internal inline fun <T> completeGuideRead(valid: () -> Boolean, read: () -> T): 
 internal interface GuideScreen {
     val changes: FreefallFrames? get() = null
     fun read(valid: () -> Boolean): Frame
+    fun readWindow(expected: FreefallProtocol.Window, valid: () -> Boolean): Frame =
+        read(valid).also { check(it.window == expected) }
     fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean
 }
 
@@ -80,7 +82,11 @@ internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityServ
         }
     }
 
-    override fun read(valid: () -> Boolean): Frame {
+    override fun read(valid: () -> Boolean): Frame = capture(null, valid)
+
+    override fun readWindow(expected: FreefallProtocol.Window, valid: () -> Boolean): Frame = capture(expected, valid)
+
+    private fun capture(expected: FreefallProtocol.Window?, valid: () -> Boolean): Frame {
         val version = DeviceControlState.admissionVersion()
         return guarded(true, version) {
             var original: FreefallProtocol.Window? = null
@@ -88,6 +94,7 @@ internal class AndroidGuideScreen(private val service: DeepSeekAccessibilityServ
                 check(valid())
                 withRoot { root ->
                     val current = FreefallProtocol.Window(root.packageName.toString(), root.windowId)
+                    check(expected == null || current == expected)
                     if (original != null && original != current) throw IncompleteGuideFrame()
                     original = current
                     GuideNodes.snapshot(root, version, valid)

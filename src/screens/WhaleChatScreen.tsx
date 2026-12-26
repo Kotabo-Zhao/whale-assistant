@@ -2,7 +2,8 @@ import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { WhaleDesk } from './WhaleDesk'
 import { studyRequest } from '../personal/studyRequest'
-import type { QuickPanel } from '../personal/quickAction'
+import { quickAction, type QuickPanel } from '../personal/quickAction'
+import type { GuideRequest } from '../personal/guideRequest'
 import { GuideSetup } from '../personal/GuideSetup'
 import { ChatWelcome } from '../personal/ChatWelcome'
 import { useComposerAction } from '../personal/useComposerAction'
@@ -466,7 +467,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [cancelStalled, setCancelStalled] = useState(false)
   const [renamingId, setRenamingId] = useState<string | null>(null)
   const [sessionsOpen, setSessionsOpen] = useState(false)
-  const [guideOpen, setGuideOpen] = useState<boolean | 'study'>(false)
+  const [guideOpen, setGuideOpen] = useState<boolean | 'study' | { lookup: GuideRequest; source: string }>(false)
   const [savingLocal, setSavingLocal] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [nickname, setNickname] = useState(readName)
@@ -1716,10 +1717,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
         }
       }
       if (transcribed && current()) {
-        if (reviewVoice || currentDraft.current || !connected) {
+        const action = !currentDraft.current && (localDraft(transcribed, Date.now()) || quickAction(transcribed, en))
+        if (action || reviewVoice || currentDraft.current || !connected) {
           setInput(previous => [previous, transcribed].filter(Boolean).join('\n'))
-          setVoiceNote(en ? 'Added to your draft. Review it before sending.' : '已加入草稿，检查后再发送。')
-          inputRef.current?.focus()
+          setVoiceNote(action ? '' : en ? 'Added to your draft. Review it before sending.' : '已加入草稿，检查后再发送。')
+          if (!action) inputRef.current?.focus()
         } else void sendText(transcribed)
       }
       return
@@ -1864,6 +1866,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (local.busy || savingLocal) return
     if (local.shortcut) {
       inputRef.current?.blur()
+      if ('lookup' in local.shortcut && local.shortcut.lookup) {
+        setGuideOpen({ lookup: local.shortcut.lookup, source: input.trim() })
+        return
+      }
       setInput('')
       if ('view' in local.shortcut) onNavigate(local.shortcut.view)
       else openPanel(local.shortcut.panel)
@@ -1890,8 +1896,13 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
 
   return (
     <section className="whale-chat-screen" data-greeting={greeting} aria-label={t('鲸鱼助手对话')}>
-      {isVisible && guideOpen && <Sheet title={guideOpen === 'study' ? (en ? 'Baicizhan' : '百词斩背词') : (en ? 'On screen' : '随行助手')} manageBack={false} onClose={() => setGuideOpen(false)}>
-        <GuideSetup bridge={bridge} onNavigate={onNavigate} study={guideOpen === 'study'} onClose={() => {
+      {isVisible && guideOpen && <Sheet title={guideOpen === 'study' ? (en ? 'Baicizhan' : '百词斩背词') : (en ? 'On screen' : '随行控屏')} manageBack={false} onClose={() => setGuideOpen(false)}>
+        <GuideSetup bridge={bridge} onNavigate={onNavigate} study={guideOpen === 'study'}
+          lookup={typeof guideOpen === 'object' ? guideOpen.lookup : undefined}
+          started={() => {
+            if (typeof guideOpen === 'object') setInput(previous => previous.trim() === guideOpen.source ? '' : previous)
+          }}
+          onClose={() => {
           if (guideOpen === 'study' && studyRequest(input)) setInput('')
           setGuideOpen(false)
         }}/>
@@ -2622,7 +2633,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
             <button type="button" className="whale-assist-pill" onClick={() => prepareLocal('note')}>
               <NotebookPen size={17} aria-hidden="true"/>{en ? 'Quick note' : '随手记'}</button>
             <button type="button" className="whale-assist-pill" onClick={() => { setSlashOpen(false); setGuideOpen(true) }}>
-              <Compass size={17} aria-hidden="true"/>{en ? 'On screen' : '随行助手'}</button>
+              <Compass size={17} aria-hidden="true"/>{en ? 'On screen' : '随行控屏'}</button>
             {taskButton}
             <button type="button" className="whale-assist-pill" onClick={() => setMoreCommands(true)}>
               <Ellipsis size={17} aria-hidden="true"/>{en ? 'More' : '更多'}</button>

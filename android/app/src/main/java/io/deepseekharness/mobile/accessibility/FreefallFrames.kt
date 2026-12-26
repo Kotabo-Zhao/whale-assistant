@@ -97,6 +97,23 @@ internal class FreefallFrames(
         return null
     }
 
+    /** Scroll animations emit bursts. Count quiet time from receipt of the last
+     * same-window update, since Android may deliver several frames late. */
+    fun settleScroll(start: Mark, active: () -> Boolean) {
+        var mark = start
+        var last = now()
+        val end = last + 800L
+        while (active() && now() < end) {
+            mark = lock.withLock {
+                if (ring.any { matches(it, mark) }) last = now()
+                mark.copy(seq = seq)
+            }
+            val deadline = minOf(end, last + 195L)
+            if (now() >= deadline) return
+            awaitUntil(deadline, mark, active)
+        }
+    }
+
     /** Used before an independent verifier. No event alone is treated as task completion. */
     fun awaitQuiet(since: Long, active: () -> Boolean, quietMs: Long = 100L, timeout: Long = RESPONSE_MS) {
         val end = since + timeout

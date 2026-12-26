@@ -17,6 +17,21 @@ import org.junit.Assert.*
 import org.junit.Test
 
 class GuideSessionTest {
+    @Test fun theOverlayDefaultsToHighlightingShortBareLabelsWithoutChangingCommands() {
+        assertEquals("find 「Search」", GuideNavigation.editorCommand(" Search "))
+        assertEquals("find 「设置」", GuideNavigation.editorCommand("设置"))
+        assertEquals("find 「Text size」", GuideNavigation.editorCommand("Text size"))
+        for (command in listOf("点击搜索", "find Settings", "stop", "page up", "上一页", "背单词", "study words",
+            "密码", "Search and tap", "Search\nNext", "123456", "https://example.com", "Delete", "point #2")) {
+            assertEquals(command, GuideNavigation.editorCommand(command))
+            assertNull(GuideNavigation.plainLabel(command))
+        }
+        val session = make(quick = true)
+        session.submit(GuideNavigation.editorCommand("Search"))
+        assertEquals(State.Marked(search, false), events.last())
+        assertTrue(actions.isEmpty())
+    }
+
     private val search = Target(1, "Search", Box(10, 50, 100, 110), listOf(1), true, true)
     private var current = Frame(Window("example.notes", 7), "first", listOf(search),
         ScrollArea(emptyList(), Box(20, 100, 600, 1100), 30, 40), admission = 23)
@@ -56,6 +71,63 @@ class GuideSessionTest {
         answer: (RunControl) -> Intent.Element? = { Intent.Element(1, false) }) =
         GuideSession(mode, screen, true, { time }, main, worker, { _, control -> sends++; answer(control) }, events::add,
             quickNavigation = quick)
+
+    @Test fun aLaunchCanOnlyPointOnceAtTheRequestedAppAndWindow() {
+        current = current.copy(controlVersion = "complete")
+        val arrival = checkNotNull(GuideArrival.forLabel(current.window.app, "Search"))
+        assertFalse(arrival.observe("another.app", 9, transition = true, gesture = false))
+        assertTrue(arrival.observe(current.window.app, 6, transition = true, gesture = false))
+        assertTrue(arrival.observe(current.window.app, current.window.id, transition = true, gesture = false))
+        assertFalse(arrival.observe(current.window.app, current.window.id, transition = false, gesture = false))
+        val window = checkNotNull(arrival.take())
+        assertNull(arrival.take())
+        assertFalse(arrival.query.click)
+        val session = make(quick = true)
+        session.pointOnArrival(window, arrival.query.label)
+        assertEquals(State.Marked(search, false), events.last())
+        assertEquals(0, sends)
+        assertTrue(actions.isEmpty())
+        session.pointOnArrival(Window("other.reader", 7), "Search")
+        assertEquals(State.Unavailable, events.last())
+        session.pointOnArrival(Window(window.app, 11), "Search")
+        assertEquals(State.Unavailable, events.last())
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun anotherWindowBetweenImeHandoffAndScanCannotInheritAQuickTap() {
+        current = current.copy(controlVersion = "complete")
+        val session = make(worker = delayed, quick = true)
+        session.submit("tap Search", expectedWindow = 7)
+        current = current.copy(window = Window("example.notes", 8))
+        queue.removeFirst().run()
+        assertTrue(actions.isEmpty())
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+    }
+
+    @Test fun anInterruptionOrUserGestureCancelsPendingLookup() {
+        for (gesture in listOf(true, false)) {
+            val arrival = checkNotNull(GuideArrival.forLabel(current.window.app, "目录"))
+            assertTrue(arrival.observe(current.window.app, 7, transition = false, gesture = false))
+            assertFalse(arrival.observe("other.app", 9, transition = !gesture, gesture = gesture))
+            assertFalse(arrival.observe(current.window.app, 10, transition = true, gesture = false))
+            assertNull(arrival.take())
+        }
+        val session = make(worker = delayed)
+        session.pointOnArrival(current.window, "Search")
+        session.stop()
+        queue.removeFirst().run()
+        assertEquals(0, reads)
+        assertEquals(State.Closed, events.last())
+    }
+
+    @Test fun launchLabelsAreNotCommandsLinksOrCredentialFields() {
+        for (invalid in listOf("", "x".repeat(41), "目录，然后点击", "https://example.org", "验证码", "支付", "Search\nNext")) {
+            assertNull(invalid, GuideArrival.forLabel("example.reader", invalid))
+        }
+        assertNull(GuideArrival.forLabel(null, "目录"))
+        assertFalse(checkNotNull(GuideArrival.forLabel("example.reader", "Next Page")).query.click)
+        assertFalse(checkNotNull(GuideArrival.forLabel("example.reader", "背单词")).query.click)
+    }
 
     @Test fun findOnAnotherPageKeepsTheQueryAndOnlyHighlightsEvenForAnEarlierTapRequest() {
         current = current.copy(controlVersion = "complete")

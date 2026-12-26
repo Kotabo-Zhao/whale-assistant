@@ -17,6 +17,7 @@ import android.text.InputFilter
 import android.text.InputType
 import android.text.TextUtils
 import android.view.ContextThemeWrapper
+import android.view.Display
 import android.view.Gravity
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -27,6 +28,7 @@ import android.view.ViewGroup.LayoutParams.WRAP_CONTENT
 import android.view.WindowManager
 import android.view.WindowManager.LayoutParams as Window
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
 import android.view.inputmethod.EditorInfo
 import android.view.inputmethod.InputMethodManager
 import android.widget.EditText
@@ -35,6 +37,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import androidx.core.content.ContextCompat
+import androidx.core.widget.doAfterTextChanged
 import io.deepseekharness.mobile.DeviceControlState
 import io.deepseekharness.mobile.accessibility.FreefallProtocol.Mode
 import io.deepseekharness.mobile.accessibility.FreefallProtocol.Reason
@@ -60,19 +63,25 @@ internal class GuideOverlay(
     private val windowToken: IBinder? = null,
     private val studyOnly: Boolean = false,
     private val quickNavigation: Boolean = false,
+    private val arrival: GuideArrival? = null,
     private val study: ((Vocabulary.Card, WhaleNativeAgentEngine.RunControl) -> Vocabulary.Answer?)? = null,
     locate: (FreefallProtocol.Share, WhaleNativeAgentEngine.RunControl) -> FreefallProtocol.Intent.Element? =
         { share, control -> WhaleNativeAgentEngine(host).guidePoint(share, control) },
 ) {
     private val source = host as? DeepSeekAccessibilityService
     private var editingWindow: Int? = null
-    private var returningUntil = 0L
+    private var handoff: GuideFocus? = null
+    private var settled: GuideFocus? = null
+    private fun foregroundId() = foreground()?.id
     @Suppress("DEPRECATION")
-    private fun foregroundId(): Int? {
+    private fun foreground(): GuideFocus.Foreground? {
         val windows = source?.windows ?: return null
         return try {
-            windows.filter { it.type == android.view.accessibility.AccessibilityWindowInfo.TYPE_APPLICATION }
-                .maxByOrNull { it.layer }?.id
+            val visible = windows.filter { Build.VERSION.SDK_INT < 30 || it.displayId == Display.DEFAULT_DISPLAY }
+            val top = visible.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }
+                ?: return null
+            GuideFocus.Foreground(top.id, top.isFocused || top.isActive,
+                visible.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD })
         } finally { windows.forEach { it.recycle() } }
     }
 
@@ -106,6 +115,12 @@ internal class GuideOverlay(
     private val soft = 0xffedf4ff.toInt()
     private val idle = Runnable { stop() }
     private val clearReview = Runnable { session.clear() }
+    private val showArrival = Runnable {
+        val window = arrival?.take()
+        if (!closed && attached && arrival != null && window != null && (source == null || foregroundId() == window.id)) {
+            session.pointOnArrival(window, arrival.query.label)
+        }
+    }
     private var marker: GuideMarker? = null
     private var closed = false
     private var attached = false
@@ -142,6 +157,7 @@ internal class GuideOverlay(
                 ContextCompat.RECEIVER_NOT_EXPORTED)
             DeviceControlState.subscribe(controlChanged)
             bubble()
+            if (arrival != null && attached) main.postDelayed({ arrival.cancel() }, GuideArrival.WAIT_MS)
             attached
         }.getOrElse { stop(); false }
     }
@@ -153,6 +169,7 @@ internal class GuideOverlay(
     private fun dispose() {
         if (closed) return
         closed = true
+        arrival?.cancel()
         revision++
         source?.guideEcho?.clear()
         DeviceControlState.unsubscribe(controlChanged)
@@ -170,15 +187,23 @@ internal class GuideOverlay(
     fun event(event: AccessibilityEvent) {
         if (closed || event.packageName?.toString() == context.packageName) return
         val transition = event.eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED
-        // Returning focus after IME dismissal can generate a same-window event while a
-        // scan is running. A different app or window still immediately revokes the action.
-        if (transition && returningUntil > 0 && event.eventTime in (returningUntil - 350)..returningUntil &&
-            SystemClock.uptimeMillis() - event.eventTime in 0..750 && editingWindow != null &&
-            event.windowId == editingWindow && foregroundId() == editingWindow) return
-        // A user change during the keyboard transition must not redirect the queued action.
-        if (pending != null && (transition && editingWindow != null && foregroundId() != editingWindow ||
-                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED)) {
-            session.clear()
+        if (event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED &&
+            settled?.coveredLayout(event.windowId, event.eventTime, SystemClock.uptimeMillis()) == true) return
+        if (arrival != null && (transition || event.eventType == AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+            if (arrival.observe(event.packageName?.toString(), event.windowId, transition,
+                    event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED || event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED)) {
+                main.removeCallbacks(showArrival)
+                main.postDelayed(showArrival, GuideArrival.SETTLE_MS)
+            }
+        }
+        handoff?.let { focus ->
+            if ((transition && foregroundId()?.let { it != focus.window } == true) ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
+                event.eventType == AccessibilityEvent.TYPE_VIEW_SCROLLED) {
+                session.clear()
+            } else focus.layout(event.windowId, event.eventTime)
             return
         }
         if (transition || event.eventType == AccessibilityEvent.TYPE_VIEW_CLICKED ||
@@ -231,6 +256,7 @@ internal class GuideOverlay(
         awake()
         pending?.let { main.removeCallbacks(it) }
         pending = null
+        handoff = null
         main.removeCallbacks(clearReview)
         removeMarker()
         hideInput()
@@ -287,6 +313,7 @@ internal class GuideOverlay(
         view.setOnTouchListener { v, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
+                    arrival?.cancel()
                     awake()
                     moved = false
                     x = event.rawX
@@ -364,15 +391,16 @@ internal class GuideOverlay(
 
     private fun edit(draft: String, hint: String? = null) {
         if (closed) return
+        arrival?.cancel()
         editingWindow = foregroundId()
+        settled = null
         voice.cancel()
         val entry = EditText(context).apply {
             textSize = 16f
             setTextColor(ink)
             setHintTextColor(0xff536b8b.toInt())
-            this.hint = if (quickNavigation) say("点击搜索，或指出目录", "Tap Search, or find Menu")
-                else if (mode == Mode.ASSIST) say("指出搜索，或向下翻", "Find Search, or scroll down")
-                else say("试试“指出搜索”", "Try “find Search”")
+            this.hint = if (mode == Mode.ASSIST) say("输入按钮名，或说向下翻", "Button name or scroll down")
+                else say("输入要找的按钮名", "Enter a button name")
             contentDescription = say("随行指令", "Guide request")
             setSingleLine(true)
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
@@ -388,30 +416,39 @@ internal class GuideOverlay(
             setOnEditorActionListener { _, code, event ->
                 val enter = event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_UP
                 if (code == EditorInfo.IME_ACTION_SEND || enter) {
-                    if (isAttachedToWindow) submit(text.toString())
+                    if (isAttachedToWindow) submit(GuideNavigation.editorCommand(text.toString()))
                     true
                 } else false
             }
         }
+        val go = action(say("发送", "Go"), true) { submit(GuideNavigation.editorCommand(entry.text.toString())) }
+        val pages = line().apply {
+            setPadding(0, dp(7), 0, 0)
+            fill(action(say("上一页", "Page up")) { if (entry.text.isBlank()) submit("page up") })
+            fill(action(say("下一页", "Page down")) { if (entry.text.isBlank()) submit("page down") }, 6)
+        }
+        val tap = action(say("点击", "Tap")) {
+            GuideNavigation.plainLabel(entry.text.toString())?.let { submit("tap 「$it」") }
+        }
+        fun syncEditor() {
+            val text = entry.text.toString()
+            val plain = GuideNavigation.plainLabel(text)
+            go.text = if (plain != null) say("找", "Find") else say("发送", "Go")
+            go.isEnabled = text.isNotBlank()
+            go.alpha = if (go.isEnabled) 1f else .55f
+            pages.visibility = if (text.isBlank()) View.VISIBLE else View.GONE
+            tap.visibility = if (mode == Mode.ASSIST && plain != null) View.VISIBLE else View.GONE
+        }
+        entry.doAfterTextChanged { syncEditor() }
+        syncEditor()
         val panel = panel().apply {
             addView(line().apply {
                 fill(entry)
-                trailing(action(say("发送", "Go"), true) { submit(entry.text.toString()) })
+                trailing(tap)
+                trailing(go)
             })
             if (hint != null) addView(words(hint))
-            if (mode == Mode.ASSIST && !studyOnly && bounds.heightPixels > dp(500)) {
-                addView(line().apply {
-                    setPadding(0, dp(7), 0, 0)
-                    fun move(label: String, command: String, gap: Int = 0) {
-                        fill(action(label) {
-                            if (entry.text.isBlank()) submit(command)
-                            else entry.error = say("请先处理输入的文字", "Finish your draft first")
-                        }, gap)
-                    }
-                    move(say("上一页", "Page up"), "page up")
-                    move(say("下一页", "Page down"), "page down", 6)
-                })
-            }
+            if (mode == Mode.ASSIST && !studyOnly && bounds.heightPixels > dp(500)) addView(pages)
             addView(line().apply {
                 setPadding(0, dp(7), 0, 0)
                 fill(action(say("收起", "Hide")) { session.clear() })
@@ -445,26 +482,32 @@ internal class GuideOverlay(
     private fun submit(command: String) {
         if (closed || command.isBlank()) return
         if (FreefallProtocol.parse(command) == FreefallProtocol.Intent.Stop) { stop(); return }
-        // Fast path for a hardware keyboard. On touch screens the foreground window and
-        // layout must settle after the IME hides, before resolving any target coordinates.
+        val original = editingWindow
+        if (source != null && original == null) { render(State.Unavailable); return }
+        fun imeVisible() = androidx.core.view.ViewCompat.getRootWindowInsets(container)
+            ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
+        val focus = original?.let {
+            GuideFocus(it, SystemClock.uptimeMillis(), imeVisible() || foreground()?.keyboard == true)
+        }
         render(State.Looking)
         val current = revision
-        val until = SystemClock.uptimeMillis() + 750
-        returningUntil = SystemClock.uptimeMillis() + 350
+        handoff = focus
         pending = object : Runnable {
             override fun run() {
                 if (current != revision || closed || !attached || pending !== this) return
-                val ime = androidx.core.view.ViewCompat.getRootWindowInsets(container)
-                    ?.isVisible(androidx.core.view.WindowInsetsCompat.Type.ime()) == true
-                val waiting = ime && type == Window.TYPE_ACCESSIBILITY_OVERLAY
-                if (waiting && SystemClock.uptimeMillis() < until) {
-                    main.postDelayed(this, 16)
+                val decision = focus?.check(SystemClock.uptimeMillis(), foreground(), imeVisible())
+                if (decision == GuideFocus.Decision.WAIT) {
+                    main.postDelayed(this, 40)
                     return
                 }
                 pending = null
-                if (waiting || (editingWindow != null && editingWindow != foregroundId())) {
+                handoff = null
+                if (decision == GuideFocus.Decision.CHANGED) {
                     render(State.Rejected(Reason.STALE))
-                } else session.submit(command.trim())
+                } else {
+                    settled = focus
+                    session.submit(command.trim(), expectedWindow = original)
+                }
             }
         }.also { main.postDelayed(it, 16) }
     }
