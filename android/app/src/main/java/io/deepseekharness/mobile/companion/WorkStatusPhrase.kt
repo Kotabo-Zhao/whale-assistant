@@ -132,8 +132,10 @@ internal object WorkStatusPhrase {
         if (args.isBlank()) return null
         val obj = runCatching { JSONObject(args) }.getOrNull() ?: return null
         val raw = fnName.trim().lowercase()
-        val inner = if (raw == "whale_call") obj.optString("name", obj.optString("tool", "")).lowercase() else raw
-        val payload = obj.optJSONObject("arguments") ?: obj.optJSONObject("args") ?: obj
+        val wrapped = if (raw == "whale_call") ToolInvocation.unpack(obj) else null
+        val inner = wrapped?.name?.lowercase() ?: if (raw == "whale_call") obj.optString("name").lowercase() else raw
+        val payload = if (wrapped != null) runCatching { JSONObject(wrapped.arguments) }.getOrNull() ?: return null
+            else obj.optJSONObject("arguments") ?: obj.optJSONObject("args") ?: obj
 
         // 1. 网页读取：提取干净域名
         if (inner.contains("web_fetch") || inner.contains("web_render") || inner.contains("browser")) {
@@ -176,8 +178,10 @@ internal object WorkStatusPhrase {
         return null
     }
 
-    private fun innerName(args: String): String? =
-        Regex(""""(?:name|tool)"\s*:\s*"([^"]+)"""").find(args)?.groupValues?.get(1)
+    private fun innerName(args: String): String? = runCatching {
+        val obj = JSONObject(args)
+        ToolInvocation.unpack(obj)?.name ?: obj.optString("name").trim().ifEmpty { null }
+    }.getOrNull()
 }
 
 /** 带工具调用的助手消息写回上下文时，不附带 reasoning_content。 */

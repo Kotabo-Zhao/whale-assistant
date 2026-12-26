@@ -3226,15 +3226,8 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, "查阅工具目录：$domain", true, catalog.toString())
                 }
                 "whale_call" -> {
-                    val targetTool = args.str("tool").trim()
-                    require(targetTool.isNotEmpty()) { "请提供要调用的工具名 tool" }
-                    require(targetTool != "whale_call") { "禁止递归调用 whale_call" }
-                    val rawArgsStr = when (val a = args.opt("args") ?: args.opt("argsJson")) {
-                        is JSONObject -> a.toString()
-                        is String -> a.trim().ifEmpty { "{}" }
-                        else -> "{}"
-                    }
-                    execute(targetTool, rawArgsStr, callerSessionId)
+                    val invocation = requireNotNull(ToolInvocation.unpack(args)) { "请指定具体工具，不能再次调用 whale_call" }
+                    execute(invocation.name, invocation.arguments, callerSessionId)
                 }
                 "whale_tool_create" -> {
                     val toolName = args.str("name").trim()

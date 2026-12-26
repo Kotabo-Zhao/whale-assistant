@@ -31,6 +31,22 @@ internal object WhaleConversationExperience {
         "whale_remote_mcp",
     )
 
+    // Only exact, single-purpose registry entries. A query, label or saved note is data,
+    // even if it mentions a payment or an SMS. Never infer capabilities from name suffixes.
+    private val LOCAL_LOOKUPS = setOf(
+        "whale_recall", "whale_memory_search", "whale_memory_digest", "whale_memory_thin_index",
+        "whale_knowledge_search", "whale_knowledge_list", "whale_knowledge_read",
+        "whale_app_settings_get", "whale_device_status", "whale_device_battery", "whale_phone_apps",
+        "whale_schedule_list", "whale_secretary_list", "whale_goal_list", "whale_playbook_list",
+        "whale_persona_list", "whale_tool_catalog", "whale_tools_expand", "whale_tool_list",
+        "whale_calendar_read", "whale_notifications_read",
+    )
+    private val LOCAL_RECORDS = setOf(
+        "whale_memory_save", "whale_memory_update", "whale_knowledge_save", "whale_knowledge_edit",
+        "whale_secretary_add", "whale_secretary_complete",
+    )
+    private val MEMORY_PREVIEWS = setOf("whale_memory_purge_noise", "whale_memory_consolidate")
+
     private val DELETE_TOOLS = setOf(
         "whale_memory_delete",
         "whale_memory_purge_noise",
@@ -115,19 +131,20 @@ internal object WhaleConversationExperience {
         !isWorkerSession && tool in SLOW_HANDOFF_TOOLS
 
     fun riskTier(tool: String, argsJson: String): RiskTier {
-        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
-        val parsedArgs = runCatching { JSONObject(argsJson) }.getOrNull()
-        val innerArgs = parsedArgs?.optJSONObject("arguments") ?: parsedArgs?.optJSONObject("args") ?: parsedArgs
-        if (innerArgs?.optBoolean("dryRun", false) == true || innerArgs?.optBoolean("dry_run", false) == true) {
+        val (inner, arguments) = ToolInvocation.resolve(tool, argsJson)
+        if (inner in LOCAL_LOOKUPS) return RiskTier.READ
+        if (inner in LOCAL_RECORDS) return RiskTier.WRITE_LOCAL
+        // Only the registry handlers that actually implement preview can label it a read.
+        if (inner in MEMORY_PREVIEWS && runCatching { JSONObject(arguments).optBoolean("dryRun", false) }.getOrDefault(false)) {
             return RiskTier.READ
         }
-        val blob = "$inner $argsJson"
+        val blob = "$inner $arguments"
         if (Regex("支付|付款|转账|payment|purchase|checkout", RegexOption.IGNORE_CASE).containsMatchIn(blob)) {
             return RiskTier.PAYMENT
         }
         if (inner in INSTALL_TOOLS) return RiskTier.EXTERNAL_SEND
-        if (inner in DELETE_TOOLS || Regex(""""action"\s*:\s*"(delete|remove)"""", RegexOption.IGNORE_CASE).containsMatchIn(argsJson)) {
-            if (inner == "whale_skill_manage" && !Regex("delete|remove", RegexOption.IGNORE_CASE).containsMatchIn(argsJson)) {
+        if (inner in DELETE_TOOLS || Regex(""""action"\s*:\s*"(delete|remove)"""", RegexOption.IGNORE_CASE).containsMatchIn(arguments)) {
+            if (inner == "whale_skill_manage" && !Regex("delete|remove", RegexOption.IGNORE_CASE).containsMatchIn(arguments)) {
                 return RiskTier.WRITE_LOCAL
             }
             return RiskTier.DESTRUCTIVE
@@ -145,8 +162,7 @@ internal object WhaleConversationExperience {
 
     /** 主人亲口要求删除的单条本地记忆不弹确认卡，改为立刻删除并给出撤销。 */
     fun isUserRequestedMemoryForget(tool: String, argsJson: String): Boolean {
-        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
-        return inner == "whale_memory_delete"
+        return ToolInvocation.resolve(tool, argsJson).name == "whale_memory_delete"
     }
 
     fun requiresApproval(tier: RiskTier, tool: String, argsJson: String): Boolean {
@@ -165,7 +181,7 @@ internal object WhaleConversationExperience {
     fun approvalRetention(tool: String, argsJson: String = "{}"): ApprovalRetention {
         if (tool == EntrustForms.TOOL || isUserRequestedMemoryForget(tool, argsJson)) return ApprovalRetention.NEVER
         val tier = riskTier(tool, argsJson)
-        val inner = if (tool == "whale_call") innerToolName(argsJson) ?: tool else tool
+        val inner = ToolInvocation.resolve(tool, argsJson).name
         if (tier == RiskTier.PAYMENT || tier == RiskTier.DESTRUCTIVE) return ApprovalRetention.NEVER
         if (tier == RiskTier.EXTERNAL_SEND && inner !in INSTALL_TOOLS) return ApprovalRetention.NEVER
         return ApprovalRetention.TIMED
@@ -295,9 +311,6 @@ internal object WhaleConversationExperience {
         val text = reply.trim()
         return text.startsWith("未触发") && !text.contains("已触发")
     }
-
-    private fun innerToolName(argsJson: String): String? =
-        Regex(""""tool"\s*:\s*"([^"]+)"""").find(argsJson)?.groupValues?.getOrNull(1)?.trim()?.takeIf { it.isNotEmpty() }
 
     private fun firstNumber(text: String): Double? =
         Regex("""-?\d+(?:\.\d+)?""").find(text)?.value?.toDoubleOrNull()

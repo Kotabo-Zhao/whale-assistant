@@ -1435,7 +1435,10 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             messages.put(assistant)
 
             // 5. 解析本轮全部工具调用：若全部为只读工具且数量 >= 2，则 4 线程并行执行，速度提升 2~3 倍
-            data class PlannedCall(val callId: String, val fnName: String, val fnArgs: String, val mutating: Boolean)
+            data class PlannedCall(
+                val callId: String, val fnName: String, val fnArgs: String,
+                val invocation: ToolInvocation, val mutating: Boolean,
+            )
             val planned = ArrayList<PlannedCall>(toolCalls.length())
             for (i in 0 until toolCalls.length()) {
                 val call = toolCalls.optJSONObject(i) ?: continue
@@ -1443,15 +1446,12 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 val fn = call.optJSONObject("function") ?: continue
                 val fnName = fn.optNonNullString("name", "")
                 val fnArgs = fn.optNonNullString("arguments", "{}")
-                val unwrappedName = if (fnName == "whale_call") {
-                    runCatching { JSONObject(fnArgs).optString("tool", "").trim() }.getOrDefault("").ifEmpty { fnName }
-                } else {
-                    fnName
-                }
-                planned.add(PlannedCall(callId, fnName, fnArgs, forms != null || tools.isMutating(unwrappedName)))
+                val invocation = ToolInvocation.resolve(fnName, fnArgs)
+                planned.add(PlannedCall(callId, fnName, fnArgs, invocation, forms != null || tools.isMutating(invocation.name)))
             }
             if (content.isBlank() && !emittedAck && planned.isNotEmpty() && !isWorkerSession) {
-                val hint = describeRealAction(planned[0].fnName, planned[0].fnArgs).second
+                val first = planned.first().invocation
+                val hint = describeRealAction(first.name, first.arguments).second
                 val ack = WhaleConversationExperience.composeAck(trimmed, hint)
                 if (ack.isNotBlank()) {
                     listener?.onAck(ack)
@@ -1481,16 +1481,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                             .toString(),
                     ) to 1L
                 }
-                val (effectiveName, effectiveArgs) = if (p.fnName == "whale_call") {
-                    val parsedCall = runCatching { JSONObject(p.fnArgs) }.getOrNull()
-                    val innerTool = parsedCall?.optString("tool", "")?.trim().orEmpty()
-                    val innerArgs = parsedCall?.optString("argsJson", "")?.takeIf(String::isNotBlank)
-                        ?: parsedCall?.optJSONObject("args")?.toString()
-                        ?: "{}"
-                    if (innerTool.isNotEmpty()) innerTool to innerArgs else p.fnName to p.fnArgs
-                } else {
-                    p.fnName to p.fnArgs
-                }
+                val (effectiveName, effectiveArgs) = p.invocation
                 if (forms != null) {
                     if (p.fnName != EntrustForms.TOOL) return WhaleNativeToolRegistry.ToolOutcome(
                         p.fnName,"请使用托付表单工具",false,"{}") to 1L
@@ -1751,7 +1742,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                         for (p in group.items) {
                             if (stopForApproval || forms != null && executed.isNotEmpty()) break
                             if (control?.cancelled?.get() == true) break
-                            val (cat, _) = describeRealAction(p.fnName, p.fnArgs)
+                            val (cat, _) = describeRealAction(p.invocation.name, p.invocation.arguments)
                             val phrase = WorkStatusPhrase.liveSummary(p.fnName, p.fnArgs)
                         listener?.onPhase("$cat|$phrase")
                             onProgress?.invoke(round + 1, phrase, finalReply)
@@ -1800,11 +1791,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 if (forms != null && stopForApproval) execution?.parkForm(JSONObject(outcome.payload).getString("approvalId"))
                 execution?.checkpoint(p.fnName,p.fnArgs,p.mutating && forms == null,outcome.label,outcome.ok,
                     runCatching { JSONObject(outcome.payload).optString("status") == "awaiting_approval" }.getOrDefault(false))
-                val effectiveName = if (p.fnName == "whale_call") {
-                    runCatching { JSONObject(p.fnArgs).optString("tool", "").trim() }.getOrDefault("").ifEmpty { p.fnName }
-                } else {
-                    p.fnName
-                }
+                val effectiveName = p.invocation.name
                 if (learnedSequence != null && control?.cancelled?.get() != true && planned.size == 1) {
                     val operation = if (forms == null) effectiveName else
                         runCatching { JSONObject(p.fnArgs).getString("action") }.getOrDefault("")
@@ -1856,8 +1843,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 onProgress?.invoke(round + 1, stepPhrase, previewLine)
                 roundToolIndices.add(messages.length())
                 val rawOut = outcome.payload
-                val isLongOutputTool = p.fnName in setOf("whale_code_run", "whale_knowledge_read", "whale_knowledge_list") ||
-                    (p.fnName == "whale_call" && (p.fnArgs.contains("whale_code_run") || p.fnArgs.contains("whale_knowledge_read")))
+                val isLongOutputTool = effectiveName in setOf("whale_code_run", "whale_knowledge_read", "whale_knowledge_list")
                 val boundedOut = WhaleHarnessCore.SpillAndPruneManager.boundToolOutput(
                     context = app,
                     toolName = p.fnName,
