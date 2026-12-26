@@ -4,12 +4,14 @@
 [![arm64-v8a](https://img.shields.io/badge/ABI-arm64--v8a-3DDC84?logo=arm&logoColor=white)](https://developer.android.com/ndk/guides/abis)
 [![Kotlin](https://img.shields.io/badge/Kotlin-Android-7F52FF?logo=kotlin&logoColor=white)](https://kotlinlang.org/)
 [![Python 3.11 Embedded](https://img.shields.io/badge/Python-3.11%20Embedded-3776AB?logo=python&logoColor=white)](https://chaquo.com/chaquopy/)
-[![Version](https://img.shields.io/badge/Version-1.1.0-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
+[![Version](https://img.shields.io/badge/Version-1.2.0-0ea5e9)](https://github.com/Kotabo-Zhao/whale-assistant/releases)
 [![License: MIT](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 **小鲸是 Android 上的个人助手。** 打开就能输入。试试「半小时后提醒我取件」「把买牛奶加到我的待办清单」或「在阅读器里找目录」。能在本机处理的请求会先显示预览，点一下即可保存或打开，也可以改为对话。
 
 - **对话** 显示最近的安排。提醒、随手记和待办无需先配置模型。连接支持工具调用的模型后，也可以直接说出目标。比如「看看我明天有哪些提醒，把取件那条改到下午三点」。小鲸可以先查原提醒，再改时间，回执可直接打开原记录。
+- **整理要点** 在首页为近期安排匹配本地资料，点一下就能结合笔记、已确认的偏好和未完成待办准备简报。打开「查看依据」可以核对原文。记忆更正需要确认时，旧偏好会保留到你确认更新。
+- **主动跟进** 开启后，小鲸会根据近期对话和新增资料判断是否有值得提醒的进展。它会参考相关偏好，避开重复问题，遵守免打扰设置。使用远程模型时，必要的相关摘录会发给所选服务。
 - **安排** 把提醒和待办放在一起。点通知可以回到原来的那件事，普通提醒还可以推迟 10 分钟。系统通知需要在 Android 中开启。
 - **工具** 提供随行控屏、后台任务、记忆资料和文件。后台任务可以随时补充要求或停止。找按钮时只标位置，要点按时再明确指定。详见[使用说明与 Freefall 移植](docs/FREEFALL_ANDROID.md)。
 - **我的** 可以连接模型、切换外观，分别管理自动调用工具、记忆与主动提醒。新安装默认使用极简主题，已有选择会保留。
@@ -19,7 +21,7 @@
 
 | 项目 | 说明 |
 | :--- | :--- |
-| 应用版本 | `1.1.0`（本地版本码 10275，每日构建递增，升级前请核对包名、签名和版本码） |
+| 应用版本 | `1.2.0`（本地版本码 10276，每日构建递增，升级前请核对包名、签名和版本码） |
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
