@@ -2387,6 +2387,14 @@ export interface WhaleNativeChatStep {
   durationMs: number
   /** 记忆 id、后台任务 id 等短引用，给回执和任务片段用。 */
   detail?: string
+  agenda?: {
+    title: string
+    localTime?: string
+    change?: 'created' | 'updated' | 'unchanged'
+    repeat?: 'once' | 'daily' | 'weekly'
+    weekday?: number
+    checkNotifications?: boolean
+  }
 }
 
 export interface WhaleNativeChatRequest {

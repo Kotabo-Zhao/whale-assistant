@@ -163,6 +163,9 @@ export function visibleStepLabel(label: string, tool = ''): string {
     const found = toolsIn(clean).find(name => name.toLowerCase() !== 'whale_call')
     return phraseForTool(found || tool || clean)
   }
+  const reminder = /^(已设提醒|已有提醒|已修改提醒)( · \d{4}-\d\d-\d\d \d\d:\d\d)?( · 请检查通知设置)?$/.exec(clean)
+  if (reminder) return t(reminder[1]) + (reminder[2] ?? '') + (reminder[3] ? ' · ' + t('请检查通知设置') : '')
+  if (['查看提醒', '设置提醒', '修改提醒', '已添加待办', '需要明确提醒时间', '查询秘书事项'].includes(clean)) return t(clean)
   return clean
 }
 

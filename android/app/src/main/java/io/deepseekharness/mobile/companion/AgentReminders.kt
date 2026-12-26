@@ -31,7 +31,7 @@ internal data class ReminderRequest(
             }
         }
 
-        fun parse(args: JSONObject, now: Long, zone: ZoneId): ReminderRequest {
+        fun parse(args: JSONObject, now: Long, zone: ZoneId, requestedAt: Long = now): ReminderRequest {
             require(args.keys().asSequence().all { it in keys }) { "不支持这种提醒条件。只能按明确的日期和时间或分钟数提醒。" }
             val text = (args.opt("text") as? String)?.trim().orEmpty()
             require(text.length in 1..200 && text.none { it.isISOControl() }) { "请提供简短的提醒内容" }
@@ -44,7 +44,9 @@ internal data class ReminderRequest(
                 require(!args.has("time") && !args.has("date") && repeat == "once") { "相对时间不能同时指定日期、时刻或周期" }
                 val minutes = args.optString("delayMinutes").toLongOrNull()
                 require(minutes != null && minutes in 1..525600) { "请指定 1 到 525600 之间的整数分钟" }
-                return ReminderRequest(text, now + minutes * 60_000L, relative = true, ref = ref)
+                val due = requestedAt + minutes * 60_000L
+                require(CompanionReminderPolicy.isFuture(due, now)) { "所说的时间已过或太近，未创建提醒，请确认新的时间" }
+                return ReminderRequest(text, due, relative = true, ref = ref)
             }
             val clock = args.optString("time")
             require(clock.matches(Regex("(?:[01][0-9]|2[0-3]):[0-5][0-9]"))) { "缺少明确的时间，请询问用户几点提醒" }
@@ -58,7 +60,7 @@ internal data class ReminderRequest(
                 } else 0
                 return ReminderRequest(text, CompanionRecurringPolicy.next(now, time.hour, time.minute, weekday, zone), time, weekday, ref = ref)
             }
-            val today = Instant.ofEpochMilli(now).atZone(zone).toLocalDate()
+            val today = Instant.ofEpochMilli(requestedAt).atZone(zone).toLocalDate()
             val local = date(args.optString("date"), today).atTime(time)
             val offsets = zone.rules.getValidOffsets(local)
             require(offsets.size == 1) { "当地时钟在该时间跳转，请另选明确的时刻" }
@@ -122,8 +124,9 @@ internal class AgentReminders(context: Context) {
             .put("nextOffset", if (entries.size - offset > 20) offset + 20 else JSONObject.NULL)
     }
 
-    fun set(args: JSONObject): JSONObject = synchronized(lock) {
-        val request = ReminderRequest.parse(args, System.currentTimeMillis(), zone)
+    fun set(args: JSONObject, requestedAt: Long? = null): JSONObject = synchronized(lock) {
+        val now = System.currentTimeMillis()
+        val request = ReminderRequest.parse(args, now, zone, requestedAt ?: now)
         val rows = records(request.recurring)
         val existing = if (request.ref.isEmpty()) null else requireNotNull(rows.singleOrNull { ref(it) == request.ref }) {
             "原提醒已改变或周期类型不匹配，请重新查询，勿另建一条"

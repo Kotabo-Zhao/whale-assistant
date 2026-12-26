@@ -1114,7 +1114,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         "whale_share_pack",
     )
 
-    fun execute(name: String, argsJson: String, callerSessionId: String = "whale-main"): ToolOutcome {
+    fun execute(name: String, argsJson: String, callerSessionId: String = "whale-main", requestedAt: Long? = null): ToolOutcome {
         val startedAtMs = System.currentTimeMillis()
         val outcome = try {
             when (name) {
@@ -1123,7 +1123,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     io.deepseekharness.mobile.DeviceControlState.nativeScreenAction {
                         executeInternal(name,argsJson,callerSessionId)
                     }
-                else -> executeInternal(name,argsJson,callerSessionId)
+                else -> executeInternal(name,argsJson,callerSessionId,requestedAt)
             }
         } catch (failure: io.deepseekharness.mobile.runtime.RuntimeFailure) {
             ToolOutcome(name,failure.message ?: "屏幕操作已停止",false,"{}")
@@ -1135,7 +1135,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         return outcome
     }
 
-    private fun executeInternal(name: String, argsJson: String, callerSessionId: String): ToolOutcome {
+    private fun executeInternal(name: String, argsJson: String, callerSessionId: String, requestedAt: Long? = null): ToolOutcome {
         val args = runCatching { JSONObject(argsJson.ifBlank { "{}" }) }.getOrElse { JSONObject() }
         return try {
             when (name) {
@@ -1784,7 +1784,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     ToolOutcome(name, "查看提醒", true, AgentReminders(app).list(args).toString())
                 }
                 "whale_reminder_set" -> {
-                    val saved = AgentReminders(app).set(args)
+                    val saved = AgentReminders(app).set(args, requestedAt)
                     val time = saved.getString("localTime").replace('T', ' ')
                     val label = when (saved.getString("change")) {
                         "updated" -> "已修改提醒"

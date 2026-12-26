@@ -157,6 +157,59 @@ describe('WhaleChatScreen', () => {
     await waitFor(() => expect(mockChat).toHaveBeenCalledOnce())
   })
 
+  it('keeps real agenda receipts when the connection drops during the summary and never queues a duplicate', async () => {
+    const openAgenda = vi.fn()
+    const id = '35151eeb-4f16-4a5f-a29f-c612b2a5600c'
+    let reject!: (reason: Error) => void
+    let emit!: Parameters<NonNullable<RuntimeBridge['addWhaleChatListener']>>[0]
+    mockChat.mockImplementationOnce(() => new Promise((_, fail) => { reject = fail }))
+    const bridge: RuntimeBridge = { ...mockBridge, addWhaleChatListener: listener => {
+      emit = listener
+      return Promise.resolve({ remove: () => Promise.resolve() })
+    } }
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} openAgenda={openAgenda}/>)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '过一阵子叫我记得收衣服，二十分钟吧' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(mockChat).toHaveBeenCalledOnce())
+    const request = mockChat.mock.calls[0][0]
+    const event = {
+      requestId: request.requestId!, sessionId: request.sessionId!, type: 'step' as const,
+      step: { tool: 'whale_reminder_set', label: '已设提醒', detail: 'reminders:' + id, durationMs: 24, ok: true,
+        agenda: { title: '收衣服', localTime: '2027-01-02T19:30' } },
+    }
+    act(() => { emit({ ...event, requestId: 'stale' }) })
+    expect(screen.queryByRole('button', { name: /查看提醒/ })).toBeNull()
+    act(() => { emit(event) })
+    expect(await screen.findByRole('button', { name: '查看提醒 · 收衣服' })).toBeVisible()
+    expect(screen.queryByText('发送中')).toBeNull()
+    act(() => { reject(new Error('Network disconnected')) })
+    expect(await screen.findByText('回复中断了，下面的事项已保存。')).toBeVisible()
+    expect(screen.queryByRole('button', { name: '重试' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '查看提醒 · 收衣服' }))
+    expect(openAgenda).toHaveBeenCalledWith({ kind: 'reminders', id })
+    expect(mockChat).toHaveBeenCalledOnce()
+  })
+
+  it('stopping a reply cannot cancel a reminder the phone already saved', async () => {
+    const id = '35151eeb-4f16-4a5f-a29f-c612b2a5600c'
+    const openAgenda = vi.fn()
+    mockChat.mockResolvedValueOnce({
+      reply: '已停止。', cancelled: true, mode: 'native_direct_sse', model: 'fixture', elapsedMs: 24,
+      steps: [{ tool: 'whale_reminder_set', label: '已设提醒', detail: 'reminders:' + id, durationMs: 24, ok: true,
+        agenda: { title: '收衣服', localTime: '2027-01-02T19:30' } }],
+    })
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} openAgenda={openAgenda}/>)
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: '等一会儿麻烦叫我收衣服，二十分钟以后' } })
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    expect(await screen.findByText('已停止回复，下面的事项已保存。')).toBeVisible()
+    expect(screen.queryByText('已取消')).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '查看提醒 · 收衣服' }))
+    expect(openAgenda).toHaveBeenCalledWith({ kind: 'reminders', id })
+    expect(mockChat).toHaveBeenCalledOnce()
+  })
+
   it('submits the whole multi-part request once without a local side effect', async () => {
     const companionDashboard = vi.fn().mockResolvedValue({ ok: true, items: [] })
     render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()}/>)

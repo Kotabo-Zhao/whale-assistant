@@ -46,6 +46,19 @@
 .reminder-notice small { display:flex; gap:4px 8px; flex-wrap:wrap; color:var(--t-mid); font-size:12px; }
 .reminder-notice strong { display:block; margin-top:3px; overflow-wrap:anywhere; white-space:pre-wrap; }
 .reminder-notice > button > svg { color:var(--t-mid); flex:none; }
+
+.agenda-receipts { display:grid; gap:6px; width:min(100%, 440px); min-width:0; margin-top:5px; }
+#root .classic-shell .agenda-receipts > button {
+  display:flex; align-items:center; width:100%; min-width:0; gap:11px; padding:12px;
+  color:var(--t-ink); border:1px solid var(--t-line); border-radius:16px; text-align:start;
+  font:500 14px/1.45 var(--t-font); background:var(--t-paper); box-shadow:none; cursor:pointer;
+}
+#root .classic-shell .agenda-receipts > button:active { background:var(--t-dew); }
+.agenda-receipts > button > span:nth-child(2) { min-width:0; flex:1; overflow-wrap:anywhere; }
+.agenda-receipts strong { display:block; font-weight:600; white-space:pre-wrap; }
+.agenda-receipts small { display:block; color:var(--t-mid); font-size:12px; margin-top:2px; font-variant-numeric:tabular-nums; }
+.agenda-receipts .agenda-warning { color:var(--t-warn); }
+.agenda-receipts > button > svg { color:var(--t-mid); flex:none; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-bubble { min-width:0; max-width:100%; overflow-wrap:anywhere; }
 :root #root .classic-shell .whale-chat-stream .whale-msg-assistant { max-width:100%; }
 :root #root .classic-shell .whale-msg-user .whale-msg-bubble { box-shadow:none !important; }

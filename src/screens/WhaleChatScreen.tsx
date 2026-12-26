@@ -2,6 +2,8 @@ import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { useChatPresence } from '../chat/useChatPresence'
 import { ReminderNotice } from '../personal/ReminderNotice'
+import { AgendaReceipts } from '../personal/AgendaReceipts'
+import { agendaTarget } from '../personal/agendaTarget'
 import type { AgendaTarget } from '../personal/PlanPage'
 import { invalidateDayBook } from '../personal/useDayBook'
 import { WhaleDesk } from './WhaleDesk'
@@ -129,7 +131,6 @@ interface ActionReceipt {
   kind: 'secretary' | 'knowledge' | 'memory' | 'workshop' | 'file'
   title: string
   view: AppView
-  target?: AgendaTarget
   fileName?: string
   actionLabel: string
   followUpPrompt?: string
@@ -223,16 +224,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
   const seen = new Set<string>()
   for (const step of steps) {
     if (!step.ok) continue
-    if (step.tool === 'whale_reminder_set') {
-      const match = /^(reminders|routines):([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(step.detail ?? '')
-      if (!match || seen.has(match[0])) continue
-      seen.add(match[0])
-      receipts.push({
-        key: match[0], kind: 'secretary', title: receiptTitle(step.label, '已设提醒', step.tool),
-        view: 'agenda', target: { kind: match[1] === 'routines' ? 'routines' : 'reminders', id: match[2] },
-        actionLabel: '查看提醒',
-      })
-    } else if (step.tool === 'whale_secretary_add' && !seen.has('sec-add')) {
+    if (step.tool === 'whale_secretary_add' && !step.detail && !seen.has('sec-add')) {
       seen.add('sec-add')
       receipts.push({
         key: 'sec-add',
@@ -514,6 +506,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   const [debugReasoning, setDebugReasoning] = useState('')
   const debugReasoningRef = useRef('')
   const [streamingSteps, setStreamingSteps] = useState<WhaleNativeChatStep[]>([])
+  const savedAgenda = useRef<WhaleNativeChatStep[]>([])
+  const [received, setReceived] = useState(false)
   const [streamingPhase, setStreamingPhase] = useState('')
   const [liveParts, setLiveParts] = useState<WhaleMsgPart[]>([])
   const livePartsRef = useRef<WhaleMsgPart[]>([])
@@ -915,6 +909,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     }
     void bridge.addWhaleChatListener(event => {
       if (disposed || !activeRequestRef.current || event.requestId !== activeRequestRef.current) return
+      setReceived(true)
       if (event.type === 'delta' && event.text) {
         pendingDelta += event.text
         scheduleStreamFlush()
@@ -928,7 +923,12 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           window.cancelAnimationFrame(flushRaf)
           flushStreamFrame()
         }
-        setStreamingSteps(prev => [...prev, event.step!])
+        const step = event.step
+        if (agendaTarget(step)) {
+          savedAgenda.current.push(step)
+          invalidateDayBook(bridge)
+        }
+        setStreamingSteps(prev => [...prev, step])
         // A tool event ends the initial thinking pose. Later explicit phases still win.
         setStreamingPhase(current => current === 'thinking' ? '' : current)
       } else if (event.type === 'ack' || event.type === 'interim' || event.type === 'progress' || event.type === 'approval' || event.type === 'task_update') {
@@ -1486,9 +1486,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         : null,
     )
     setSending(true)
+    setReceived(false)
     setStreamingText('')
     debugReasoningRef.current = ''
     setDebugReasoning('')
+    savedAgenda.current = []
     setStreamingSteps([])
     setStreamingPhase('thinking')
     livePartsRef.current = []
@@ -1500,6 +1502,21 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     const parent = messages.slice(0, replyIndex).reverse().find(m => m.role === 'user' && !m.steered)
     const prior = replaceId && parent ? messages.slice(0, messages.indexOf(parent)) : messages
     const deliveryId = options?.queuedId ?? userMsg.id
+    // Ending generation does not undo completed phone writes. Only report
+    // receipts from this request, never offer to rerun the whole message.
+    const keepReceipts = (steps: WhaleNativeChatStep[] | undefined, stopped: boolean) => {
+      const saved = [...savedAgenda.current, ...(steps ?? []).filter(agendaTarget)]
+      if (!saved.length) return false
+      const text = stopped
+        ? (en ? 'Reply stopped. These items were saved.' : '已停止回复，下面的事项已保存。')
+        : (en ? 'The reply was interrupted. These items were saved.' : '回复中断了，下面的事项已保存。')
+      const receipts = [...new Map(saved.map(step => [step.detail, step])).values()]
+      updateSessionMessages(targetSessionId, prev => [
+        ...prev.map(m => m.id === deliveryId ? { ...m, local: true, delivery: undefined } : m),
+        { id: `a-${Date.now()}`, role: 'assistant', local: true, text, turnId: requestId, steps: receipts },
+      ])
+      return true
+    }
     try {
       const previousTurn = turnIndexRef.current[targetSessionId] ?? currentSession.modelTurn ?? null
       const nativeHistory = buildNativeHistoryRequest(prior, replaceId ? null : previousTurn)
@@ -1520,6 +1537,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         invalidateDayBook(bridge)
       }
       if (activeRequestRef.current !== requestId) return
+      if (result.cancelled && keepReceipts(result.steps, true)) return
       const delegated = result.mode === 'entrust'
       if (!isProject && !quickTaskIntent && !delegated && !result.cancelled && !replaceId) {
         turnIndexRef.current[targetSessionId] = nativeHistory.clientTurnIndex
@@ -1584,6 +1602,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
       if (activeRequestRef.current !== requestId) return
       const reason = error instanceof Error ? error.message : String(error)
       const friendly = friendlyError(reason)
+      if (keepReceipts(undefined, false)) return
       if (replaceId) { setUploadNotice(friendly.text); return }
       updateSessionMessages(targetSessionId, prev => [
         ...prev.map(m => m.id === deliveryId ? { ...m, local: true, delivery: 'failed' as const } : m),
@@ -1607,6 +1626,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         setStreamingText('')
         debugReasoningRef.current = ''
         setDebugReasoning('')
+        savedAgenda.current = []
         setStreamingSteps([])
         setStreamingPhase('')
         setSending(false)
@@ -2273,7 +2293,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                       </div>
                     )}
                     {msg.text}
-                    {msg.delivery && msg.delivery !== 'queued' && <small role="status">{
+                    {msg.delivery && msg.delivery !== 'queued' && !(msg.delivery === 'sending' && received) && <small role="status">{
                       msg.delivery === 'unknown' ? t('发送状态未知，请核对后再重发') :
                       msg.delivery === 'cancelled' ? t('已取消') : msg.delivery === 'failed' ? t('发送失败') : t('发送中')
                     }</small>}
@@ -2335,6 +2355,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     ))}
                   </div>
                 )}
+                {msg.role === 'assistant' && !msg.error && !!msg.steps?.length && (
+                  <AgendaReceipts steps={msg.steps} open={openAgenda ?? (() => onNavigate('agenda'))}
+                    access={isVisible && !sending && !local.draft && !local.receipt && msg.id === messages[messages.length - 1]?.id
+                      ? { bridge, notify: openNotifications } : undefined}/>
+                )}
                 {receipts.some(r => r.kind !== 'file') && (
                   <div className="whale-receipt-list" aria-label={t('操作回执')}>
                     {receipts.filter(r => r.kind !== 'file').map(receipt => (
@@ -2391,7 +2416,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                             <button
                               type="button"
                               className="whale-receipt-btn is-primary"
-                              onClick={() => receipt.target && openAgenda ? openAgenda(receipt.target) : onNavigate(receipt.view)}
+                              onClick={() => onNavigate(receipt.view)}
                             >
                               {t(receipt.actionLabel)}
                             </button>
@@ -2471,7 +2496,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     >
                       {copiedId === msg.id ? <Check size={13} /> : <Copy size={13} />}
                     </button>
-                    <button
+                    {!msg.steps?.some(agendaTarget) && <button
                       type="button"
                       className="whale-copy-btn"
                       aria-label={t('重新生成')}
@@ -2488,7 +2513,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                       }}
                     >
                       <RotateCcw size={12} />
-                    </button>
+                    </button>}
 
                   </footer>
                 )}
@@ -2557,6 +2582,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                   })()}
                 </div>
               )}
+              {!!streamingSteps.length && <AgendaReceipts steps={streamingSteps}
+                open={openAgenda ?? (() => onNavigate('agenda'))}/>}
               <WorkingIndicator
                 label={workStatus.label}
                 detail={workStatus.detail}

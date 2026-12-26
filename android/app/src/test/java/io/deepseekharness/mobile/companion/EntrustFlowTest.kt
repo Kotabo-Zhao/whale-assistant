@@ -52,6 +52,20 @@ class EntrustFlowTest {
         .put("brief","一、确认报价").put("checklist","预算表")
     private fun run(o: JSONObject, session: String = "a") = EntrustEngine(store).run(session,o) { false }
 
+    @Test fun compactTurnsYieldToOpenItemsIncludingOtherSessions() {
+        val engine = EntrustEngine(object : EntrustStorage by store {
+            override fun sessions() = this@EntrustFlowTest.sessions.keys
+        })
+        assertFalse(engine.hasOpenForAssistant("a"))
+        sessions["b"] = """[{"state":"done"}]"""
+        assertFalse(engine.hasOpenForAssistant("a"))
+        sessions["b"] = """[{"state":"open"}]"""
+        assertTrue(engine.hasOpenForAssistant("a"))
+        assertTrue(engine.hasOpenForAssistant("b"))
+        sessions["b"] = "["
+        assertTrue(engine.hasOpenForAssistant("a"))
+    }
+
     @Test fun conflictRescheduleRestartAndFinishExactlyOne() {
         val first = run(create("评审"))
         assertTrue(first.first.contains("预算表"))

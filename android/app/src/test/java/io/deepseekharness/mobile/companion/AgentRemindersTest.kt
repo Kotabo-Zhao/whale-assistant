@@ -45,4 +45,16 @@ class AgentRemindersTest {
         assertEquals(WhaleConversationExperience.RiskTier.WRITE_LOCAL, WhaleConversationExperience.riskTier("whale_reminder_set", args))
         assertEquals(WhaleConversationExperience.RiskTier.READ, WhaleConversationExperience.riskTier("whale_reminder_list", args))
     }
+
+    @Test fun modelLatencyDoesNotMoveTheUsersClockAndRelativeDatesSurviveMidnight() {
+        val received = Instant.parse("2026-12-26T15:59:40Z").toEpochMilli()
+        val dispatch = received + 28_000L
+        val fields = JSONObject().put("text", "取书").put("delayMinutes", 1)
+        assertEquals(received + 60_000, ReminderRequest.parse(fields, dispatch, zone, received).at)
+        assertTrue(runCatching { ReminderRequest.parse(fields, received + 55_000, zone, received) }.isFailure)
+        val date = JSONObject().put("text", "取书").put("date", "tomorrow").put("time", "09:00")
+        assertEquals(Instant.parse("2026-12-27T01:00:00Z").toEpochMilli(),
+            ReminderRequest.parse(date, dispatch, zone, received).at)
+        assertTrue(runCatching { ReminderRequest.parse(fields.put("requestedAt", 1), dispatch, zone) }.isFailure)
+    }
 }

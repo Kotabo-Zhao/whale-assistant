@@ -5141,7 +5141,8 @@ class MobileRuntimePlugin : Plugin() {
                     val online = io.deepseekharness.mobile.companion.DeviceConditions.isOnline(context)
                     val direct = if (offered == null && !message.startsWith("/")) {
                         engine.everyday(sessionId, message, history, images, listener, control, online,
-                            clientTurnIndex, lastAssistantTurnId, resetSession, requestId, thinkingEffort)
+                            clientTurnIndex, lastAssistantTurnId, resetSession, requestId, thinkingEffort,
+                            rebuildHistory = call.getBoolean("rebuildHistory", false) == true)
                     } else null
                     if (direct == null && offered == null && (localButton || (online && !message.startsWith("/")))) {
                         val previous = history.lastOrNull { it.first == "user" }?.second.orEmpty()

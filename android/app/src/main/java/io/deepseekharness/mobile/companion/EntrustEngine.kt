@@ -175,6 +175,11 @@ internal class EntrustEngine(private val storage: EntrustStorage) {
         (0 until stored.length()).any { stored.getJSONObject(it).optString("state") == "open" }
     }.getOrDefault(true)
 
+    /** Cross-chat follow-ups must retain the original planner and its scoped item IDs. */
+    fun hasOpenForAssistant(session: String): Boolean = runCatching {
+        hasOpen(session) || storage.sessions().any { it != session && hasOpen(it) }
+    }.getOrDefault(true)
+
     private fun readRows(session: String) {
         val stored = JSONArray(storage.read(session))
         rows.clear()

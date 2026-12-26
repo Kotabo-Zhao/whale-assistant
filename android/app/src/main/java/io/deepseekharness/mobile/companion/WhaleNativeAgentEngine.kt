@@ -50,6 +50,7 @@ internal class WhaleNativeAgentEngine(
         val ok: Boolean,
         val durationMs: Long,
         val detail: String = "",
+        val agenda: AgendaReceipt? = null,
     ) {
         fun json(): JSONObject {
             val obj = JSONObject()
@@ -58,12 +59,15 @@ internal class WhaleNativeAgentEngine(
                 .put("ok", ok)
                 .put("durationMs", durationMs)
             if (detail.isNotBlank()) obj.put("detail", detail)
+            if (agenda != null) obj.put("agenda", agenda.display)
             return obj
         }
     }
 
     /** 运行中实时控制句柄：支持随时中途插话/修正（steer）与立即打断停止（cancel）。 */
     class RunControl {
+        @Volatile var requestedAt = System.currentTimeMillis()
+            private set
         internal var research: EntrustResearch? = null
         internal var route: NativeToolRoute? = null
         val cancelled = AtomicBoolean(false)
@@ -99,6 +103,7 @@ internal class WhaleNativeAgentEngine(
         fun steer(note: String) {
             val clean = note.trim()
             if (clean.isEmpty() || cancelled.get()) return
+            requestedAt = System.currentTimeMillis()
             steerQueue.add(clean)
             steerInterrupt.set(true)
             if (!inToolPhase.get()) {
@@ -115,6 +120,7 @@ internal class WhaleNativeAgentEngine(
         fun hasPendingSteer(): Boolean = !steerQueue.isEmpty()
 
         fun drainSteers(): List<String> {
+            steerInterrupt.set(false)
             val out = ArrayList<String>()
             while (true) {
                 val item = steerQueue.poll() ?: break
@@ -322,108 +328,31 @@ internal class WhaleNativeAgentEngine(
     }
 
     /**
-     * Short, text-only conversations share the real session and turn fence. A refusal falls
-     * through once to the full entrust/tool path. No partial classifier text reaches the UI.
+     * Only plain app turns start with the everyday tool set. A model-requested
+     * handoff returns null before any operation or transcript has been committed.
      */
     fun everyday(
         session: String, message: String, history: List<Pair<String, String>>, images: List<String>,
         listener: StreamListener, control: RunControl, online: Boolean,
         clientTurnIndex: Int?, lastAssistantTurnId: String?, resetSession: Boolean,
-        assistantTurnId: String, thinkingEffort: String?,
+        assistantTurnId: String, thinkingEffort: String?, rebuildHistory: Boolean = false,
     ): ChatResult? {
         if (images.isNotEmpty() || message.startsWith('/') || resetSession || !WhalePromptLayout.usesTranscript(session)) return null
-        bindThinkingEffort(thinkingEffort)
-        val query = message.trim()
-        val start = nowMillis()
-        fun stopped() = ChatResult("已停止。", emptyList(), "local", nowMillis()-start, cancelled = true)
-        if (control.cancelled.get()) return stopped()
+        if (control.cancelled.get()) return ChatResult("已停止。", emptyList(), "local", 0, cancelled = true)
         if (control.hasPendingSteer()) return null
-        deviceReading(query, control, thinkingEffort)?.let { return if (control.cancelled.get()) stopped() else it }
-        if (!online || !EverydayConversation.candidate(query) || control.research != null ||
+        val query = message.trim()
+        deviceReading(query, control, thinkingEffort)?.let { return it }
+        if (!online || query.length !in 1..1600 || control.research != null ||
             WhaleNativeWorkerPool.activeCount() > 0 || WhaleSuperagentRelay.hasNotices(session) ||
-            WhaleSuperagentRelay.hasPersistedWorkers(app) || EntrustEngine(app).hasOpen(session)) return null
-        val workers = WhaleExecutionRouter.route(query, emptyList(), WhaleNativeWorkerPool.recentFinishedWorkers())
-        if (workers.mode != WhaleExecutionRouter.Mode.DIRECT_CHAT &&
-            workers.mode != WhaleExecutionRouter.Mode.FOREGROUND_AGENT) return null
-        val store = RuntimeStore(app)
-        val endpoints = runCatching { resolveEndpoints(store, store.settings()) }.getOrNull() ?: return null
-        val raw = endpoints.first()
-        if (!ThinkingEffortPolicy.supports(raw.url)) return null
-        val sessions = transcripts()
-        val state = sessions.load(session) ?: WhaleSessionTranscript.State()
-        if (state.endpointUrl.isNotBlank() && state.endpointUrl != raw.url) return null
-        val fingerprint = WhaleSessionModelPin.fingerprint(raw.model, raw.apiKey)
-        if (state.modelFingerprint.isNotEmpty() && state.modelFingerprint != fingerprint) return null
-        val rebuild = WhalePromptLayout.shouldRebuild(state.messages.length() > 0, state.clientTurnIndex,
-            state.lastAssistantTurnId, clientTurnIndex, lastAssistantTurnId, history.size)
-        val prior = WhalePromptLayout.adoptPrior(rebuild, history, state.messages)
-        if (!EverydayConversation.usableHistory(prior) || (prior.length() == 0 && (clientTurnIndex ?: 1) > 1)) return null
-        if (WhaleAgentBrainEnhancer.DurableTaskCheckpoint.loadState(app, session) != null) return null
-        val crossChannel = WhaleSharedChatStore.buildCrossChannelBridgePrompt(app, "app", state.lastSharedSyncMs)
-        if (crossChannel.first.isNotBlank()) return null
-        val persona = CompanionPersonaStore(app).active()
-        val voice = if (listOf("systemPrompt","worldBook","examples","postHistory").any { persona.optString(it).isNotBlank() }) {
-            PetRoleplayPrompt.character(persona, emptyList())
-        } else {
-            listOf("name", "description", "personality", "scenario").joinToString(" ") { persona.optString(it) }
-        }
-        if (voice.length > 1_200) return null
-        val system = EverydayConversation.system(voice, confirmedProfile())
-        val messages = WhalePromptLayout.assemble(system, null, EverydayConversation.wireHistory(prior), query)
-        val selected = runThinkingEffort ?: ThinkingEffort.parseOrNull(ThinkingEffortStore.from(app).readRaw())
-        val level = EverydayConversation.effort(query, selected)
-        val model = state.sessionModel.ifBlank {
-            WhaleModelRouter.routeWithPrefs(app, raw.model, query, false, WhaleTokenMeter.snapshot(app).progress, nowMillis()).model
-        }
-        val fence = WhaleTurnFence.claim(session)
-        fun stale() = control.cancelled.get() || WhaleTurnFence.isReleased(session, fence)
-        try {
-            val usage = TurnUsageAcc()
-            activeScene = "chat"
-            activeBudgetKey.set("")
-            lastForegroundSessionId = session
-            WorkerRuntimeWake.resetAutoWakeupDepth()
-            listener.onPhase("thinking|正在想")
-            val turn = try {
-                callChatCompletions(raw.copy(model = model), messages, null, null, control = control, usageAcc = usage,
-                    trackPrefix = false, turnEffort = level, jsonObject = true, outputCap = if (selected == null) 1_024 else null)
-            } catch (error: Exception) {
-                if (stale()) return stopped()
-                // A rejected credential must not produce multiple identical paid attempts.
-                if (endpoints.size == 1 && error is ModelHttpException && error.status in 401..403) throw error
-                return null
-            }
-            if (stale()) return stopped()
-            if (control.hasPendingSteer() || (turn.toolCalls?.length() ?: 0) != 0) return null
-            val answer = EverydayConversation.answer(turn.content) ?: return null
-            val requestHashes = JSONArray(WhalePrefixTrace.messageHashes(messages))
-            val prefixFresh = state.lastRequestHashes.length() == 0 ||
-                requestHashes.optString(0) != state.lastRequestHashes.optString(0)
-            prior.put(JSONObject().put("role", "user").put("content", query))
-            prior.put(JSONObject().put("role", "assistant").put("content", answer))
-            state.messages = prior
-            state.endpointUrl = raw.url
-            state.sessionModel = model
-            state.modelFingerprint = fingerprint
-            state.clientTurnIndex = clientTurnIndex ?: (state.clientTurnIndex + 1)
-            state.lastAssistantTurnId = assistantTurnId
-            state.lastRequestHashes = requestHashes
-            state.hardErrorStreak = 0
-            if (stale()) return stopped()
-            sessions.save(session, state)
-            runCatching {
-                val recent = history.takeLast(5).map { it.second } + query
-                WhaleProactiveEngine.reconsiderBeforeFire(app, recent)
-                WhaleProactiveEngine.recordPositiveEngagement(app)
-                WhaleEmotionEngine.observeTurn(app, persona.optString("id", "default"), persona.optString("name"), query)
-            }
-            if (stale()) return stopped()
-            listener.onDelta(answer)
-            return ChatResult(answer, emptyList(), model, (nowMillis() - start).coerceAtLeast(1),
-                mode = "native_everyday", cacheHitRatio = usage.cacheHitRatioOrNull(), prefixFresh = prefixFresh)
-        } finally {
-            WhaleTurnFence.release(session, fence)
-        }
+            WhaleSuperagentRelay.hasPersistedWorkers(app) || EntrustEngine(app).hasOpenForAssistant(session) ||
+            WhaleAgentBrainEnhancer.DurableTaskCheckpoint.loadState(app, session) != null) return null
+        val mode = WhaleExecutionRouter.route(query, emptyList(), WhaleNativeWorkerPool.recentFinishedWorkers()).mode
+        if (mode != WhaleExecutionRouter.Mode.DIRECT_CHAT && mode != WhaleExecutionRouter.Mode.FOREGROUND_AGENT) return null
+        val result = send(query, history, session, listener, control = control, clientTurnIndex = clientTurnIndex,
+            lastAssistantTurnId = lastAssistantTurnId, assistantTurnId = assistantTurnId, thinkingEffort = thinkingEffort,
+            rebuildHistory = rebuildHistory, personalStart = true)
+        if (result.mode == PersonalTurn.HANDOFF) return null
+        return OfferRoutineStore.observe(app, message, result)
     }
 
     fun entrust(session: String, message: String, previous: String, images: List<String>,
@@ -660,6 +589,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         isInternalWakeup: Boolean = false,
         execution: EntrustExecution? = null,
         rebuildHistory: Boolean = false,
+        personalStart: Boolean = false,
     ): ChatResult {
         val fenceTurnId = WhaleTurnFence.claim(sessionId)
         val guardedListener = WhaleTurnFence.guardListener(sessionId, fenceTurnId, listener)
@@ -690,6 +620,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 execution = execution,
                 fenceTurnId = fenceTurnId,
                 rebuildHistory = rebuildHistory,
+                personalStart = personalStart,
             )
         } finally {
             WhaleTurnFence.release(sessionId, fenceTurnId)
@@ -713,6 +644,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         execution: EntrustExecution?,
         fenceTurnId: String,
         rebuildHistory: Boolean,
+        personalStart: Boolean,
     ): ChatResult {
         bindThinkingEffort(thinkingEffort)
         val startedAt = System.currentTimeMillis()
@@ -956,6 +888,10 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         }
         var toolSchemas = if (forms != null) JSONArray().put(tools.formSchema()) else
             research?.schemas(schemaBundle.schemas) ?: schemaBundle.schemas
+        if (personalStart) {
+            check(!isWorkerSession && !isInternalWakeup && execution == null && research == null && images.isEmpty())
+            toolSchemas = PersonalTurn.schemas(tools.routeSchemas)
+        }
         val route = control?.route?.takeIf { !isWorkerSession && !isInternalWakeup && execution == null && research == null }
         control?.route = null
         if (route != null) toolSchemas = route.expand(toolSchemas)
@@ -974,7 +910,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
 
         val recentHistory = WhaleContextBudgeter.normalizeHistoryImmutable(history, maxTurns = 16, blockSlide = 8, perMessageCap = 1_600)
         val activePersona = runCatching { CompanionPersonaStore(app).active() }.getOrNull()
-        val systemPrompt = if (forms != null && execution?.transfer != null) {
+        val systemPrompt = if (personalStart) {
+            PersonalTurn.system(activePersona?.let { PetRoleplayPrompt.character(it, emptyList()).take(3000) }.orEmpty())
+        } else if (forms != null && execution?.transfer != null) {
             "你是用户的手机管家，仅用 whale_form 完成当前托付。"+forms.transferHint()+
                 "每步调用一次，必须等回执。有 lookups 先 collect 一次，不要重复采集。依据来源归纳，若个别信息缺失可在文稿中注明待核实，严禁虚构。已核实导入就结束。"
         } else if (route?.focused == true) NativeToolRoute.FOCUSED_PROMPT else research?.prompt ?: if (isWorkerSession) {
@@ -1034,7 +972,16 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         var ragSkippedByGate = false
         var crossChannelSyncedAtMs = 0L
         val currentChannel = if (sessionId == "whale-pet" || sessionId.startsWith("pet-direct-") || sessionId.startsWith("whale-overlay-")) "pet" else "app"
-        val dynamicCtx = if (route?.focused == true) route.prompt() else if (research != null) java.time.ZonedDateTime.now().toString() else if (isWorkerSession) {
+        val dynamicCtx = if (personalStart) {
+            // Do not consume worker notices, update relationship state, or mark memory
+            // deltas as delivered on an uncommitted routing choice.
+            val (bridge, since) = WhaleSharedChatStore.buildCrossChannelBridgePrompt(
+                app, currentChannel, transcriptState?.lastSharedSyncMs ?: 0L)
+            crossChannelSyncedAtMs = since
+            val now = SimpleDateFormat("yyyy-MM-dd EEE HH:mm z", Locale.CHINA).format(Date(control?.requestedAt ?: startedAt))
+            listOf("[手机时间] $now", bridge, activePersona?.let { PetRoleplayPrompt.afterHistory(it) }.orEmpty())
+                .filter(String::isNotBlank).joinToString("\n").also { rawDynamicCtxChars = it.length }
+        } else if (route?.focused == true) route.prompt() else if (research != null) java.time.ZonedDateTime.now().toString() else if (isWorkerSession) {
             buildWorkerDynamicContext().also { rawDynamicCtxChars = it.length }
         } else {
             val built = buildDynamicTurnContext(
@@ -1099,7 +1046,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         val turnUsage = TurnUsageAcc()
         WhaleContextBudgeter.lastTurnStats = WhaleContextBudgeter.TurnCompressionStats(
             rawSchemaChars = schemaBundle.rawChars,
-            compactSchemaChars = schemaBundle.compactChars,
+            compactSchemaChars = if (personalStart) toolSchemas.toString().length else schemaBundle.compactChars,
             totalDynamicToolsAvailable = schemaBundle.totalDynamicTools,
             injectedDynamicTools = schemaBundle.injectedDynamicTools,
             rawDynamicCtxChars = rawDynamicCtxChars,
@@ -1168,6 +1115,12 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
 
         val maxRounds = if (isWorkerSession) MAX_WORKER_TOOL_ROUNDS else MAX_TOOL_ROUNDS
         var emptyContentRetries = 0
+        var checkReceiptRound = -1
+        val timing = ReminderTiming(trimmed, priorMessages)
+        val personalEffort = if (personalStart && routeDecision.tier != WhaleModelRouter.Tier.DEEP) {
+            val selected = runThinkingEffort ?: ThinkingEffort.parseOrNull(ThinkingEffortStore.from(app).readRaw())
+            EverydayConversation.effort(trimmed, selected)
+        } else null
         for (round in 0 until maxRounds) {
             if (isWorkerSession) {
                 if (research != null && (round >= 8 || !research.enabled(app))) { budgetPaused = true; break }
@@ -1340,16 +1293,19 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 WhaleHarnessCore.ImageOffloadPolicy.offloadOldestImages(messages)
             }
             var partialStream = ""
+            val preview = if (personalStart) PersonalTurn.Preview() else null
+            val request = if (round == checkReceiptRound) PersonalTurn.recheck(messages) else messages
             val turn = try {
                 callChatCompletionsWithRetry(
                     endpoint = endpoint,
-                    messages = messages,
+                    messages = request,
+                    turnEffort = personalEffort,
                     continuations = continuations,
                     toolsArray = if (toolSchemas.length() > 0) toolSchemas else null,
                     listener = if (streamBridge != null) object : StreamListener {
                         override fun onDelta(chunk: String) {
                             partialStream += chunk
-                            streamBridge.onDelta(chunk)
+                            if (preview == null) streamBridge.onDelta(chunk) else preview.push(chunk, streamBridge::onDelta)
                         }
                         override fun onReasoning(chunk: String) { streamBridge.onReasoning(chunk) }
                         override fun onStep(step: StepRecord) { streamBridge.onStep(step) }
@@ -1375,11 +1331,16 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
                 if (control?.steerInterrupt?.getAndSet(false) == true && control.hasPendingSteer()) {
                     val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(extractWorkerCommandId(sessionId)) }
+                    timing.add(notes)
                     repeatGuard.resetOnUserInput()
                     runawayGuard.resetOnUserInput()
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
                     listener?.onPhase("restarting")
                     continue
+                }
+                if (err is Exception && steps.any { it.agenda != null }) {
+                    finalReply = if (english) "The reply was interrupted. Check the saved items below." else "回复中断了，已保存的事项见下方回执。"
+                    break
                 }
                 throw err
             }
@@ -1390,10 +1351,14 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 finalReply = turn.content.trim().ifBlank { partialStream.trim() }
                 break
             }
-            val hasToolCalls = turn.toolCalls != null && turn.toolCalls.length() > 0
-            if (!hasToolCalls && (control?.steerInterrupt?.getAndSet(false) == true || control?.hasPendingSteer() == true)) {
+            if (WhaleTurnFence.isReleased(sessionId, fenceTurnId)) {
+                return ChatResult("已停止。", steps, endpoint.model, nowMillis() - startedAt, cancelled = true)
+            }
+            // Discard all unstarted calls, including writes, if a correction arrived with the response.
+            if (control?.steerInterrupt?.getAndSet(false) == true || control?.hasPendingSteer() == true) {
                 val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(extractWorkerCommandId(sessionId)) }
                 if (notes.isNotEmpty()) {
+                    timing.add(notes)
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
                     listener?.onPhase("restarting")
                     continue
@@ -1402,7 +1367,29 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             val content = turn.content.trim()
             val toolCalls = turn.toolCalls
 
+            if (personalStart && steps.isEmpty() && round == 0 && control?.hasPendingSteer() != true &&
+                PersonalTurn.needsPlanner(toolCalls)) {
+                WhaleLiveIslandBus.clearForeground()
+                return ChatResult("", emptyList(), endpoint.model, nowMillis() - startedAt, mode = PersonalTurn.HANDOFF)
+            }
+            if (personalStart && toolCalls?.length() == 1 && steps.isEmpty()) {
+                val fn = toolCalls.optJSONObject(0)?.optJSONObject("function")
+                if (fn?.optString("name") == "whale_reminder_set" && timing.prepare(fn.optString("arguments")) == null) {
+                    finalReply = if (english && trimmed.none { it in '\u4e00'..'\u9fff' }) "When should I remind you?" else "想让我什么时候提醒你？"
+                    break
+                }
+            }
             if (toolCalls == null || toolCalls.length() == 0) {
+                if (personalStart && PersonalTurn.missingReceipt(content, steps)) {
+                    if (checkReceiptRound < 0 && PersonalTurn.canRecheck(steps) && round + 1 < maxRounds) {
+                        checkReceiptRound = round + 1
+                        listener?.onPhase("analyzing|${WorkStatusPhrase.SYNTHESIS}")
+                        continue
+                    }
+                    finalReply = PersonalTurn.unverified(english && trimmed.none { it in '\u4e00'..'\u9fff' }, steps)
+                    break
+                }
+                preview?.flush { streamBridge?.onDelta(it) }
                 if (route?.focused == true && steps.isNotEmpty()) {
                     finalReply = route.terminal() ?: "未能独立核实目标页面，已停止操作。"
                     break
@@ -1423,7 +1410,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
                 break
             }
-            if (content.isNotBlank()) listener?.onInterim(content)
+            if (content.isNotBlank() && (!personalStart || !PersonalTurn.missingReceipt(content, steps))) listener?.onInterim(content)
 
             val assistant = HistoryPayload.assistantToolTurn(content, toolCalls)
             continuations.remember(assistant, endpoint.url, endpoint.model, turn.reasoningContent)
@@ -1458,6 +1445,15 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             val roundReminders = java.util.Collections.synchronizedList(ArrayList<String>())
 
             fun runSingle(p: PlannedCall): Pair<WhaleNativeToolRegistry.ToolOutcome, Long> {
+                if (personalStart && !PersonalTurn.accepts(p.fnName)) {
+                    return WhaleNativeToolRegistry.ToolOutcome(p.fnName, "未执行其他操作", false,
+                        """{"status":"unavailable","hint":"不能在已开始的操作后重新分派。说明已完成和未完成的部分，勿重复调用。"}""") to 1L
+                }
+                val reminderArgs = if (p.invocation.name == "whale_reminder_set" && !isWorkerSession && execution == null) {
+                    timing.prepare(p.invocation.arguments)
+                        ?: return WhaleNativeToolRegistry.ToolOutcome(p.fnName, "需要明确提醒时间", false,
+                            """{"status":"missing_time","hint":"未设置提醒。请只追问几时提醒，不得猜测或改用其他工具。"}""") to 1L
+                } else null
                 if (route != null && !route.accepts(p.fnName)) {
                     return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"不属于本轮候选工具",false,"{}") to 1L
                 }
@@ -1465,18 +1461,19 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     return WhaleNativeToolRegistry.ToolOutcome(p.fnName,"超出本次只读托付范围",false,
                         JSONObject().put("status","restricted").put("scope",research.channel).toString()) to 1L
                 }
-                if (!p.mutating && control?.hasPendingSteer() == true) {
+                if (control?.hasPendingSteer() == true || control?.cancelled?.get() == true) {
                     return WhaleNativeToolRegistry.ToolOutcome(
                         p.fnName,
-                        "用户已补充新指令，跳过未开始的只读工具",
+                        "已跳过尚未开始的操作",
                         false,
                         JSONObject()
                             .put("status", "steer_interrupted")
-                            .put("hint", "用户在中途发送了新的补充指令，该只读工具已主动让位中断，请直接按用户最新指令调整。")
+                            .put("hint", "未执行此操作，请按用户最新指令调整。")
                             .toString(),
                     ) to 1L
                 }
-                val (effectiveName, effectiveArgs) = p.invocation
+                val effectiveName = p.invocation.name
+                val effectiveArgs = reminderArgs ?: p.invocation.arguments
                 if (forms != null) {
                     if (p.fnName != EntrustForms.TOOL) return WhaleNativeToolRegistry.ToolOutcome(
                         p.fnName,"请使用托付表单工具",false,"{}") to 1L
@@ -1656,7 +1653,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     if (p.mutating) directory.clear()
                     if (effectiveName == "whale_tool_catalog" || effectiveName == "whale_phone_apps") {
                         directory.get(effectiveName,effectiveArgs) { tools.execute(p.fnName,p.fnArgs,sessionId) }
-                    } else tools.execute(p.fnName, p.fnArgs, sessionId)
+                    } else if (reminderArgs != null) tools.execute(effectiveName, reminderArgs, sessionId, control?.requestedAt ?: startedAt)
+                    else tools.execute(p.fnName, p.fnArgs, sessionId)
                 }
                 val dt = (System.currentTimeMillis() - t0).coerceAtLeast(1L)
                 if (p.mutating) {
@@ -1781,14 +1779,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     else -> ""
                 }
                 val jobId = runCatching { JSONObject(outcome.payload).optString("jobId") }.getOrDefault("")
-                val reminder = if (p.invocation.name == "whale_reminder_set" && outcome.ok) {
-                    runCatching {
-                        val saved = JSONObject(outcome.payload)
-                        saved.getString("kind") + ":" + saved.getString("id")
-                    }.getOrNull()
-                } else null
-                val step = StepRecord(if (reminder != null) p.invocation.name else p.fnName, outcome.label, outcome.ok, dt,
-                    detail = reminder ?: memoryId.ifBlank { jobId })
+                val agenda = AgendaReceipt.from(p.invocation.name, outcome)
+                val step = StepRecord(if (agenda != null) p.invocation.name else p.fnName, outcome.label, outcome.ok, dt,
+                    detail = agenda?.key ?: memoryId.ifBlank { jobId }, agenda = agenda)
                 steps += step
                 if (forms != null && stopForApproval) execution?.parkForm(JSONObject(outcome.payload).getString("approvalId"))
                 execution?.checkpoint(p.fnName,p.fnArgs,p.mutating && forms == null,outcome.label,outcome.ok,
@@ -1810,7 +1803,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 }
                 if (route != null && !stopForApproval && !isSteerInterrupted) {
                     route.observe(effectiveName,p.mutating,outcome.ok,outcome.payload)?.let { roundReminders.add(it) }
-                } else if (!outcome.ok && !isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
+                } else if (!personalStart && effectiveName != "whale_reminder_set" && !outcome.ok &&
+                    !isSteerInterrupted && !outcome.payload.contains("REPEAT_LOOP_ABORTED") && round < maxRounds - 2) {
                     val knownLesson = if (execution != null) null else runCatching { WhaleAgentBrainEnhancer.ReflexionLessonStore.matchForTool(app, p.fnName) }.getOrNull()
                     val hintMsg = if (forms != null) {
                         "只用 whale_form。根据最新页面重新定位，保留已核实的字段。没有可靠依据就停下，不重放未确认的写入。"
@@ -1890,6 +1884,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             if (control?.hasPendingSteer() == true) {
                 val notes = control.drainSteers().also { if (it.isNotEmpty() && isWorkerSession) WhaleNativeWorkerPool.markInputsRead(extractWorkerCommandId(sessionId)) }
                 if (notes.isNotEmpty()) {
+                    timing.add(notes)
                     repeatGuard.resetOnUserInput()
                     runawayGuard.resetOnUserInput()
                     messages.put(JSONObject().put("role", "user").put("content", "[用户中途补充/修正] ${notes.joinToString("\n")}"))
@@ -2002,6 +1997,13 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             runCatching { WhaleTokenMeter.recordCompression(app, reportedCompression.first, reportedCompression.second) }
         }
         val fencedOut = WhaleTurnFence.isReleased(sessionId, fenceTurnId)
+        if (personalStart && !wasCancelled && !fencedOut) runCatching {
+            val recent = history.takeLast(5).map { it.second } + trimmed
+            WhaleProactiveEngine.reconsiderBeforeFire(app, recent)
+            WhaleProactiveEngine.recordPositiveEngagement(app)
+            WhaleEmotionEngine.observeTurn(app, activePersona?.optString("id", "default") ?: "default",
+                activePersona?.optString("name").orEmpty(), trimmed)
+        }
         if (useTranscript && !wasCancelled && !fencedOut) {
             if (modelTextForTranscript.isNotBlank()) {
                 messages.put(JSONObject().put("role", "assistant").put("content", modelTextForTranscript))
@@ -2357,6 +2359,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         onFallback: (Endpoint) -> Unit = {},
         trackPrefix: Boolean = true,
         continuations: ToolContinuations? = null,
+        turnEffort: ThinkingEffort? = null,
     ): AssistantTurn {
         // 每次发起模型请求前执行 tool_calls <-> tool 序列校验 + 跨模型推理块归一化，杜绝 HTTP 400
         WhaleHarnessCore.ToolCallRecovery.sanitizeMessageSequence(messages)
@@ -2372,7 +2375,8 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
             for (attempt in 0..maxAttempts) {
                 if (control?.cancelled?.get() == true) throw InterruptedException("cancelled")
                 try {
-                    val turn = callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc, trackPrefix = trackPrefix, continuations = continuations)
+                    val turn = callChatCompletions(target, messages, toolsArray, listener, control = control, usageAcc = usageAcc,
+                        trackPrefix = trackPrefix, continuations = continuations, turnEffort = turnEffort)
                     if (epIdx > 0) onFallback(target)
                     return turn
                 } catch (error: Throwable) {
