@@ -1,10 +1,10 @@
-# Release Checklist（`1.0.7` Lite 纯原生版）
+# Release Checklist（`1.1.0` Lite 纯原生版）
 
 本清单对应 **Whale Assistant**（内嵌 Chaquopy CPython 3.11，单 APK 约 63 MB）。仓库只构建这一种 APK。发版或合并关键改动前，按以下条目逐项核验。
 
 ## 1. 版本与自动化 CI 门禁
 
-- **版本一致性**：确认 `package.json` 的 `version` 与 `android/app/build.gradle` 的 `versionName` 一致（当前 `1.0.7`），`versionCode` 递增（每日构建通过 `-PwhaleVersionCode=$((10000 + GITHUB_RUN_NUMBER))` 自动递增）。
+- **版本一致性**：确认 `package.json` 的 `version` 与 `android/app/build.gradle` 的 `versionName` 一致（当前 `1.1.0`），`versionCode` 递增（每日构建通过 `-PwhaleVersionCode=$((10000 + GITHUB_RUN_NUMBER))` 自动递增）。
 - **覆盖升级**：跨分支检查已发布的最高版本码。使用 1.0.1（10261）和 1.0.0（10250）的同签名 APK 在独立设备实测覆盖安装，核对首次安装时间、会话和草稿。不要卸载或清空数据。
 - **前端构建与静态检查**：
   ```bash

@@ -1,11 +1,13 @@
 # Whale Assistant 架构说明
 
-Whale Assistant（`1.0.7`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
+Whale Assistant（`1.1.0`）是一款 Android 个人助手，采用 **React + Capacitor 壳层** 与 **Kotlin 原生内核 + 内嵌 CPython 3.11** 分离架构。发布的 APK 不包含 PRoot、Ubuntu 容器或离线 ONNX 向量模型。许可见 [THIRD_PARTY_NOTICES.md](../THIRD_PARTY_NOTICES.md)。
 
 ## 1. 前端交互层（`src/`）
 
-- **对话、工作台、工坊、我的** 是四个入口。`src/ui/useNavigation.ts` 统一维护页面与浮层返回顺序。`WhaleChatScreen` 是启动页，空对话显示 `ChatWelcome`，快捷入口进入原来的 `AssistantTasks`，可在其中打开 `PlanPage` 管理日程。详见[页面层级与返回规则](UI_REBUILD.md)。原生 `PersonalOverview` 只读取托付、提醒、待办与已准备好的回复。表单使用原存储的写入路径，修改时核对上次读取的版本。冷启动优先保留 WebView 里显式设置的外观，缺失的字段从原生偏好恢复。
-- **随行助手** 通过 Android 的无障碍服务读取当前许可窗口，借助 [Freefall 的 Android 适配](FREEFALL_ANDROID.md) 在本机定位和验证动作。特定的单词练习按题读取文本并由用户选择的服务给出选项。
+- **对话、安排、工具、我的** 是四个入口。`src/ui/useNavigation.ts` 维护页面和浮层的返回顺序。`WhaleChatScreen` 先显示对话和本地操作，运行服务在后台就绪。空对话用 `ChatWelcome` 显示问候和近期事项。新安装默认使用极简主题，启动时优先保留已有的外观设置。详见[页面与返回规则](UI_REBUILD.md)。
+- **本地安排** 由 `PersonalOverview` 汇总，`PlanPage` 展示日程，`TodoList` 展示待办。`useComposerAction` 在输入时生成预览，保存时调用同一份本机记录。修改和撤销校验编号、状态与版本。搜索先在 SQLite 中按标题和状态筛选，再分页读取。
+- **提醒与回访** 使用 `ReminderClock` 调度。进程存活时按当前记录触发，系统闹钟保留后备唤醒。普通提醒和关联待办分别路由，点通知或对话卡片都按类型和编号查原记录。系统省电策略可能影响送达时间。
+- **随行控屏** 通过 Android 的无障碍服务读取当前许可窗口，借助 [Freefall 的 Android 适配](FREEFALL_ANDROID.md) 在本机定位和验证动作。特定的单词练习按题读取文本并由用户选择的服务给出选项。
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
 - **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。
 - **个人偏好与应用设置** 由 `src/personal/MyPage.tsx` 和 `src/App.tsx` 组织。性格、记忆、对话服务和通知是直接入口。应用设置仅保留六项，诊断与设备控制放在高级设置里。`src/components/WhaleAutonomyCard.tsx` 沿用已有授权和自治预设。
