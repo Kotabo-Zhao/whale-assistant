@@ -1,5 +1,11 @@
 // 应用界面英文词典；不翻译用户输入、凭据或终端输出。
 export const english: Readonly<Record<string, string>> = {
+  "我的称呼": "My name",
+  "首页问候": "Home greeting",
+  "工具自动执行": "Run tools automatically",
+  "对话和桌宠可直接用工具，减少确认。": "Chat and the pet can use tools with fewer prompts.",
+  "模型可读写资料，记住聊天里的偏好。": "Let the model read and write notes and remember preferences from chats.",
+  "模型可读取日历和通知，主动提醒你。": "Let the model read your calendar and notifications for briefings and reminders.",
   "记忆与笔记": "Memory and notes",
   "扩展与用量": "Extensions and usage",
   "技能、外部服务和详细用量": "Skills, external services and usage details",

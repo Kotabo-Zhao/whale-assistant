@@ -20,6 +20,34 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PersonalOverviewDeviceTest {
+    @Test fun automaticToolsRestoresTheOldChoiceAndLeavesOtherPermissionsAlone() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val store = CompanionStore(context)
+        val memory = CompanionMemoryStore(context)
+        val prefs = context.getSharedPreferences("companion_private_v1", android.content.Context.MODE_PRIVATE)
+        val prior = listOf("bubble_permission_preset", "bubble_permission_before_auto").associateWith { prefs.getString(it, null) }
+        val flags = AssistantControls.read(store, memory)
+        val observation = listOf(store.automaticUsageMemory, store.automaticNotificationMemory, store.backgroundUnderstanding)
+        try {
+            for (selected in listOf("read-only", "workspace-write", "default")) {
+                store.bubblePermissionPreset = selected
+                AssistantControls.update(context, store, AssistantControls.TOOLS, false)
+                assertEquals(selected, store.bubblePermissionPreset)
+                AssistantControls.update(context, store, AssistantControls.TOOLS, true)
+                assertEquals(flags.copy(tools = true), AssistantControls.read(store, memory))
+                assertEquals("danger-full-access", store.bubblePermissionPreset)
+                AssistantControls.update(context, store, AssistantControls.TOOLS, false)
+                assertEquals(selected, store.bubblePermissionPreset)
+                assertEquals(flags.copy(tools = false), AssistantControls.read(store, memory))
+                assertEquals(observation, listOf(store.automaticUsageMemory, store.automaticNotificationMemory, store.backgroundUnderstanding))
+            }
+        } finally {
+            val editor = prefs.edit()
+            prior.forEach { (key, value) -> editor.putString(key, value) }
+            assertTrue(editor.commit())
+        }
+    }
+
     @Test fun receiptsCanOnlyUndoTheOriginalReminder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dashboard = CompanionDashboard(context)

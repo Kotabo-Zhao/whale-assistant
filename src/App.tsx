@@ -7,7 +7,8 @@ import { Capacitor } from '@capacitor/core'
 import appMark from './assets/app-mark.png'
 import whaleWave from './assets/whale-wave.svg'
 import { PageHeader } from './personal/PageHeader'
-import { CompanionSettingsButton } from './components/CompanionSettingsButton'
+import { PersonalName } from './personal/PersonalName'
+import type { AutonomyPresetId } from './ui/whaleUiPreferences'
 import { saveLanguage, t, useLanguage } from './i18n'
 import { formatByteCount as formatBytes, formatDuration, useDownloadTelemetry } from './downloadTelemetry'
 import { AutomationQuickHealCard } from './components/AutomationQuickHealCard'
@@ -32,8 +33,6 @@ import { PlanPage } from './personal/PlanPage'
 import whaleChanBadge from './assets/whale-chan-badge.png'
 import phantomAvatar from './assets/phantom-avatar.png'
 import pixelWhaleAvatar from './assets/whale-pixel-avatar.png'
-import { CuteIcon } from './components/CuteIcon'
-import { QuietDayCard, type QuietOverview } from './components/QuietDayCard'
 import type { ChatRequest } from './personal/daybook'
 const loadChat = () => import('./screens/WhaleChatScreen').then(m => ({ default: m.WhaleChatScreen }))
 const WhaleChatScreen = memo(lazy(loadChat))
@@ -249,17 +248,17 @@ function isSettingsView(view: AppView): boolean {
 // A feature has one visible home. Old names and direct links stay searchable.
 type SettingsHomeGroup = 'daily' | 'assistant' | 'workspace' | 'device' | 'models' | 'appearance' | 'notifications'
 
-const SETTINGS_HOME_GROUPS: { id: SettingsHomeGroup; label: string }[] = [
-  { id: 'daily', label: '常用' },
-  { id: 'models', label: 'AI 模型' },
-  { id: 'assistant', label: '人格与陪伴' },
-  { id: 'appearance', label: '外观与语言' },
-  { id: 'device', label: '设备控制' },
-  { id: 'workspace', label: '运行与数据' },
+const SETTINGS_HOME_GROUPS: { id: SettingsHomeGroup; label: string; short: [string, string] }[] = [
+  { id: 'daily', label: '常用', short: ['常用', 'General'] },
+  { id: 'models', label: 'AI 模型', short: ['模型', 'Models'] },
+  { id: 'assistant', label: '人格与陪伴', short: ['陪伴', 'Pet'] },
+  { id: 'appearance', label: '外观与语言', short: ['外观', 'Style'] },
+  { id: 'device', label: '设备控制', short: ['设备', 'Device'] },
+  { id: 'workspace', label: '运行与数据', short: ['数据', 'Data'] },
 ]
 
 /** 入口点下去要去哪：设置二级页，或外壳一级页。 */
-type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'assistant' | 'language' }
+type SettingsHomeTarget = { kind: 'page'; page: SettingsPage } | { kind: 'view'; view: AppView } | { kind: 'preference'; key: 'language' | 'nickname' }
 
 interface SettingsHomeEntry {
   /** 稳定标识：只用于 React key、图标与测试定位；改标题不影响它，也不参与匹配。 */
@@ -284,6 +283,15 @@ interface SettingsHomeEntry {
  */
 const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   {
+    id: 'nickname',
+    group: 'daily',
+    title: '我的称呼',
+    hint: '首页问候',
+    keywords: ['昵称', '名字', '姓名', '称呼', 'nickname', 'name', 'greeting'],
+    target: { kind: 'preference', key: 'nickname' },
+    icon: null,
+  },
+  {
     id: 'library',
     group: 'daily',
     title: '资料',
@@ -298,7 +306,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
     title: '任务',
     hint: '后台任务、近况与继续',
     keywords: ['任务', '近况', '待办', 'task', 'tasks'],
-    target: { kind: 'view', view: 'assistant-tasks' },
+    target: { kind: 'view', view: 'assistant-progress' },
     icon: <ListTodo size={20} />,
   },
   {
@@ -417,7 +425,7 @@ const SETTINGS_HOME_ENTRIES: SettingsHomeEntry[] = [
   { id: 'extensions', group: 'workspace', title: '扩展与用量', hint: '技能、外部服务和详细用量',
     keywords: ['扩展', '用量', '缓存', '算力', 'mcp', 'skills', 'token', 'usage', 'cache'], icon: <Wrench size={20}/>, target: { kind: 'view', view: 'settings-extensions' } },
   { id: 'assistant-preference', group: 'assistant', title: '助手偏好', hint: '记忆、通知与提醒',
-    keywords: ['助手', '记忆', '通知', '提醒', 'memory', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'preference', key: 'assistant' } },
+    keywords: ['助手', '记忆', '通知', '提醒', '语音', '工具权限', 'memory', 'notifications', 'voice'], icon: <Bell size={20}/>, target: { kind: 'view', view: 'settings-services' } },
   { id: 'quiet', group: 'assistant', title: '通知与免打扰', hint: '安静时段、系统通知和打扰统计',
     keywords: ['通知', '提醒', '免打扰', 'quiet', 'notifications'], icon: <Bell size={20}/>, target: { kind: 'view', view: 'reminders' } },
   { id: 'app-language', group: 'appearance', title: '界面语言', hint: '选择应用显示语言',
@@ -1180,7 +1188,6 @@ interface SettingsHomeScreenProps {
   onLaunch: () => void
   onOpenPage: (page: SettingsPage) => void
   onOpenView: (view: AppView) => void
-  quietLoad?: () => Promise<QuietOverview | null>
 }
 
 /**
@@ -1188,7 +1195,7 @@ interface SettingsHomeScreenProps {
  *
  * 筛选只决定这一屏显示哪些入口，不改变任何行为：点下去走的是同一条路。
  */
-function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView, quietLoad }: SettingsHomeScreenProps) {
+function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAlive, runtime, shizuku, onLaunch, onOpenPage, onOpenView }: SettingsHomeScreenProps) {
   /** 过滤词只活在组件里：离开设置首页即清空，下次进来不该被上次的搜索框卡住。 */
   const [query, setQuery] = useState('')
   const [preference, setPreference] = useState<string | null>(null)
@@ -1216,7 +1223,8 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
   const [advanced, setAdvanced] = useState(() => expanded === 'device' || expanded === 'workspace')
   /** 每个分组只留命中的入口；整组都没命中就连标题一起不渲染，避免空标题刷屏。 */
   const groups = SETTINGS_HOME_GROUPS
-    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry => entry.group === group.id && matchesSettingsHomeQuery(entry, appliedQuery)) }))
+    .map(group => ({ group, entries: SETTINGS_HOME_ENTRIES.filter(entry => entry.group === group.id &&
+      (appliedQuery.trim() || !['tasks', 'tools-home'].includes(entry.id)) && matchesSettingsHomeQuery(entry, appliedQuery)) }))
     .filter(item => item.entries.length > 0)
   const matched = groups.reduce((total, item) => total + item.entries.length, 0)
   const searching = appliedQuery.trim() !== ''
@@ -1248,6 +1256,7 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
   }
 
   const interfaceStyle = useInterfaceStyle()
+  const headingIndex = useLanguage() === 'en' ? 1 : 0
   return (
     <div className="screen settings-screen account-workspace">
       <div className="screen-heading management-heading">
@@ -1327,22 +1336,19 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
       {!searching && <nav id="account-categories" className="account-sections" data-advanced={advanced} aria-label={t('设置分类')}>
         {SETTINGS_HOME_GROUPS.filter(group => advanced || !['device', 'workspace'].includes(group.id)).map(group => <button key={group.id} type="button" className="account-group-toggle"
           aria-label={t(group.label)} aria-expanded={expanded === group.id} aria-controls={'settings-group-' + group.id} onClick={() => toggleGroup(group.id)}>
-          {interfaceStyle !== 'simple'
-            ? <CuteIcon name={group.id === 'daily' ? 'memory' : group.id === 'assistant' ? 'assistant' : group.id === 'workspace' ? 'workspace' : group.id === 'models' ? 'models' : group.id === 'appearance' ? 'appearance' : 'device'} size={24} />
-            : (group.id === 'daily' ? <BookOpen size={18}/> : group.id === 'assistant' ? <Bot size={18}/> : group.id === 'workspace' ? <HardDrive size={18}/> : group.id === 'models' ? <KeyRound size={18}/> : group.id === 'appearance' ? <Image size={18}/> : <SlidersHorizontal size={18}/>)}
-          <strong>{t(group.label)}</strong></button>)}
+          <strong>{group.short[headingIndex]}</strong></button>)}
       </nav>}
-      <div className="settings-directory">
+      <div className="settings-directory" data-general={!searching && expanded === 'daily'}>
       {groups.map(({ group, entries }) => (
         <section className="management-list" id={'settings-group-' + group.id} key={group.id} aria-label={t(group.label)} hidden={!searching && (expanded !== group.id || !advanced && ['device', 'workspace'].includes(group.id))}>
           {searching && <h2 className="management-group-title">{t(group.label)}</h2>}
           {(searching || expanded === group.id) && <div>
-          {entries.map(entry => entry.target.kind === 'preference' ? <div key={entry.id} className="account-preference">
+          {entries.map(entry => entry.target.kind === 'preference' && entry.target.key === 'nickname' ? <PersonalName key={entry.id}/>
+          : entry.target.kind === 'preference' ? <div key={entry.id} className="account-preference">
             <button className="management-row" type="button" aria-expanded={preference === entry.id} onClick={() => openEntry(entry)}>
               <span className="management-icon">{entry.icon}</span><span className="management-copy"><strong>{t(entry.title)}</strong>
               <small>{t(entry.hint)}</small></span><ChevronRight size={18}/></button>
-            {preference === entry.id && (entry.target.key === 'language' ? <LanguageSettings /> :
-              <CompanionSettingsButton disabled={busy !== null} section="all" openMemory={() => onOpenView('assistant-memory')} />)}
+            {preference === entry.id && <LanguageSettings />}
           </div> : (
             <button className="management-row" key={entry.id} type="button" onClick={() => openEntry(entry)}>
               <span className="management-icon">{entry.icon}</span>
@@ -1363,16 +1369,7 @@ function SettingsHomeScreen({ lastGroup, onGroupChange, busy, diagnostic, keepAl
         </section>
       ))}
       </div>
-      {!searching && quietLoad && <QuietDayCard load={quietLoad} />}
-      {!searching && (
-        <div className="account-autonomy-dock">
-          <WhaleAutonomyCard
-            onOpenOverlay={() => onOpenPage('runtime')}
-            onOpenAccessibility={() => onOpenPage('automation-accessibility')}
-            onOpenNotifications={() => { void runtimeBridge.openCompanionSettings().catch(() => onOpenView('settings-services')) }}
-          />
-        </div>
-      )}
+      {!searching && expanded === 'daily' && <WhaleAutonomyCard more={() => onOpenView('settings-services')}/>}
     </div>
   )
 }
@@ -3415,6 +3412,10 @@ export function App() {
   // Chat is the landing surface. Start downloading its local code while the native shell boots.
   useEffect(() => { void loadChat().catch(() => undefined) }, [])
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
+  const [requestedPreset, setRequestedPreset] = useState<AutonomyPresetId>()
+  useEffect(() => {
+    if (activeView !== 'settings-services') setRequestedPreset(undefined)
+  }, [activeView])
   const [chatRunning, setChatRunning] = useState(false)
   const [unread, setUnread] = useState(false)
   const consumeChatRequest = useCallback(() => setChatRequest(null), [])
@@ -3889,8 +3890,9 @@ export function App() {
         }
       } else if (event.action === 'language' && (event.language === 'zh-CN' || event.language === 'en')) {
         saveLanguage(event.language)
-      } else if (event.action === 'autonomy' && event.preset) {
-        try { window.localStorage.setItem('whale.autonomyPreset.v1', event.preset) } catch { /* ignore */ }
+      } else if (event.action === 'autonomy' && (event.preset === 'fluent' || event.preset === 'balanced' || event.preset === 'strict')) {
+        setRequestedPreset(event.preset)
+        setActiveView('settings-services')
       } else if (event.action === 'assistant_push' && typeof event.reply === 'string') {
         const reply = event.reply.trim()
         if (reply) {
@@ -5478,6 +5480,8 @@ export function App() {
         return <div className="screen settings-screen account-workspace service-preferences">
           <PageHeader title={t('主动服务与权限')} back={returnToPrevious}/>
           <WhaleAutonomyCard
+            requested={requestedPreset}
+            onOpenMemory={() => setActiveView('assistant-memory')}
             onOpenOverlay={() => openSettings('runtime')}
             onOpenAccessibility={() => openSettings('automation-accessibility')}
             onOpenNotifications={() => {
@@ -5486,16 +5490,7 @@ export function App() {
         </div>
       case 'settings':
       case 'settings-advanced':
-        return <SettingsHomeScreen lastGroup={activeView === 'settings-advanced' ? 'device' : lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} quietLoad={async () => {
-          const value = await runtimeBridge.companionDashboard({ operation: 'quietOverview' })
-          if (!value || typeof value !== 'object' || !('metrics' in value)) return { metrics: {}, activity: [] }
-          const metrics = value.metrics
-          const activity = value.activity
-          return {
-            metrics: metrics && typeof metrics === 'object' && !Array.isArray(metrics) ? metrics as QuietOverview['metrics'] : {},
-            activity: Array.isArray(activity) ? activity as NonNullable<QuietOverview['activity']> : [],
-          }
-        }} />
+        return <SettingsHomeScreen lastGroup={activeView === 'settings-advanced' ? 'device' : lastSettingsGroup.current} onGroupChange={group => { lastSettingsGroup.current = group }} busy={busy} diagnostic={diagnostic} keepAlive={keepAlive} runtime={runtime} shizuku={shizuku} onLaunch={() => launchHarness()} onOpenPage={openSettings} onOpenView={setActiveView} />
       default: {
         const page = settingsPageOf(activeView)
         if (page === null) return null

@@ -1,4 +1,4 @@
-import { dayPreview } from './dayPreview'
+import { dayPreview, previewControls } from './dayPreview'
 import { validatePluginRequest } from './plugins'
 import type {
   AppUpdateChannel,
@@ -570,8 +570,7 @@ export function createBrowserBridge(): RuntimeBridge {
     openCompanionKnowledge: (): Promise<void> => Promise.reject(new Error('浏览器预览不支持原件详情')),
     exportCompanionBackup: () => Promise.reject(new Error('浏览器预览不支持备份')),
     openCompanionSettings: (): Promise<void> => Promise.reject(new Error('浏览器预览不支持助手设置')),
-    getCompanionQuickSettings: () => Promise.reject(new Error('浏览器预览不支持助手设置')),
-    setCompanionQuickSetting: () => Promise.reject(new Error('浏览器预览不支持助手设置')),
+    ...previewControls(),
     insertTaskDraft: (): Promise<void> => Promise.reject(new Error('浏览器预览不支持对话草稿')),
     /**
      * 浏览器预览没有 Android 的公共存储与 PRoot 访客：投递区**如实报不可用**。

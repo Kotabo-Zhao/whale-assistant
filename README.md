@@ -88,7 +88,7 @@
 │  · simple / cute / phantom / pixel 四套风格 · 16-Bit 像素舞台     │
 │  · 动画 RPG 多 Agent 小队 HUD · App ↔ 桌宠双向同步 · 4 大设置分组 │
 └──────────────────────────▲───────────────────────────────────────┘
-                           │ MobileRuntimePlugin（142 个 Bridge 方法）
+                           │ MobileRuntimePlugin（144 个 Bridge 方法）
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│

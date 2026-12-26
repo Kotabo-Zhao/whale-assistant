@@ -46,8 +46,9 @@ describe('设置首页：分组与分类筛选', () => {
   it('首页先展开日常，模型与设备仍按分组收起', async () => {
     await openSettingsHome()
     expect(screen.getByRole('button', { name: /^资料/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^任务/ })).toBeVisible()
-    expect(screen.getByRole('button', { name: /^工具/ })).toBeVisible()
+    expect(screen.getByRole('button', { name: /我的称呼/ })).toBeVisible()
+    expect(screen.getAllByRole('button', { name: /^工具/ })).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: /^任务 / })).toBeNull()
     expect(screen.getByRole('button', { name: /查看和切换已保存的对话/ })).toBeVisible()
     expect(screen.queryByRole('button', { name: /助手偏好/ })).toBeNull()
     expandSettingsGroup('人格与陪伴')

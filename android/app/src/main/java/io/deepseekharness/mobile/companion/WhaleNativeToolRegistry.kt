@@ -353,7 +353,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             array.put(schema(
                 "whale_app_navigate",
                 "将鲸鱼助手界面跳转到指定页面。",
-                mapOf("view" to "目标页面：whale-chat / assistant-memory / assistant-tasks / tools / settings / sessions / files / terminal"),
+                mapOf("view" to "目标页面：whale-chat / assistant-memory / assistant-tasks（安排）/ assistant-todos（待办）/ assistant-progress / assistant-workers / agenda-today / agenda-tomorrow / agenda-review / reminders / tools / settings / settings-services / sessions / files / settings-terminal"),
                 listOf("view"),
             ))
             array.put(schema(
@@ -376,9 +376,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             array.put(schema("whale_app_settings_get", "读取整个软件当前的主题、风格、语言、自治模式、记忆/通知开关及悬浮桌宠状态。", emptyMap(), emptyList()))
             array.put(schema(
                 "whale_app_settings_set",
-                "修改鲸鱼助手任意伴侣开关、自治模式或布局设置。",
+                "修改一个助手开关或布局设置，或向用户展示一组能力设置。展示的组合需要用户点选后才生效。",
                 mapOf(
-                    "autonomyPreset" to "可选：fluent（流畅）/ balanced（平衡）/ strict（严格）",
+                    "autonomyPreset" to "可选，与 key 二选一。fluent（全部开启）/ balanced（工具与记忆）/ strict（全部关闭）",
                     "key" to "可选单项配置键，如 backgroundUnderstanding / backgroundAutoMemory / notificationBubbles / automaticNotificationMemory / automaticAssistantMemory / automaticUsageMemory / proactiveMemoryChat / modelInitiative / contextFollowup / bubbleMemoryAccess / reduceMotion",
                     "value" to "对应的布尔值 true/false 或字符串值",
                 ),
@@ -1116,17 +1116,22 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         return try {
             when (name) {
                 "whale_app_navigate" -> {
-                    val view = args.str("view", "").trim()
+                    val view = args.str("view", "").trim().let { if (it == "terminal") "settings-terminal" else it }
                     val allowed = setOf(
                         "whale-chat",
                         "conversation",
                         "assistant-memory",
                         "assistant-tasks",
+                        "assistant-todos",
+                        "assistant-progress",
+                        "assistant-workers",
+                        "agenda", "agenda-today", "agenda-tomorrow", "agenda-review", "reminders",
                         "tools",
                         "settings",
+                        "settings-services",
                         "sessions",
                         "files",
-                        "terminal",
+                        "settings-terminal",
                     )
                     require(view in allowed) { "不支持的目标页面：$view" }
                     WhaleAppControlBus.emit(JSONObject().put("action", "navigate").put("view", view))
@@ -1162,12 +1167,14 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_app_language" -> {
                     val lang = args.str("language", "").trim()
                     require(lang in setOf("zh-CN", "en")) { "仅支持 zh-CN 或 en" }
-                    AppLanguage.save(app, lang)
+                    check(AppLanguage.save(app, lang))
+                    io.deepseekharness.mobile.WhaleShortcuts.publish(app)
                     WhaleAppControlBus.emit(JSONObject().put("action", "language").put("language", lang))
                     ToolOutcome(name, "切换界面语言为 $lang", true, JSONObject().put("ok", true).put("language", lang).toString(), mutating = true)
                 }
                 "whale_app_settings_get" -> {
                     val store = CompanionStore(app)
+                    val flags = AssistantControls.read(store, CompanionMemoryStore(app))
                     val style = app.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).getString("style", "cute")
                     val petPrefs = OverlayBallPreferences.from(app)
                     val state = JSONObject()
@@ -1175,6 +1182,12 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         .put("theme", AppThemePreference.current(app))
                         .put("language", AppLanguage.current(app))
                         .put("bubblePermissionPreset", store.bubblePermissionPreset)
+                        .put("autonomyPreset", AssistantControls.matching(flags) ?: "custom")
+                        .put(AssistantControls.TOOLS, flags.tools)
+                        .put(AssistantControls.MEMORY, flags.memory)
+                        .put(AssistantControls.PROACTIVE, flags.proactive)
+                        .put("partialMemory", flags.partialMemory)
+                        .put("partialProactive", flags.partialProactive)
                         .put("bubbleMemoryAccess", store.bubbleMemoryAccess)
                         .put("proactiveMemoryChat", store.proactiveMemoryChat)
                         .put("modelInitiative", store.modelInitiative)
@@ -1195,28 +1208,23 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_app_settings_set" -> {
                     val store = CompanionStore(app)
                     val preset = args.str("autonomyPreset", "").trim().lowercase()
-                    val applied = JSONObject().put("ok", true)
-                    if (preset in setOf("fluent", "balanced", "strict")) {
-                        when (preset) {
-                            "fluent" -> {
-                                store.bubblePermissionPreset = "full"
-                                store.bubbleMemoryAccess = true
-                                store.backgroundAutoMemory = true
-                            }
-                            "balanced" -> {
-                                store.bubblePermissionPreset = "standard"
-                                store.bubbleMemoryAccess = true
-                            }
-                            "strict" -> {
-                                store.bubblePermissionPreset = "ask"
-                            }
-                        }
-                        applied.put("autonomyPreset", preset)
-                        WhaleAppControlBus.emit(JSONObject().put("action", "autonomy").put("preset", preset))
-                    }
                     val key = args.str("key", "").trim()
                     val rawVal = args.str("value", "").trim()
-                    if (key.isNotEmpty()) {
+                    require(preset.isNotEmpty() xor key.isNotEmpty()) { "请选择一组能力或一个开关" }
+                    val applied = JSONObject().put("ok", true)
+                    if (preset.isNotEmpty()) {
+                        val requested = requireNotNull(AssistantControls.presets[preset]) { "不支持的能力组合" }
+                        val current = AssistantControls.read(store, CompanionMemoryStore(app))
+                        if (requested != current) {
+                            WhaleAppControlBus.emit(JSONObject().put("action", "autonomy").put("preset", preset))
+                        }
+                        applied.put("autonomyPreset", AssistantControls.matching(current) ?: "custom")
+                            .put("requested", preset).put("requiresUserSelection", requested != current)
+                        ToolOutcome(name, if (requested == current) "这组能力已生效" else "请在助手偏好中点选这组能力",
+                            true, applied.toString(), mutating = false)
+                    } else {
+                        require(if (key in setOf("chatWidthMode", "chatHeightMode")) rawVal in setOf("small", "auto", "large")
+                            else rawVal.lowercase() in setOf("true", "false")) { "请提供有效的开关或尺寸值" }
                         val boolVal = rawVal.equals("true", ignoreCase = true)
                         when (key) {
                             "bubbleMemoryAccess" -> store.bubbleMemoryAccess = boolVal
@@ -1237,8 +1245,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                             else -> throw IllegalArgumentException("不支持的配置项：$key")
                         }
                         applied.put("key", key).put("value", rawVal)
+                        WhaleAppControlBus.emit(JSONObject().put("action", "refresh"))
+                        ToolOutcome(name, "更新软件设置", true, applied.toString(), mutating = true)
                     }
-                    ToolOutcome(name, "更新软件设置", true, applied.toString(), mutating = true)
                 }
                 "whale_persona_list" -> {
                     val res = CompanionPersonaStore(app).list()

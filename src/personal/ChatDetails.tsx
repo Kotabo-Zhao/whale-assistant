@@ -1,9 +1,8 @@
 import { useEffect, useState } from 'react'
-import { NameForm } from './DayActions'
+import { NameForm } from './PersonalName'
 import { useLanguage } from '../i18n'
 import type { RuntimeBridge } from '../platform/types'
 import { Sheet } from './Sheet'
-import { nicknameKey, readName } from './nickname'
 
 type Usage = { cache: number; background: number; compressed: number; cost: number; total: number }
 const count = (n: unknown) => typeof n === 'number' && Number.isFinite(n) ? Math.max(0, n) : 0
@@ -43,7 +42,6 @@ function UsageDetails({ bridge }: { bridge: RuntimeBridge }) {
 export function ChatDetails({ bridge, close, onName }: { bridge: RuntimeBridge; close: () => void; onName: (name: string) => void }) {
   const en = useLanguage() === 'en'
   const [mood, setMood] = useState('')
-  const [error, setError] = useState('')
   const [showUsage, setShowUsage] = useState(false)
   useEffect(() => {
     let alive = true
@@ -57,15 +55,7 @@ export function ChatDetails({ bridge, close, onName }: { bridge: RuntimeBridge; 
   }, [bridge])
   return <Sheet title={en ? 'About Whale' : '关于小鲸'} onClose={close} manageBack={false}>
     {mood && <p>{mood}</p>}
-    <NameForm value={readName()} save={name => {
-      try {
-        if (name) localStorage.setItem(nicknameKey, name)
-        else localStorage.removeItem(nicknameKey)
-        onName(name)
-        close()
-      } catch { setError(en ? 'Could not save name' : '未能保存称呼') }
-    }}/>
-    {error && <p role="alert">{error}</p>}
+    <NameForm saved={name => { onName(name); close() }}/>
     <details className="tide-usage-details" onToggle={event => setShowUsage(event.currentTarget.open)}>
       <summary>{en ? 'Usage and cost' : '用量与费用'}</summary>
       {showUsage && <UsageDetails bridge={bridge}/>}

@@ -16,6 +16,7 @@ import './personal/tide.css'
 import './personal/everyday.css'
 import './personal/surfaces.css'
 import './personal/welcome.css'
+import './personal/account.css'
 
 const root = document.getElementById('root')
 

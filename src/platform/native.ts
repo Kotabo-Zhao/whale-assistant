@@ -240,6 +240,7 @@ interface NativeRuntimePlugin {
   openCompanionSettings(): Promise<void>
   getCompanionQuickSettings(): Promise<CompanionQuickSettings>
   setCompanionQuickSetting(options: { field: keyof CompanionQuickSettings; value: boolean }): Promise<CompanionQuickSettings>
+  setCompanionPreset(options: { preset: 'fluent' | 'balanced' | 'strict' }): Promise<CompanionQuickSettings>
   getVoiceConfig(): Promise<WhaleVoiceConfig>
   saveVoiceConfig(options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }): Promise<WhaleVoiceConfig>
   testVoiceSpeak(options: { text?: string }): Promise<{ ok: boolean }>
@@ -586,6 +587,7 @@ function createNativeBridge(): RuntimeBridge {
     openCompanionSettings: () => NativeRuntime.openCompanionSettings(),
     getCompanionQuickSettings: () => NativeRuntime.getCompanionQuickSettings(),
     setCompanionQuickSetting: (field, value) => NativeRuntime.setCompanionQuickSetting({ field, value }),
+    setCompanionPreset: preset => NativeRuntime.setCompanionPreset({ preset }),
     getVoiceConfig: () => NativeRuntime.getVoiceConfig(),
     saveVoiceConfig: options => NativeRuntime.saveVoiceConfig(options),
     testVoiceSpeak: text => NativeRuntime.testVoiceSpeak(text ? { text } : {}),

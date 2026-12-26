@@ -26,6 +26,21 @@ class CompanionStore(context: Context) {
         get() = prefs.getString("bubble_permission_preset", "danger-full-access")?.takeIf { it in setOf("default", "read-only", "workspace-write", "danger-full-access") } ?: "danger-full-access"
         set(value) { require(value in setOf("default", "read-only", "workspace-write", "danger-full-access")); prefs.edit().putString("bubble_permission_preset", value).apply() }
 
+    /** Turning off automatic execution restores an explicitly chosen restricted mode. */
+    internal fun setAutomaticTools(enabled: Boolean) {
+        val current = bubblePermissionPreset
+        if ((current == "danger-full-access") == enabled) return
+        val previousKey = "bubble_permission_before_auto"
+        val edit = prefs.edit()
+        val next = if (enabled) {
+            edit.putString(previousKey, current)
+            "danger-full-access"
+        } else {
+            prefs.getString(previousKey, null)?.takeIf { it == "read-only" || it == "workspace-write" } ?: "default"
+        }
+        check(edit.putString("bubble_permission_preset", next).commit())
+    }
+
     var chatWidthMode: String
         get() = prefs.getString("chat_width_mode", null) ?: "auto"
         set(value) { prefs.edit().putString("chat_width_mode", value).apply() }

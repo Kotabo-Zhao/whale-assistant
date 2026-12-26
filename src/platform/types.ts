@@ -1660,6 +1660,8 @@ export interface CompanionQuickSettings {
   masterMemoryAndRag?: boolean
   masterPetFullAccess?: boolean
   masterProactiveAndNotify?: boolean
+  partialMemory?: boolean
+  partialProactive?: boolean
 }
 
 export interface RuntimeBridge {
@@ -1954,6 +1956,7 @@ export interface RuntimeBridge {
   openCompanionSettings: () => Promise<void>
   getCompanionQuickSettings: () => Promise<CompanionQuickSettings>
   setCompanionQuickSetting: (field: keyof CompanionQuickSettings, value: boolean) => Promise<CompanionQuickSettings>
+  setCompanionPreset?: (preset: 'fluent' | 'balanced' | 'strict') => Promise<CompanionQuickSettings>
   insertTaskDraft: (text: string) => Promise<void>
   /**
    * 外置投递区状态：用户可见路径、访客挂载点、可用性与 inbox 计数。

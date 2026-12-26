@@ -1,8 +1,10 @@
-import { useEffect, useState } from 'react'
-import { Bell, Accessibility, Sparkles, Mic } from 'lucide-react'
-import { t } from '../i18n'
+import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { Bell, Accessibility, BookOpen, ChevronRight, Sparkles } from 'lucide-react'
+import { t, useLanguage } from '../i18n'
 import { runtimeBridge } from '../platform/native'
-import type { CompanionQuickSettings, WhaleVoiceConfig } from '../platform/types'
+import { TaskProgressOptions, VoiceOptions } from './AssistantExtras'
+import type { CompanionQuickSettings } from '../platform/types'
 import { AUTONOMY_PRESETS, type AutonomyPresetId } from '../ui/whaleUiPreferences'
 
 const STORAGE_KEY = 'whale.autonomyPreset.v1'
@@ -15,18 +17,18 @@ type MasterSwitchKey = 'masterPetFullAccess' | 'masterMemoryAndRag' | 'masterPro
 const MASTER_SWITCHES: Array<{ key: MasterSwitchKey; title: string; hint: string }> = [
   {
     key: 'masterPetFullAccess',
-    title: '桌宠使用工具',
-    hint: '允许桌宠读取和修改记忆、调用工具并安排后台任务。',
+    title: '工具自动执行',
+    hint: '对话和桌宠可直接用工具，减少确认。',
   },
   {
     key: 'masterMemoryAndRag',
-    title: '记住我的偏好',
-    hint: '允许小鲸读写资料、提取偏好并在后台整理记忆。',
+    title: '记忆与资料',
+    hint: '模型可读写资料，记住聊天里的偏好。',
   },
   {
     key: 'masterProactiveAndNotify',
     title: '主动提醒',
-    hint: '允许读取日历和通知，整理简报并主动提醒我。',
+    hint: '模型可读取日历和通知，主动提醒你。',
   },
 ]
 
@@ -49,8 +51,16 @@ const PRESET_MASTER_FLAGS: Record<AutonomyPresetId, Record<MasterSwitchKey, bool
   },
 }
 
-function readMasterState(snapshot: CompanionQuickSettings): Record<MasterSwitchKey, boolean> {
+type MasterState = Record<MasterSwitchKey, boolean> & Pick<CompanionQuickSettings, 'partialMemory' | 'partialProactive'>
+
+function partial(state: MasterState, key: MasterSwitchKey) {
+  return key === 'masterMemoryAndRag' ? state.partialMemory : key === 'masterProactiveAndNotify' ? state.partialProactive : false
+}
+
+function readMasterState(snapshot: CompanionQuickSettings): MasterState {
   return {
+    partialMemory: snapshot.partialMemory,
+    partialProactive: snapshot.partialProactive,
     masterPetFullAccess:
       snapshot.masterPetFullAccess ?? (snapshot.bubbleMemoryAccess && snapshot.knowledgeModelAccess),
     masterMemoryAndRag:
@@ -62,107 +72,83 @@ function readMasterState(snapshot: CompanionQuickSettings): Record<MasterSwitchK
   }
 }
 
-function matchingPreset(flags: Record<MasterSwitchKey, boolean>) {
+function matchingPreset(flags: MasterState) {
+  if (flags.partialMemory || flags.partialProactive) return
   return AUTONOMY_PRESETS.find(preset =>
     MASTER_SWITCHES.every(({ key }) => PRESET_MASTER_FLAGS[preset.id][key] === flags[key]))
 }
 
 export interface WhaleAutonomyCardProps {
+  more?: () => void
+  requested?: AutonomyPresetId
+  onOpenMemory?: () => void
   onOpenOverlay?: () => void
   onOpenAccessibility?: () => void
   onOpenNotifications?: () => void
 }
 
 export function WhaleAutonomyCard({
+  more,
+  requested,
+  onOpenMemory,
   onOpenOverlay,
   onOpenAccessibility,
   onOpenNotifications,
 }: WhaleAutonomyCardProps) {
-  const [masters, setMasters] = useState<Record<MasterSwitchKey, boolean> | null>(null)
+  const en = useLanguage() === 'en'
+  const writing = useRef(false)
+  const generation = useRef(0)
+  const [masters, setMasters] = useState<MasterState | null>(null)
   const [attempt, retry] = useState(0)
   const [syncState, setSyncState] = useState<'idle' | 'saving' | 'saved' | 'error'>('idle')
-  const [voiceCfg, setVoiceCfg] = useState<WhaleVoiceConfig>({
-    configured: false,
-    baseUrl: 'https://api.siliconflow.cn/v1',
-    voice: 'diana',
-    speed: 1.05,
-    autoSpeakPet: true,
-    hasRecordPermission: false,
-  })
-  const [voiceKeyInput, setVoiceKeyInput] = useState('')
-  const [voiceStatus, setVoiceStatus] = useState('')
-  const [petSizeDp, setPetSizeDp] = useState(88)
-  const [nativeNotifOn, setNativeNotifOn] = useState(true)
-  const [floatingIslandOn, setFloatingIslandOn] = useState(false)
-  const [voiceOpen, setVoiceOpen] = useState(false)
-  const [reviewVoice, setReviewVoice] = useState(() => window.localStorage.getItem('whale.voice.review') === '1')
-
   useEffect(() => {
     let active = true
-    void Promise.resolve()
-      .then(() => runtimeBridge.getCompanionQuickSettings())
-      .then(snapshot => {
-        if (active) setMasters(readMasterState(snapshot))
-      })
-      .catch(() => { if (active) setSyncState('error') })
-    return () => { active = false }
-  }, [attempt])
-
-  useEffect(() => {
-    let active = true
-    if (runtimeBridge.companionDashboard) {
-      void runtimeBridge.companionDashboard({ operation: 'liveIslandPrefs' })
-        .then(res => {
-          if (!active || !res || typeof res !== 'object') return
-          const prefs = res as { nativeNotif?: boolean; floatingIsland?: boolean }
-          if (typeof prefs.nativeNotif === 'boolean') setNativeNotifOn(prefs.nativeNotif)
-          if (typeof prefs.floatingIsland === 'boolean') setFloatingIslandOn(prefs.floatingIsland)
+    const read = () => {
+      if (writing.current || document.hidden) return
+      const id = ++generation.current
+      void Promise.resolve()
+        .then(() => runtimeBridge.getCompanionQuickSettings())
+        .then(snapshot => {
+          if (active && id === generation.current) {
+            setMasters(readMasterState(snapshot))
+            setSyncState('idle')
+          }
         })
-        .catch(() => undefined)
+        .catch(() => {
+          if (active && id === generation.current) { setMasters(null); setSyncState('error') }
+        })
     }
-    const onIslandSync = (ev: Event) => {
-      const detail = (ev as CustomEvent<{ nativeNotif?: boolean; floatingIsland?: boolean }>).detail
-      if (!detail) return
-      if (typeof detail.nativeNotif === 'boolean') setNativeNotifOn(detail.nativeNotif)
-      if (typeof detail.floatingIsland === 'boolean') setFloatingIslandOn(detail.floatingIsland)
-    }
-    window.addEventListener('whale:live-island-prefs', onIslandSync)
+    read()
+    window.addEventListener('whale:ui-refresh', read)
+    document.addEventListener('visibilitychange', read)
     return () => {
       active = false
-      window.removeEventListener('whale:live-island-prefs', onIslandSync)
+      window.removeEventListener('whale:ui-refresh', read)
+      document.removeEventListener('visibilitychange', read)
     }
-  }, [])
-
-  useEffect(() => {
-    if (!voiceOpen) return
-    let active = true
-    if (runtimeBridge.getVoiceConfig) {
-      void runtimeBridge.getVoiceConfig()
-        .then(cfg => { if (active && cfg) setVoiceCfg(cfg) })
-        .catch(() => undefined)
-    }
-    if (runtimeBridge.getPetSize) {
-      void runtimeBridge.getPetSize()
-        .then(res => { if (active && res && typeof res.sizeDp === 'number') setPetSizeDp(res.sizeDp) })
-        .catch(() => undefined)
-    }
-    return () => { active = false }
-  }, [voiceOpen])
+  }, [attempt])
 
   // A preset is just a shortcut. Native settings may have changed independently
   // or may overlap, so a saved preset name cannot stand in for actual permissions.
   const activeAutonomy = masters && matchingPreset(masters)
 
   const applySettings = async (keys: MasterSwitchKey[], desired: Record<MasterSwitchKey, boolean>) => {
-    if (!masters || syncState === 'saving') return
+    if (!masters || writing.current) return
+    writing.current = true
+    generation.current++
     setSyncState('saving')
     try {
       let latest = masters
-      for (const key of keys) {
-        latest = readMasterState(await runtimeBridge.setCompanionQuickSetting(key, desired[key]))
+      const batch = keys.length === MASTER_SWITCHES.length && matchingPreset(desired)
+      if (batch && runtimeBridge.setCompanionPreset) {
+        latest = readMasterState(await runtimeBridge.setCompanionPreset(batch.id))
+      } else {
+        for (const key of keys) {
+          latest = readMasterState(await runtimeBridge.setCompanionQuickSetting(key, desired[key]))
+        }
       }
       setMasters(latest)
-      const matches = keys.every(key => latest[key] === desired[key])
+      const matches = keys.every(key => !partial(latest, key) && latest[key] === desired[key])
       setSyncState(matches ? 'saved' : 'error')
       if (!matches) return
       const preset = matchingPreset(latest)
@@ -177,33 +163,26 @@ export function WhaleAutonomyCard({
         setMasters(null)
       }
       setSyncState('error')
-    }
-  }
-
-  const saveVoice = async (patch: { apiKey?: string; voice?: string; autoSpeakPet?: boolean }): Promise<void> => {
-    if (!runtimeBridge.saveVoiceConfig) return
-    try {
-      const next = await runtimeBridge.saveVoiceConfig(patch)
-      setVoiceCfg(next)
-      if (patch.apiKey !== undefined) setVoiceKeyInput('')
-      setVoiceStatus(t('语音配置已保存'))
-    } catch {
-      setVoiceStatus('')
-    }
+    } finally { writing.current = false }
   }
 
   return (
-    <section className="whale-autonomy-card" aria-label={t('执行与权限模式')}>
+    <section className="whale-autonomy-card" data-compact={!!more} aria-label={t('执行与权限模式')}>
       <div className="whale-autonomy-head">
         <strong>{t('小鲸能做什么')}</strong>
         {syncState === 'saving' && <span role="status">{t('同步中…')}</span>}
-        {syncState === 'saved' && <span role="status">{t('已生效')}</span>}
+        {syncState === 'saved' && <span role="status">{Capacitor.isNativePlatform() ? t('已生效') : en ? 'Preview' : '仅预览'}</span>}
+        {more && <button type="button" className="assist-more" onClick={more}>{en ? 'More' : '更多'}<ChevronRight size={15}/></button>}
       </div>
       {!masters && (syncState === 'error'
         ? <button type="button" onClick={() => { setSyncState('idle'); retry(n => n + 1) }}>{t('权限读取失败，点此重试')}</button>
         : <p role="status">{t('正在读取权限…')}</p>)}
       {masters && <>
         {syncState === 'error' && <p role="alert">{t('上次更改未能确认，请检查开关状态。')}</p>}
+        {!more && <>
+        {requested && requested !== activeAutonomy?.id && syncState === 'idle' && <p className="whale-autonomy-desc" role="status">
+          {en ? 'Select to apply' : '点选即可应用'} · {t(shortcutNames[requested])}
+        </p>}
         <div className="whale-autonomy-pills" role="radiogroup" aria-label={t('自治模式')}>
           {AUTONOMY_PRESETS.map(preset => (
             <button
@@ -219,13 +198,16 @@ export function WhaleAutonomyCard({
             </button>
           ))}
         </div>
-        <p className="whale-autonomy-desc">{activeAutonomy ? t('更改模式会同步调整下方三个开关。') : t('已单独设置，以下方开关为准。')}</p>
+        {!activeAutonomy && <p className="whale-autonomy-desc">{t('已单独设置，以下方开关为准。')}</p>}
+        </>}
         <div className="whale-master-switches" aria-label={t('核心权限总开关')}>
           {MASTER_SWITCHES.map(item => (
             <label key={item.key} className="whale-master-row">
               <span className="whale-master-copy">
-                <strong>{t(item.title)}</strong>
-                <small>{t(item.hint)}</small>
+                <strong>{t(item.title)}{partial(masters, item.key) && <em>{en ? 'Partial' : '部分开启'}</em>}</strong>
+                <small>{partial(masters, item.key)
+                  ? (en ? 'Some features are active. Turn off to disable the group.' : '已单独设置，关闭可停用整组。')
+                  : t(item.hint)}</small>
               </span>
               <input
                 type="checkbox"
@@ -238,111 +220,14 @@ export function WhaleAutonomyCard({
           ))}
         </div>
       </>}
-      <details className="whale-voice-box whale-collapsible">
-        <summary>{t('任务进度显示')}</summary>
-        <div className="whale-island-quickbar" aria-label={t('灵动岛与实况通知')}>
-          <div className="whale-island-quickbar-label">
-            <strong>{t('灵动岛与实况进度')}</strong>
-            <small>{t('任务运行时自动弹出，可分别开关')}</small>
-          </div>
-          <div className="whale-island-quickbar-chips">
-            <button
-              type="button"
-              className={'whale-island-chip' + (nativeNotifOn ? ' is-on' : '')}
-              aria-pressed={nativeNotifOn}
-              onClick={() => {
-                const next = !nativeNotifOn
-                setNativeNotifOn(next)
-                window.dispatchEvent(new CustomEvent('whale:live-island-prefs', { detail: { nativeNotif: next } }))
-                void runtimeBridge.companionDashboard?.({ operation: 'liveIslandPrefs', nativeNotif: next }).catch(() => undefined)
-              }}
-            >
-              {nativeNotifOn ? '● ' : '○ '}{t('系统实况通知')}
-            </button>
-            <button
-              type="button"
-              className={'whale-island-chip' + (floatingIslandOn ? ' is-on' : '')}
-              aria-pressed={floatingIslandOn}
-              onClick={() => {
-                const next = !floatingIslandOn
-                setFloatingIslandOn(next)
-                window.dispatchEvent(new CustomEvent('whale:live-island-prefs', { detail: { floatingIsland: next } }))
-                void runtimeBridge.companionDashboard?.({ operation: 'liveIslandPrefs', floatingIsland: next }).catch(() => undefined)
-              }}
-            >
-              {floatingIslandOn ? '● ' : '○ '}{t('自绘顶部岛')}
-            </button>
-          </div>
-        </div>
-      </details>
-
-      <details className="whale-voice-box whale-collapsible" onToggle={event => setVoiceOpen(event.currentTarget.open)}>
-        <summary>{t('语音和桌宠大小')}</summary>
-        <div className="tide-voice-options">
-          {voiceStatus && <span role="status">{voiceStatus}</span>}
-          <label className="review-voice">
-            <input type="checkbox" checked={reviewVoice} onChange={event => {
-              try {
-                localStorage.setItem('whale.voice.review', event.target.checked ? '1' : '0')
-                setReviewVoice(event.target.checked)
-              } catch {
-                setVoiceStatus(t('未能保存，请重试'))
-              }
-            }}/>
-            {t('语音转写后先编辑')}
-          </label>
-          <div className="whale-size-slider-row">
-            <small>44</small>
-            <input
-              type="range"
-              min={44}
-              max={160}
-              step={1}
-              value={petSizeDp}
-              aria-label={t('桌宠大小无级调节')}
-              onChange={e => {
-                const next = Number(e.target.value)
-                setPetSizeDp(next)
-                void runtimeBridge.setPetSize?.(next).catch(() => undefined)
-              }}
-            />
-            <small>160</small>
-          </div>
-          <div className="whale-voice-row">
-            <input
-              type="password"
-              value={voiceKeyInput}
-              placeholder={t('硅基流动 API Key（免费听 + 拟人说）')}
-              onChange={e => setVoiceKeyInput(e.target.value)}
-            />
-            <button
-              type="button"
-              className="whale-perm-chip"
-              disabled={!voiceKeyInput.trim()}
-              onClick={() => { void saveVoice({ apiKey: voiceKeyInput.trim() }) }}
-            >
-              {t('保存语音 Key')}
-            </button>
-          </div>
-          <div className="whale-voice-row">
-            <button
-              type="button"
-              className="whale-perm-chip"
-              onClick={() => {
-                void runtimeBridge.requestRecordAudioPermission?.().then(res => {
-                  if (res?.granted) setVoiceCfg(prev => ({ ...prev, hasRecordPermission: true }))
-                })
-              }}
-            >
-              <Mic size={13} aria-hidden="true" />
-              {voiceCfg.hasRecordPermission ? t('麦克风已授权') : t('授予麦克风权限')}
-            </button>
-          </div>
-        </div>
-      </details>
-
-      {(onOpenOverlay || onOpenAccessibility || onOpenNotifications) && (
+      {!more && <>
+      <TaskProgressOptions/>
+      <VoiceOptions/>
+      {(onOpenOverlay || onOpenAccessibility || onOpenNotifications || onOpenMemory) && (
         <div className="whale-perm-shortcuts" aria-label={t('系统权限快捷授权')}>
+          {onOpenMemory && <button type="button" className="whale-perm-chip" onClick={onOpenMemory}>
+            <BookOpen size={14}/>{t('打开记忆')}
+          </button>}
           {onOpenOverlay && (
             <button type="button" className="whale-perm-chip" onClick={onOpenOverlay}>
               <Sparkles size={13} aria-hidden="true" />
@@ -363,6 +248,7 @@ export function WhaleAutonomyCard({
           )}
         </div>
       )}
+      </>}
     </section>
   )
 }

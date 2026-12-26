@@ -470,6 +470,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [savingLocal, setSavingLocal] = useState(false)
   const [workspaceOpen, setWorkspaceOpen] = useState(false)
   const [nickname, setNickname] = useState(readName)
+  useEffect(() => { if (isVisible) setNickname(readName()) }, [isVisible])
   const [detailsOpen, setDetailsOpen] = useState(false)
   const [managing, setManaging] = useState(false)
   useEffect(() => {

@@ -119,13 +119,3 @@ export function Details({ row, now, edit, submit, busy, chat, more }: {
     {!task && !reminder && <button className="tide-cta" onClick={chat}>{en ? 'Review in chat' : '回到对话查看'}<ChevronRight size={18}/></button>}
   </div>
 }
-
-export function NameForm({ value, save }: { value: string; save: (value: string) => void }) {
-  const en = useLanguage() === 'en'
-  const [name, setName] = useState(value)
-  return <form className="tide-form" onSubmit={event => { event.preventDefault(); save(name.trim()) }}>
-    <label>{en ? 'What should I call you?' : '希望小鲸怎么称呼你？'}<input data-focus maxLength={14} value={name} onChange={event => setName(event.target.value)} placeholder={en ? 'Your name' : '你的昵称'}/></label>
-    <p>{en ? 'For greetings on this device. Leave blank to remove.' : '只用于本机问候，留空就可以取消。'}</p>
-    <button className="tide-cta">{en ? 'Save' : '保存称呼'}</button>
-  </form>
-}

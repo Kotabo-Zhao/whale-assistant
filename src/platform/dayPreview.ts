@@ -1,4 +1,38 @@
-import type { RuntimeBridge } from './types'
+import type { CompanionQuickSettings, RuntimeBridge } from './types'
+
+/** These switches are private to a browser tab, never system permissions. */
+export function previewControls(): Pick<RuntimeBridge, 'getCompanionQuickSettings' | 'setCompanionQuickSetting' | 'setCompanionPreset'> {
+  const state: CompanionQuickSettings = {
+    memoryEnabled: false, bubbleMemoryAccess: false, notificationBubbles: false, candidateNotifications: false,
+    notificationCapture: false, knowledgeModelAccess: false, knowledgeModelWrite: false, contextFollowup: false,
+    notificationMemorySuggestions: false, automaticNotificationMemory: false, automaticUsageMemory: false,
+    automaticAssistantMemory: false, reminders: false, quietHoursEnabled: false, masterPetFullAccess: true,
+  }
+  const read = () => ({
+    ...state,
+    masterMemoryAndRag: state.memoryEnabled && state.bubbleMemoryAccess && state.knowledgeModelAccess &&
+      state.knowledgeModelWrite && state.automaticAssistantMemory,
+    masterProactiveAndNotify: state.notificationCapture && state.notificationBubbles && state.reminders && state.contextFollowup,
+  })
+  const write = (key: keyof CompanionQuickSettings, value: boolean) => {
+    if (key === 'masterMemoryAndRag') {
+      state.memoryEnabled = state.bubbleMemoryAccess = state.knowledgeModelAccess = state.knowledgeModelWrite = state.automaticAssistantMemory = value
+      if (!value) state.automaticNotificationMemory = state.automaticUsageMemory = state.notificationMemorySuggestions = false
+    } else if (key === 'masterProactiveAndNotify') {
+      state.notificationCapture = state.notificationBubbles = state.candidateNotifications = state.contextFollowup = state.reminders = value
+    } else state[key] = value
+    return read()
+  }
+  return {
+    getCompanionQuickSettings: () => Promise.resolve(read()),
+    setCompanionQuickSetting: (key, value) => Promise.resolve(write(key, value)),
+    setCompanionPreset: preset => {
+      write('masterPetFullAccess', preset !== 'strict')
+      write('masterMemoryAndRag', preset !== 'strict')
+      return Promise.resolve(write('masterProactiveAndNotify', preset === 'fluent'))
+    },
+  }
+}
 
 /** Tab-local design preview, no credentials, native access, background jobs, or device notifications. */
 export function dayPreview(): RuntimeBridge['companionDashboard'] {
@@ -6,11 +40,17 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
   const reminders: PreviewRow[] = []
   const notes: PreviewRow[] = []
   let quietStart = 1320, quietEnd = 480
+  const island = { floatingIsland: false, nativeNotif: true }
   const item = (row: PreviewRow) => ({ ...row, title: row.text, nextAt: row.at, state: 'scheduled', review: JSON.stringify(row), _review: JSON.stringify(row) })
   const respond = (request: Record<string, unknown>): Record<string, unknown> => {
     const op = typeof request.operation === 'string' ? request.operation : ''
     const text = typeof request.text === 'string' ? request.text.trim() : ''
     const query = typeof request.query === 'string' ? request.query : ''
+    if (op === 'liveIslandPrefs') {
+      if (typeof request.nativeNotif === 'boolean') island.nativeNotif = request.nativeNotif
+      if (typeof request.floatingIsland === 'boolean') island.floatingIsland = request.floatingIsland
+      return { ok: true, ...island }
+    }
     if (op === 'reminderHealth') return { notificationStatus: 'PREVIEW' }
     if (op === 'quietHoursSet' && typeof request.start === 'number' && typeof request.end === 'number') {
       quietStart = request.start

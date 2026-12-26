@@ -85,6 +85,16 @@ describe('WhaleAutonomyCard', () => {
     expect(mockSet).toHaveBeenCalledTimes(1)
   })
 
+  it('identifies partial settings without changing them on load', async () => {
+    mockGet.mockResolvedValueOnce({ ...baseSnapshot, partialMemory: true, automaticAssistantMemory: false })
+    render(<WhaleAutonomyCard/>)
+    expect(await screen.findByText('部分开启')).toBeVisible()
+    expect(screen.queryByRole('radio', { checked: true })).toBeNull()
+    expect(mockSet).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('switch', { name: /记忆与资料/ }))
+    await waitFor(() => expect(mockSet).toHaveBeenCalledWith('masterMemoryAndRag', false))
+  })
+
   it('does not suggest any grants when permission lookup fails and retries without writing', async () => {
     mockGet.mockRejectedValueOnce(new Error('offline'))
     render(<WhaleAutonomyCard />)

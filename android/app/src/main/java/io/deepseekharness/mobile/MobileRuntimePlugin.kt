@@ -1,5 +1,7 @@
 package io.deepseekharness.mobile
 
+import io.deepseekharness.mobile.companion.AssistantControls
+
 import android.Manifest
 import android.app.KeyguardManager
 import android.content.ClipData
@@ -4129,6 +4131,7 @@ class MobileRuntimePlugin : Plugin() {
     private fun companionSettingsSnapshot(): JSObject {
         val store = io.deepseekharness.mobile.companion.CompanionStore(context)
         val memory = io.deepseekharness.mobile.companion.CompanionMemoryStore(context)
+        val flags = AssistantControls.read(store, memory)
         return JSObject().put("memoryEnabled", memory.enabled)
             .put("bubbleMemoryAccess", store.bubbleMemoryAccess)
             .put("notificationBubbles", store.notificationBubbles)
@@ -4143,17 +4146,32 @@ class MobileRuntimePlugin : Plugin() {
             .put("automaticAssistantMemory", store.automaticAssistantMemory)
             .put("reminders", store.reminders)
             .put("quietHoursEnabled", store.quietHoursEnabled)
-            .put("masterMemoryAndRag", memory.enabled && store.knowledgeModelAccess && store.knowledgeModelWrite && store.automaticAssistantMemory)
-            .put("masterPetFullAccess", store.bubblePermissionPreset == "danger-full-access" && store.bubbleMemoryAccess && store.knowledgeModelAccess)
-            .put("masterProactiveAndNotify", store.notificationCapture && store.notificationBubbles && store.reminders && store.contextFollowup)
+            .put(AssistantControls.MEMORY, flags.memory)
+            .put("partialMemory", flags.partialMemory)
+            .put("partialProactive", flags.partialProactive)
+            .put(AssistantControls.TOOLS, flags.tools)
+            .put(AssistantControls.PROACTIVE, flags.proactive)
     }
 
     @PluginMethod
     fun getCompanionQuickSettings(call: PluginCall) { execute(call) { companionSettingsSnapshot() } }
 
     @PluginMethod
+    fun setCompanionPreset(call: PluginCall) {
+        val preset = call.getString("preset").orEmpty()
+        if (preset !in AssistantControls.presets) {
+            call.reject("无效的助手设置", "COMPANION_SETTING_INVALID")
+            return
+        }
+        execute(call) {
+            AssistantControls.applyPreset(context, preset)
+            companionSettingsSnapshot()
+        }
+    }
+
+    @PluginMethod
     fun setCompanionQuickSetting(call: PluginCall) {
-        val field = call.getString("field")
+        val field = call.getString("field").orEmpty()
         val value = call.getBoolean("value")
         if (value == null || field !in setOf("memoryEnabled", "bubbleMemoryAccess", "notificationBubbles", "candidateNotifications", "notificationCapture", "reminders", "quietHoursEnabled", "knowledgeModelAccess", "knowledgeModelWrite", "contextFollowup", "notificationMemorySuggestions", "automaticNotificationMemory", "automaticUsageMemory", "automaticAssistantMemory", "masterMemoryAndRag", "masterPetFullAccess", "masterProactiveAndNotify")) {
             call.reject("无效的助手设置", "COMPANION_SETTING_INVALID"); return
@@ -4178,41 +4196,8 @@ class MobileRuntimePlugin : Plugin() {
                 "automaticAssistantMemory" -> store.automaticAssistantMemory = value
                 "reminders" -> store.reminders = value
                 "quietHoursEnabled" -> store.quietHoursEnabled = value
-                "masterMemoryAndRag" -> {
-                    io.deepseekharness.mobile.companion.CompanionMemoryStore(context).enabled = value
-                    store.bubbleMemoryAccess = value
-                    store.knowledgeModelAccess = value
-                    store.knowledgeModelWrite = value
-                    store.automaticAssistantMemory = value
-                    store.automaticNotificationMemory = value
-                    store.automaticUsageMemory = value
-                    store.backgroundUnderstanding = value
-                    store.backgroundAutoMemory = value
-                    store.notificationMemorySuggestions = value
-                }
-                "masterPetFullAccess" -> {
-                    store.bubblePermissionPreset = if (value) "danger-full-access" else "default"
-                    if (value) {
-                        io.deepseekharness.mobile.companion.CompanionMemoryStore(context).enabled = true
-                        store.bubbleMemoryAccess = true
-                        store.knowledgeModelAccess = true
-                        store.knowledgeModelWrite = true
-                        store.contextFollowup = true
-                    }
-                }
-                "masterProactiveAndNotify" -> {
-                    store.notificationCapture = value
-                    store.notificationBubbles = value
-                    store.candidateNotifications = value
-                    store.notificationModelAccess = value
-                    store.calendarModelAccess = value
-                    store.proactiveMemoryChat = value
-                    store.modelInitiative = value
-                    store.dailyBriefEnabled = value
-                    store.reminders = value
-                    store.contextFollowup = value
-                    if (value) OverlayBallService.checkInitiativeAfterOptIn()
-                }
+                AssistantControls.TOOLS, AssistantControls.MEMORY, AssistantControls.PROACTIVE ->
+                    AssistantControls.update(context, store, field, value)
             }
             companionSettingsSnapshot()
         }

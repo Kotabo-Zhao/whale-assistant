@@ -1,0 +1,93 @@
+/* Personal settings share the chat palette, spacing and touch targets. */
+#root .classic-shell .account-workspace {
+  width:min(100%,760px); margin-inline:auto; display:flex; flex-direction:column;
+  padding-inline:clamp(2px, 1.5vw, 12px); gap:12px; color:var(--t-ink); font-family:var(--t-font);
+}
+#root .classic-shell .account-workspace > * { flex-shrink:0; }
+#root .classic-shell .account-workspace .account-sections {
+  grid-template-columns:repeat(4,minmax(0,1fr)); gap:3px; padding:4px; margin:0;
+  border:0; border-radius:16px; background:color-mix(in srgb,var(--t-mid) 8%,transparent);
+}
+#root .classic-shell .account-workspace .account-sections[data-advanced=true] {
+  grid-template-columns:repeat(3,minmax(0,1fr));
+}
+#root .classic-shell .account-workspace .account-group-toggle {
+  padding:4px 2px; min-height:40px; border:0; border-radius:12px; color:var(--t-mid); background:none; box-shadow:none;
+}
+#root .classic-shell .account-workspace .account-group-toggle strong {
+  color:inherit; font:600 clamp(12px,3.5vw,14px)/1.4 var(--t-font);
+}
+#root .classic-shell .account-workspace .account-group-toggle[aria-expanded=true] {
+  color:var(--t-accent); background:var(--t-card); box-shadow:var(--t-shadow);
+}
+#root .classic-shell .account-workspace .management-list:not([hidden]),
+#root .classic-shell .account-workspace .whale-autonomy-card {
+  margin:0; padding:0 16px; border:0; border-radius:20px; box-shadow:var(--t-shadow);
+  background:var(--t-card); color:var(--t-ink); overflow:hidden; gap:0;
+}
+#root .classic-shell .account-workspace .management-row {
+  display:flex; align-items:center; gap:12px; width:100%; min-height:56px !important; padding:9px 0 !important;
+  box-shadow:none; background:none; border:0; border-radius:0; color:var(--t-ink);
+}
+#root .classic-shell .account-workspace .management-row + .management-row {
+  border-top:1px solid var(--t-line);
+}
+#root .classic-shell .account-workspace .management-icon {
+  width:32px; height:32px; border-radius:11px; color:var(--t-accent); background:var(--t-dew);
+}
+#root .classic-shell .account-workspace .management-row > svg { color:var(--t-fade); flex:none; }
+#root .classic-shell .account-workspace .management-copy { flex:1; min-width:0; text-align:start; }
+#root .classic-shell .account-workspace :is(.management-copy,.whale-master-copy) strong {
+  color:var(--t-ink); font:600 15px/1.45 var(--t-font);
+}
+#root .classic-shell .account-workspace .personal-name .management-copy {
+  flex-direction:row !important; align-items:center; justify-content:space-between !important; gap:8px;
+}
+#root .classic-shell .account-workspace .personal-name .management-copy span {
+  max-width:54%; overflow-wrap:anywhere; text-align:end; font:500 14px/1.45 var(--t-font); color:var(--t-mid);
+}
+#root .classic-shell .settings-directory[data-general=true] .management-copy small {
+  position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%);
+}
+#root .classic-shell .whale-autonomy-card[data-compact=true] .whale-autonomy-head {
+  min-height:52px; display:flex; flex-wrap:wrap; justify-content:flex-start; gap:4px;
+}
+#root .classic-shell .whale-autonomy-head strong { font:650 16px/1.5 var(--t-font); color:var(--t-ink); }
+#root .classic-shell .whale-autonomy-head .assist-more {
+  margin-inline-start:auto; display:inline-flex; min-height:44px; align-items:center; gap:3px;
+  color:var(--t-accent); background:transparent; padding:0 0 0 5px; border:0; cursor:pointer;
+  font:550 14px/1.4 var(--t-font);
+}
+#root .classic-shell .account-workspace .whale-master-switches { border:0; }
+#root .classic-shell .whale-autonomy-card[data-compact=true] .whale-master-row {
+  min-height:60px; padding:12px 0; background:none; border:0; border-top:1px solid var(--t-line);
+}
+#root .classic-shell .account-workspace .whale-master-copy small {
+  color:var(--t-mid); font:400 12.5px/1.55 var(--t-font);
+}
+#root .classic-shell .service-preferences .whale-autonomy-card {
+  gap:12px; padding:16px;
+}
+#root .classic-shell .whale-master-copy em {
+  margin-inline-start:8px; font:500 12px/1.4 var(--t-font); color:var(--t-accent);
+}
+#root .classic-shell .whale-master-row input[role=switch] {
+  appearance:none; flex:none; position:relative; width:44px; height:26px; margin:0;
+  border:0; border-radius:20px; cursor:pointer; background:color-mix(in srgb,var(--t-mid) 48%,var(--t-paper));
+  transition:background-color .15s ease;
+}
+#root .classic-shell .whale-master-row input[role=switch]::before {
+  content:""; position:absolute; left:3px; top:3px; width:20px; height:20px; border-radius:50%; background:white;
+  box-shadow:0 1px 4px #0003; transition:transform .15s ease;
+}
+#root .classic-shell .whale-master-row input[role=switch]:checked { background:var(--t-cta); }
+#root .classic-shell .whale-master-row input[role=switch]:checked::before { transform:translateX(18px); }
+#root .classic-shell .whale-master-row input[role=switch]:disabled { opacity:.6; }
+#root .classic-shell .whale-autonomy-pill { white-space:normal; overflow-wrap:anywhere; min-height:42px; }
+@media (min-width:620px) {
+  #root .classic-shell .account-workspace .account-sections[data-advanced=true] { grid-template-columns:repeat(6,minmax(0,1fr)); }
+}
+@media (prefers-reduced-motion: reduce) {
+  #root .classic-shell .whale-master-row input[role=switch],
+  #root .classic-shell .whale-master-row input[role=switch]::before { transition:none; }
+}
