@@ -36,13 +36,11 @@ export const DEFAULT_ACCENT_MODE: AccentMode = 'ocean'
 const ACCENT_MODES: readonly AccentMode[] = ['ocean', 'mint', 'amber', 'rose']
 
 /**
- * theme-color 与各自主题的页面背景取同一个值，否则 Android 状态栏会和页面顶部
- * 拼出一条明显的色带。深色沿用 index.html 里原有的 #111315（不借改主题顺手
- * 改掉状态栏观感），浅色取浅色背景 --bg。
+ * CSS 载入前使用简洁版的页面底色。主题就绪后，状态栏再跟随实际的 --bg。
  */
 export const THEME_COLORS: Readonly<Record<ResolvedTheme, string>> = {
-  light: '#f3f5f8',
-  dark: '#111315',
+  light: '#f8f8f5',
+  dark: '#111214',
 }
 
 const THEME_EVENT = 'dsh-theme-change'
@@ -235,14 +233,15 @@ export function clearCustomAccentColor(): void {
  */
 export type InterfaceStyle = 'simple' | 'cute' | 'phantom' | 'pixel'
 const STYLE_KEY = 'whale-interface-style'
+const DEFAULT_STYLE: InterfaceStyle = 'simple'
+function savedStyle(value: string | undefined | null): InterfaceStyle | undefined {
+  if (value === 'usagi') return 'phantom'
+  if (value === 'simple' || value === 'cute' || value === 'phantom' || value === 'pixel') return value
+}
 export function readInterfaceStyle(): InterfaceStyle {
   try {
-    const v = localStorage.getItem(STYLE_KEY)
-    if (v === 'simple') return 'simple'
-    if (v === 'phantom' || v === 'usagi') return 'phantom'
-    if (v === 'pixel') return 'pixel'
-    return 'cute'
-  } catch { return 'cute' }
+    return savedStyle(localStorage.getItem(STYLE_KEY)) ?? DEFAULT_STYLE
+  } catch { return DEFAULT_STYLE }
 }
 export function saveInterfaceStyle(value: InterfaceStyle) {
   localStorage.setItem(STYLE_KEY, value)
@@ -258,15 +257,16 @@ export function saveInterfaceStyle(value: InterfaceStyle) {
 export async function initializeAppearance() {
   applyTheme(readThemeMode(), false)
   try {
-    const missing = (key: string) => window.localStorage.getItem(key) === null
+    const missing = (key: string) => key === STYLE_KEY
+      ? !savedStyle(window.localStorage.getItem(key))
+      : window.localStorage.getItem(key) === null
     if (missing(THEME_STORAGE_KEY) || missing(STYLE_KEY)) {
       const saved = await runtimeBridge.getAppTheme()
       if (missing(THEME_STORAGE_KEY) && isThemeMode(saved.mode)) {
         window.localStorage.setItem(THEME_STORAGE_KEY, saved.mode)
       }
-      if (missing(STYLE_KEY) && saved.style && ['simple', 'cute', 'phantom', 'pixel'].includes(saved.style)) {
-        window.localStorage.setItem(STYLE_KEY, saved.style)
-      }
+      const style = savedStyle(saved.style)
+      if (style && missing(STYLE_KEY)) window.localStorage.setItem(STYLE_KEY, style)
     }
     applyTheme(readThemeMode())
     window.dispatchEvent(new Event(THEME_EVENT))
@@ -362,5 +362,5 @@ export function useResolvedTheme(): ResolvedTheme {
 }
 
 export function useInterfaceStyle(): InterfaceStyle {
-  return useSyncExternalStore(subscribe, readInterfaceStyle, () => 'cute')
+  return useSyncExternalStore(subscribe, readInterfaceStyle, () => DEFAULT_STYLE)
 }

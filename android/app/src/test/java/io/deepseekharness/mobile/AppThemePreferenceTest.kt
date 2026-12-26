@@ -13,6 +13,17 @@ import org.junit.Test
  */
 class AppThemePreferenceTest {
     @Test
+    fun freshProfileUsesSimpleAndExistingStylesArePreserved() {
+        assertEquals("simple", AppThemePreference.DEFAULT_STYLE)
+        for (style in listOf("simple", "cute", "phantom", "pixel")) {
+            assertEquals(style, AppThemePreference.normalizeStyle(style))
+        }
+        assertEquals("phantom", AppThemePreference.normalizeStyle("usagi"))
+        assertEquals(null, AppThemePreference.normalizeStyle(null))
+        assertEquals(null, AppThemePreference.normalizeStyle("missing"))
+    }
+
+    @Test
     fun `显式选择不跟随系统`() {
         assertTrue(AppThemePreference.isDark(AppThemePreference.MODE_DARK, systemNight = false))
         assertTrue(AppThemePreference.isDark(AppThemePreference.MODE_DARK, systemNight = true))
@@ -37,7 +48,7 @@ class AppThemePreferenceTest {
     @Test
     fun `深浅两套底色与 Web 侧的 --bg 取值一致`() {
         // 取值写错会在状态栏与页面之间露出一条色带，因此把数值本身钉住。
-        assertEquals(0xFF0B1220.toInt(), AppThemePreference.DARK_BAR_COLOR)
-        assertEquals(0xFFF3F7FC.toInt(), AppThemePreference.LIGHT_BAR_COLOR)
+        assertEquals("#111214", WhaleDesign.simpleColors(dark = true).first())
+        assertEquals("#f8f8f5", WhaleDesign.simpleColors(dark = false).first())
     }
 }

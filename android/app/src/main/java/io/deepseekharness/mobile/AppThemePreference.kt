@@ -33,11 +33,29 @@ internal object AppThemePreference {
 
     private val MODES = setOf(MODE_SYSTEM, MODE_LIGHT, MODE_DARK)
 
-    /** 深色状态栏底色：与 `values/colors.xml` 及 Web 侧深色 `--bg` 同一取值。 */
-    const val DARK_BAR_COLOR = 0xFF0B1220.toInt()
+    const val DEFAULT_STYLE = "simple"
 
-    /** 浅色状态栏底色：与 Web 侧浅色 `--bg` 同一取值，避免状态栏与页面之间出现色带。 */
-    const val LIGHT_BAR_COLOR = 0xFFF3F7FC.toInt()
+    fun normalizeStyle(style: String?): String? = when (style) {
+        "simple", "cute", "phantom", "pixel" -> style
+        "usagi" -> "phantom"
+        else -> null
+    }
+
+    // A missing preference must stay distinguishable from an explicit choice during WebView restore.
+    fun savedStyle(context: Context): String? = normalizeStyle(
+        context.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).getString("style", null),
+    )
+
+    fun interfaceStyle(context: Context): String = try {
+        savedStyle(context) ?: DEFAULT_STYLE
+    } catch (_: ClassCastException) {
+        DEFAULT_STYLE
+    }
+
+    fun saveStyle(context: Context, value: String) {
+        val style = requireNotNull(normalizeStyle(value)) { "不支持的界面风格" }
+        context.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).edit().putString("style", style).apply()
+    }
 
     /** 保存主题模式；非法值直接拒绝（调用方必须给出受控取值，不做「猜一个」）。 */
     fun save(context: Context, mode: String): Boolean {
@@ -101,15 +119,18 @@ internal object AppThemePreference {
     fun applySafely(activity: Activity, backgroundColor: Int? = null) {
         if (activity.isFinishing || activity.isDestroyed) return
         runCatching {
-            val dark = isDark(current(activity), systemNight(activity))
-            activity.theme.applyStyle(WhaleDesign.of(activity).nativeStyle,true)
+            val design = WhaleDesign.of(activity)
+            val dark = design.dark
+            activity.theme.applyStyle(design.nativeStyle, true)
             val window = activity.window
-            val color = backgroundColor ?: WhaleDesign.of(activity).canvas
+            val color = backgroundColor ?: design.canvas
             activity.findViewById<android.view.View>(android.R.id.content)?.setBackgroundColor(color)
+            // The transparent WebView starts painting before the JS bundle is ready.
+            if (activity is MainActivity) activity.bridge?.webView?.setBackgroundColor(color)
             @Suppress("DEPRECATION")
             window.statusBarColor = color
             @Suppress("DEPRECATION")
-            window.navigationBarColor = if (backgroundColor != null) color else WhaleDesign.of(activity).surface
+            window.navigationBarColor = if (backgroundColor != null) color else design.surface
             runCatching {
                 WindowInsetsControllerCompat(window, window.decorView).apply {
                     isAppearanceLightStatusBars = !dark

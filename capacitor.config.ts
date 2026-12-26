@@ -10,7 +10,8 @@ const config: CapacitorConfig = {
   },
   android: {
     allowMixedContent: false,
-    backgroundColor: '#111315',
+    // MainActivity applies the selected palette before the first WebView frame.
+    backgroundColor: '#f8f8f5',
     /*
      * 必须保持 false（Capacitor 的默认值）：开启后 `CapacitorWebView.onCreateInputConnection`
      * 会改用 `BaseInputConnection`，那是系统提供的最小实现，**不参与剪贴板事务**——

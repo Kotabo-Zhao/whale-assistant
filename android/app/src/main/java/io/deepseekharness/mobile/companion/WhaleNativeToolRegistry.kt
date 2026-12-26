@@ -1143,9 +1143,9 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val accent = args.str("accent", "").trim().lowercase()
                     val reduceMotionRaw = args.str("reduceMotion", "").trim().lowercase()
                     val payload = JSONObject().put("action", "appearance")
-                    val normStyle = if (style == "usagi") "phantom" else style
-                    if (normStyle in setOf("simple", "cute", "phantom", "pixel")) {
-                        app.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).edit().putString("style", normStyle).apply()
+                    val normStyle = AppThemePreference.normalizeStyle(style)
+                    if (normStyle != null) {
+                        AppThemePreference.saveStyle(app, normStyle)
                         runCatching { io.deepseekharness.mobile.OverlayBallService.refreshAppearance() }
                         payload.put("style", normStyle)
                     }
@@ -1175,7 +1175,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_app_settings_get" -> {
                     val store = CompanionStore(app)
                     val flags = AssistantControls.read(store, CompanionMemoryStore(app))
-                    val style = app.getSharedPreferences("whale-interface", Context.MODE_PRIVATE).getString("style", "cute")
+                    val style = AppThemePreference.interfaceStyle(app)
                     val petPrefs = OverlayBallPreferences.from(app)
                     val state = JSONObject()
                         .put("style", style)

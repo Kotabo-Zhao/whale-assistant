@@ -22,7 +22,7 @@ internal object WhaleMotion {
     private val pixelCurve = PathInterpolator(0.2f, 1f, 0.2f, 1f)
 
     private fun styleOf(context: Context): String =
-        context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+        AppThemePreference.interfaceStyle(context)
 
     fun enabled(context: Context? = null): Boolean {
         if (!ValueAnimator.areAnimatorsEnabled()) return false

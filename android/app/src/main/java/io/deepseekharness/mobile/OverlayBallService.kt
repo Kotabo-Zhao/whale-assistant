@@ -1051,7 +1051,7 @@ class OverlayBallService : Service() {
         askPromptDialog = null
 
         val dp = resources.displayMetrics.density
-        val style = getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+        val style = AppThemePreference.interfaceStyle(this)
         val dark = AppThemePreference.isDark(AppThemePreference.current(this), AppThemePreference.systemNight(this))
 
         // 4-World Native Floating Card Palette (simple = Editorial, cute = Pokémon Rotom Pokédex, phantom = Persona 5, pixel = Final Fantasy)
@@ -1072,20 +1072,21 @@ class OverlayBallService : Service() {
 
         when (style) {
             "simple" -> {
-                cardBg = if (dark) 0xF51C1C1E.toInt() else 0xF8FFFFFF.toInt()
-                cardStroke = if (dark) 0x7A545458.toInt() else 0x383C3C43.toInt()
+                val design = WhaleDesign.of(this)
+                cardBg = design.surface
+                cardStroke = design.line
                 cardStrokePx = (0.75f * dp).toInt().coerceAtLeast(1)
                 cardRadiusDp = 14f
-                titleColor = if (dark) 0xFFFFFFFF.toInt() else 0xFF1C1C1E.toInt()
-                bodyColor = if (dark) 0xFFEBEBF5.toInt() else 0xFF3A3A3C.toInt()
-                optBg = if (dark) 0xFF2C2C2E.toInt() else 0xFFF2F2F7.toInt()
-                optStroke = if (dark) 0x66545458.toInt() else 0x2E3C3C43.toInt()
-                optText = if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
+                titleColor = design.ink
+                bodyColor = design.ink
+                optBg = design.raised
+                optStroke = design.line
+                optText = design.accent
                 optRadiusDp = 10f
-                inputBg = if (dark) 0xFF2C2C2E.toInt() else 0xFFF2F2F7.toInt()
-                sendBg = if (dark) 0xFF0A84FF.toInt() else 0xFF007AFF.toInt()
-                sendText = 0xFFFFFFFF.toInt()
-                mutedText = 0xFF8E8E93.toInt()
+                inputBg = design.raised
+                sendBg = design.accent
+                sendText = design.onAccent
+                mutedText = design.muted
             }
             "pixel" -> {
                 cardBg = if (dark) 0xFA0E1A4A.toInt() else 0xFCFBF7EC.toInt()
@@ -1608,7 +1609,7 @@ class OverlayBallService : Service() {
         val generation = ++avatarGeneration
         avatarExecutor.execute {
             val next = runCatching {
-                val curStyle = getSharedPreferences("whale-interface",0).getString("style","cute")
+                val curStyle = AppThemePreference.interfaceStyle(this)
                 io.deepseekharness.mobile.overlay.CompanionPetDrawable(resources,size,avatarExecutor,hintHandler,curStyle=="pixel")
             }.onFailure {
                 android.util.Log.w("WhalePet", "Failed to load companion avatar (size=$size)", it)
@@ -3105,7 +3106,7 @@ class OverlayBallService : Service() {
                 }
             }
         }
-        val curStyle = getSharedPreferences("whale-interface", 0).getString("style", "cute")
+        val curStyle = AppThemePreference.interfaceStyle(this)
         val wantPixel = curStyle == "pixel"
         val curView = ballView
         if (curView != null && ballAttached && petDrawable?.isPixelTheme != wantPixel) {

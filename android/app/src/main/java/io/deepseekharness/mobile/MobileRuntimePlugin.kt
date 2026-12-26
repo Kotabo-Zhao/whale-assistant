@@ -469,13 +469,9 @@ class MobileRuntimePlugin : Plugin() {
     @PluginMethod
     fun getAppTheme(call: PluginCall) {
         try {
-            val saved = context.getSharedPreferences("whale-interface", 0).getString("style", null)
             val result = JSObject()
             result.put("mode", AppThemePreference.current(context))
-            when (saved) {
-                "usagi" -> result.put("style", "phantom")
-                "simple", "cute", "phantom", "pixel" -> result.put("style", saved)
-            }
+            AppThemePreference.savedStyle(context)?.let { result.put("style", it) }
             call.resolve(result)
         } catch (_: RuntimeException) {
             call.reject("读取外观失败", "THEME_READ_FAILED")
@@ -493,12 +489,7 @@ class MobileRuntimePlugin : Plugin() {
             return
         }
         val saved = try {
-            val rawStyle = call.getString("style")
-            if (rawStyle != null) {
-                val style = if (rawStyle == "usagi") "phantom" else rawStyle
-                require(style == "simple" || style == "cute" || style == "phantom" || style == "pixel")
-                context.getSharedPreferences("whale-interface", 0).edit().putString("style", style).apply()
-            }
+            call.getString("style")?.let { AppThemePreference.saveStyle(context, it) }
             val saved = AppThemePreference.save(context, mode)
             if (saved) {
                 DeviceControlState.refreshIndicator(context)

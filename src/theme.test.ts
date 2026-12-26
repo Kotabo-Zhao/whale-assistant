@@ -260,6 +260,16 @@ describe('index.html 首帧脚本与主题模块一致', () => {
     expect(properties.map(name => document.documentElement.style.getPropertyValue(name))).toEqual(properties.map(() => ''))
   })
 
+  it('keeps the first frame on the same style as React', () => {
+    for (const value of [null, 'simple', 'cute', 'phantom', 'usagi', 'pixel', 'missing']) {
+      if (value) localStorage.setItem('whale-interface-style', value)
+      else localStorage.removeItem('whale-interface-style')
+      runInNewContext(script, { window, document })
+      expect(document.documentElement.dataset.style).toBe(readInterfaceStyle())
+    }
+    localStorage.removeItem('whale-interface-style')
+  })
+
   it('CSP 里的 sha256 与首帧脚本正文一致', () => {
     // 注释里可能出现脚本标签字样，因此按内容（dataset.theme）挑出真正的脚本。
     const match = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].find(x => x[1].includes('dataset.theme'))
@@ -299,6 +309,28 @@ describe('index.html 首帧脚本与主题模块一致', () => {
 describe('升级时同时保留原生和 WebView 的外观偏好', () => {
   beforeEach(() => { localStorage.clear() })
   afterEach(() => { vi.restoreAllMocks(); localStorage.clear() })
+
+  it('starts in simple on a new install and respects saved or legacy avatars on upgrade', async () => {
+    const { runtimeBridge } = await import('./platform/native')
+    vi.spyOn(runtimeBridge, 'getAppTheme').mockResolvedValue({})
+    const sync = vi.spyOn(runtimeBridge, 'setAppTheme').mockResolvedValue(undefined)
+    await initializeAppearance()
+    expect(document.documentElement.dataset.style).toBe('simple')
+    expect(sync).toHaveBeenCalledWith('system', 'simple')
+    for (const value of ['simple', 'cute', 'pixel', 'phantom', 'usagi']) {
+      localStorage.setItem('whale-interface-style', value)
+      expect(readInterfaceStyle()).toBe(value === 'usagi' ? 'phantom' : value)
+    }
+  })
+
+  it('recovers an invalid WebView style from the native preference', async () => {
+    localStorage.setItem('whale-interface-style', 'missing')
+    const { runtimeBridge } = await import('./platform/native')
+    vi.spyOn(runtimeBridge, 'getAppTheme').mockResolvedValue({ style: 'cute' })
+    vi.spyOn(runtimeBridge, 'setAppTheme').mockResolvedValue(undefined)
+    await initializeAppearance()
+    expect(readInterfaceStyle()).toBe('cute')
+  })
 
   it('fills missing choices before the first native theme write', async () => {
     const { runtimeBridge } = await import('./platform/native')
@@ -344,11 +376,11 @@ describe('主题模式同步给原生', () => {
     const spy = vi.spyOn(runtimeBridge, 'setAppTheme').mockResolvedValue(undefined)
     try {
       applyTheme('dark')
-      expect(spy).toHaveBeenCalledWith('dark', 'cute')
+      expect(spy).toHaveBeenCalledWith('dark', 'simple')
       // 关键：`system` 要原样传过去，让原生自己按系统深色现算。
       // 若这里传的是解析后的 light/dark，系统之后再切换深色，状态栏就不会跟随了。
       applyTheme('system')
-      expect(spy).toHaveBeenLastCalledWith('system', 'cute')
+      expect(spy).toHaveBeenLastCalledWith('system', 'simple')
     } finally {
       spy.mockRestore()
     }

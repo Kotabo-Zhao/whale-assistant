@@ -7,11 +7,7 @@ import android.content.res.Resources
 import android.graphics.Color
 import org.json.JSONObject
 
-/**
- * Shared semantic palette for every native host, generated tools, floating pet, and WebView.
- * - simple (`sea = true`):  Grok Bot monochrome minimalism (crisp #FFFFFF light / pitch OLED #000000 dark)
- * - cute   (`sea = false`): iOS Cozy Kawaii (Finch / Waterllama warm milk-cream #FBF8F3 light / starlight #131626 dark)
- */
+/** Shared semantic palette for native hosts, generated tools and the floating assistant. */
 internal data class WhaleDesign(
     val sea: Boolean, val dark: Boolean, val canvas: Int, val surface: Int, val raised: Int,
     val ink: Int, val muted: Int, val line: Int, val accent: Int, val onAccent: Int, val soft: Int,
@@ -59,8 +55,14 @@ internal data class WhaleDesign(
     }
 
     companion object {
+        // Match the final simple theme in whale-stitch-themes.css, including CTA contrast.
+        internal fun simpleColors(dark: Boolean) = if (dark)
+            listOf("#111214", "#18191c", "#1e2024", "#f2f2ee", "#9ca0a8", "#303135", "#f05a2b", "#111214", "#32201c")
+        else
+            listOf("#f8f8f5", "#ffffff", "#f0f0eb", "#111214", "#5a5d62", "#dfdfd8", "#c73d14", "#ffffff", "#f9ece7")
+
         fun of(context: Context): WhaleDesign {
-            val style = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+            val style = AppThemePreference.interfaceStyle(context)
             val sea = style == "simple"
             val pixel = style == "pixel"
             val dark = AppThemePreference.isDark(AppThemePreference.current(context), AppThemePreference.systemNight(context))
@@ -68,9 +70,7 @@ internal data class WhaleDesign(
                 // Final Fantasy × Yoshitaka Amano 16-Bit Pixel Art (pixel)
                 pixel && dark -> listOf("#060917", "#0e1a4a", "#162768", "#f5f0e3", "#a6b2d8", "#d8b467", "#d8b467", "#090c1f", "#1d3588")
                 pixel -> listOf("#f4ede0", "#fbf7ec", "#ebe1cb", "#171c36", "#525978", "#1e2752", "#c59b42", "#10142a", "#e2d5b8")
-                // Deep-Sea Precision Instrument (simple)
-                sea && dark -> listOf("#07090d", "#10151e", "#151c28", "#f1f4f9", "#8895aa", "#1f2837", "#5ca4ff", "#07090d", "#18253b")
-                sea -> listOf("#f7f8fa", "#ffffff", "#edf0f5", "#0d1117", "#5a6475", "#e2e7ef", "#1456d1", "#ffffff", "#e8f0fe")
+                sea -> simpleColors(dark)
                 // Pokémon Rotom Phone · Water-Type Pokédex (cute)
                 dark -> listOf("#0b172a", "#13233e", "#182d4f", "#f0f7ff", "#8fb2da", "#2c4e7e", "#38b6ff", "#071324", "#1b3154")
                 else -> listOf("#edf5fc", "#ffffff", "#e3f0fc", "#11223b", "#4e6b8f", "#b5d6f4", "#1c8ef9", "#ffffff", "#e3f0fc")

@@ -19,12 +19,12 @@ import kotlin.math.sin
  * - simple（极简）：Grok 同款六瓣星花/菱形棱镜/声呐雷达/双齿轮
  */
 internal class WhaleVectorStatusView(context: Context) : View(context) {
-    private val stylePref = context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute"
+    private val stylePref = io.deepseekharness.mobile.AppThemePreference.interfaceStyle(context)
     private val baseColor = when (stylePref) {
         "phantom" -> Color.parseColor("#E60012")
         "pixel" -> Color.parseColor("#D8B467")
         "cute" -> Color.parseColor("#1C8EF9")
-        else -> Color.parseColor("#2DD4BF")
+        else -> io.deepseekharness.mobile.WhaleDesign.of(context).accent
     }
 
     private val strokePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {

@@ -17,19 +17,19 @@
     </style>
     <style name="WhaleFamilySeaLight">
         <item name="android:windowAnimationStyle">@style/WhaleWindowMotion</item>
-        <item name="android:colorAccent">#006e80</item>
-        <item name="colorAccent">#006e80</item>
-        <item name="android:textColorPrimary">#172b40</item>
-        <item name="android:textColorSecondary">#5d7080</item>
-        <item name="android:colorBackground">#ffffff</item>
+        <item name="android:colorAccent">#c73d14</item>
+        <item name="colorAccent">#c73d14</item>
+        <item name="android:textColorPrimary">#111214</item>
+        <item name="android:textColorSecondary">#5a5d62</item>
+        <item name="android:colorBackground">#f8f8f5</item>
     </style>
     <style name="WhaleFamilySeaDark">
         <item name="android:windowAnimationStyle">@style/WhaleWindowMotion</item>
-        <item name="android:colorAccent">#80d3dc</item>
-        <item name="colorAccent">#80d3dc</item>
-        <item name="android:textColorPrimary">#eef5fa</item>
-        <item name="android:textColorSecondary">#a1b4c5</item>
-        <item name="android:colorBackground">#172838</item>
+        <item name="android:colorAccent">#f05a2b</item>
+        <item name="colorAccent">#f05a2b</item>
+        <item name="android:textColorPrimary">#f2f2ee</item>
+        <item name="android:textColorSecondary">#9ca0a8</item>
+        <item name="android:colorBackground">#111214</item>
     </style>
     <style name="WhaleFamilyPixelLight">
         <item name="android:windowAnimationStyle">@style/WhaleWindowMotion</item>

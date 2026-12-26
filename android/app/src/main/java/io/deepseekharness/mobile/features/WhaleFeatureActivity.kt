@@ -108,7 +108,7 @@ internal fun WebView.loadWhaleTool(id: String, html: String, preview: Boolean = 
         override fun onRenderProcessGone(view: WebView, detail: android.webkit.RenderProcessGoneDetail): Boolean { gone(); return true }
     }
     val design = io.deepseekharness.mobile.WhaleDesign.of(context)
-    val styleMode = runCatching { context.getSharedPreferences("whale-interface", 0).getString("style", "cute") ?: "cute" }.getOrDefault("cute")
+    val styleMode = io.deepseekharness.mobile.AppThemePreference.interfaceStyle(context)
     val storageBridge = "<script>(function(){const p='whale_tool_${id}_';const MAX=2097152;const nb=window.__whaleNativeBridge;" +
         "window.whaleStorage={" +
         "get(k,f){try{const v=localStorage.getItem(p+String(k));return v===null?f:JSON.parse(v);}catch{return f;}}," +
