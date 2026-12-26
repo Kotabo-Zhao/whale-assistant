@@ -46,6 +46,10 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     ?? command.match(/^add (.+) to (?:my |the )?to[- ]?do list$/i)
   if (todo) {
     const title = todo[1].trim()
+    // “把…的地点和时间加到待办” gives a reference. The title still needs to be
+    // resolved, even if the user didn't explicitly mention their notes.
+    if (/^把/u.test(command) && /的(?:具体|相关|所有|全部|详细|主要|几个|那些|那几项|那份|[一二三四五六七八九十\d]+[份项件条个])?(?:地点|地址|时间|日期|清单|细节|信息|事项|任务|资料|要点|联系方式|注意事项|决定|安排|步骤|分工|要求|结论)/u.test(title)) return null
+    if (/^add /i.test(command) && /\b(?:details?|action items?|time|location|address|instructions|assignments?) (?:for|of|from)\b/i.test(title)) return null
     if (!title || title.length > 140 || needsConversation(title) || /^(?:清单|列表|事项|[：:，,]+)$|再提醒|并提醒|之后帮|怎么办|有哪些|怎么做|如何|^list\b/i.test(title)) return null
     return { panel: 'todo', title }
   }

@@ -45,6 +45,10 @@ describe('local assistant drafts', () => {
     '明早八点提醒我这件事',
     '把那个加入待办',
     '把青芜出差要带的报销材料加到待办。',
+    '把青芜出差交接的地点和时间加到待办。',
+    '把例会的三项决定加入待办',
+    '把试点的具体分工加入我的待办',
+    'Add the details of the handoff to my to-do list',
     '把上次例会里我负责的几件事加入待办',
     '把你刚才列的事项加到我的待办',
     '把方案中提到的设备加到待办',
@@ -61,6 +65,8 @@ describe('local assistant drafts', () => {
     ['两小时后提醒我带伞、钥匙和电脑', '带伞、钥匙和电脑'],
     ['记一下：收件地址是湖滨路 15 号，三楼东侧', '收件地址是湖滨路 15 号，三楼东侧'],
     ['待办：买牛奶和面包', '买牛奶和面包'],
+    ['把买新的水杯加到待办', '买新的水杯'],
+    ['待办：核对寄件的地址', '核对寄件的地址'],
     ['Note: Sam and Jo, table for two', 'Sam and Jo, table for two'],
   ])('keeps a single item intact: %s', (request, title) => {
     expect(localDraft(request, now)?.title).toBe(title)
