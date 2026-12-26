@@ -52,8 +52,156 @@ class GuideSessionTest {
     }
 
     private fun make(mode: Mode = Mode.ASSIST, worker: Executor = direct, main: Executor = direct,
+        quick: Boolean = false,
         answer: (RunControl) -> Intent.Element? = { Intent.Element(1, false) }) =
-        GuideSession(mode, screen, true, { time }, main, worker, { _, control -> sends++; answer(control) }, events::add)
+        GuideSession(mode, screen, true, { time }, main, worker, { _, control -> sends++; answer(control) }, events::add,
+            quickNavigation = quick)
+
+    @Test fun findOnAnotherPageKeepsTheQueryAndOnlyHighlightsEvenForAnEarlierTapRequest() {
+        current = current.copy(controlVersion = "complete")
+        val session = make(quick = true)
+        session.submit("click Result 2")
+        assertTrue((events.last() as State.Unsure).down)
+        assertTrue(actions.isEmpty())
+        session.searchPage(true)
+        assertTrue((events.last() as State.Unsure).up)
+        session.searchPage(true)
+        val match = events.last() as State.Marked
+        assertEquals("Result 2", match.target.label)
+        assertFalse(match.review)
+        session.confirmClick()
+        session.searchPage(false)
+        assertEquals(2, actions.size)
+        assertTrue(actions.all { it is Resolution.Move && it.pages == 1f })
+        assertEquals(0, sends)
+    }
+
+    @Test fun searchOnEarlierPageUsesOnlyAnAvailableDirectionAndStopsWhenNothingMoved() {
+        current = current.copy(controlVersion = "complete", scroll = current.scroll!!.copy(down = 0))
+        val session = make()
+        session.submit("找一下书签")
+        val offer = events.last() as State.Unsure
+        assertTrue(offer.up)
+        assertFalse(offer.down)
+        assertEquals("书签", offer.label)
+        session.searchPage(true)
+        assertEquals(State.Rejected(Reason.NO_SCROLL), events.last())
+        session.submit("找书签")
+        moveAfterAction = false
+        session.searchPage(false)
+        assertEquals(State.Unchanged, events.last())
+        session.searchPage(false)
+        assertEquals(-1f, (actions.single() as Resolution.Move).pages)
+        assertEquals(0, sends)
+    }
+
+    @Test fun pageSearchCannotResumeAfterTimeoutWindowChangeOrManualTakeover() {
+        current = current.copy(controlVersion = "complete")
+        val session = make()
+        session.submit("find History")
+        time += FreefallProtocol.REVIEW_MS + 1
+        session.searchPage(true)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        session.submit("find History")
+        current = current.copy(admission = 99)
+        session.searchPage(true)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        session.submit("find History")
+        session.takeover(false, 7, gesture = true)
+        session.searchPage(true)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        val guide = make(mode = Mode.GUIDE)
+        guide.submit("find History")
+        assertFalse((events.last() as State.Unsure).down)
+        guide.searchPage(true)
+        assertTrue(actions.isEmpty())
+        assertEquals(0, sends)
+    }
+
+    @Test fun quickNavigationUsesOneLocalTapOnAnExactPublicDestination() {
+        current = current.copy(controlVersion = "guarded")
+        val session = make(quick = true)
+        session.submit("find Search")
+        assertEquals(State.Marked(search, false), events.last())
+        session.submit("tap Search")
+        session.confirmClick()
+        assertEquals(listOf(Resolution.Review(search)), actions)
+        assertEquals(0, sends)
+    }
+
+    @Test fun quickNavigationStillReviewsOtherControlsAndNeverClicksModelOutput() {
+        current = current.copy(controlVersion = "guarded")
+        val first = current
+        val session = make(quick = true)
+        for (target in listOf(search.copy(label = "Other"), search.copy(label = "Search history"), search.copy(shareable = false))) {
+            current = first.copy(targets = listOf(target))
+            session.submit("click " + target.label)
+            assertEquals(State.Marked(target, true), events.last())
+        }
+        current = first.copy(practiceBlocked = true)
+        session.submit("click Search")
+        assertEquals(State.Marked(search, true), events.last())
+        current = first
+        session.preview("Find something")
+        session.confirmShare()
+        assertEquals(State.Marked(search, false), events.last())
+        session.confirmClick()
+        session.submit("click #1")
+        make(Mode.GUIDE, quick = true).submit("click Search")
+        assertEquals(State.Marked(search, false), events.last())
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun gesturesWhileLookingRevokeQueuedQuickCommands() {
+        current = current.copy(controlVersion = "guarded")
+        val session = make(worker = delayed, quick = true)
+        session.submit("click Search")
+        session.takeover(false, current.window.id, gesture = true)
+        queue.removeFirst().run()
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        assertTrue(actions.isEmpty())
+    }
+
+    @Test fun choicesAreOrderedByScreenPositionAndOnlyThePreviewedChoiceMayBePressed() {
+        val lower = search.copy(path = listOf(3), ref = 3, box = Box(10, 160, 100, 205))
+        current = current.copy(controlVersion = "guarded", targets = listOf(lower, search))
+        val session = make(quick = true)
+        session.submit("tap Search")
+        assertEquals(State.Choose("Search", 2, false), events.last())
+        session.choose(1)
+        assertEquals(State.Marked(lower, true), events.last())
+        session.choose(0)
+        assertTrue(actions.isEmpty())
+        session.confirmClick()
+        session.confirmClick()
+        assertEquals(listOf(Resolution.Review(lower)), actions)
+        assertEquals(0, sends)
+    }
+
+    @Test fun ambiguousChoicesNeverSurviveWindowChangesExpiryOrOverlap() {
+        val other = search.copy(path = listOf(3), ref = 2, box = Box(110, 50, 200, 110))
+        current = current.copy(controlVersion = "guarded", targets = listOf(other, search))
+        val session = make(quick = true)
+        session.submit("tap Search")
+        assertEquals(State.Choose("Search", 2, true), events.last())
+        current = current.copy(window = Window("unrelated", 8))
+        session.choose(1)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        session.submit("tap Search")
+        time += FreefallProtocol.REVIEW_MS + 1
+        session.choose(0)
+        assertEquals(State.Rejected(Reason.STALE), events.last())
+        session.submit("find Search")
+        session.choose(0)
+        assertEquals(State.Marked(search, false), events.last())
+        session.confirmClick()
+        current = current.copy(targets = listOf(search, other.copy(box = search.box)))
+        session.submit("tap Search")
+        assertEquals(State.Rejected(Reason.AMBIGUOUS), events.last())
+        session.choose(0)
+        session.confirmClick()
+        assertTrue(actions.isEmpty())
+    }
 
     @Test fun explainsTheRejectionWithoutTappingOrSendingAnything() {
         val session = make()

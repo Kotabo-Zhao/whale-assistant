@@ -240,16 +240,27 @@ class PersonalGuideDeviceTest {
         if (view is ViewGroup) for (i in 0 until view.childCount) yieldAll(descendants(view.getChildAt(i)))
     }
 
-    @Test fun floatingPanelPreviewAndOneTapUseOnlyAppWindowsAndAFakeLocator() {
+    @Test fun floatingPanelPreviewAndOneTapUseOnlyAppWindowsAndAFakeLocator() = panelRun(false)
+
+    @Test fun localQuickNavigationAndNumberedTargetsUseTheCurrentWindow() = panelRun(true)
+
+    private fun panelRun(quick: Boolean) {
         val taps = AtomicInteger()
         val requests = AtomicInteger()
         val closed = AtomicInteger()
         val target = FreefallProtocol.Target(1, "Search", FreefallProtocol.Box(90, 720, 240, 858), listOf(1), true, true)
-        val frame = Frame(FreefallProtocol.Window(app.packageName, 5), "unchanged", listOf(target))
+        val lower = target.copy(ref = 2, path = listOf(2), box = FreefallProtocol.Box(90, 930, 240, 1020))
+        val original = Frame(FreefallProtocol.Window(app.packageName, 5), "unchanged", listOf(target), controlVersion = "guarded")
+        val shown = java.util.concurrent.atomic.AtomicReference(original)
         val screen = object : GuideScreen {
-            override fun read(valid: () -> Boolean) = frame
+            override fun read(valid: () -> Boolean) = shown.get()
             override fun act(frame: Frame, result: Resolution, approved: Proposal?, mode: Mode, valid: () -> Boolean): Boolean {
+                if (result is Resolution.Move) {
+                    check(valid() && approved == null && mode == Mode.ASSIST && result.pages == 1f)
+                    return shown.compareAndSet(frame, frame.copy(version = "next", targets = listOf(target.copy(label = "Playlist"))))
+                }
                 check(valid() && result is Resolution.Review && approved?.valid(frame, mode, SystemClock.elapsedRealtime()) == true)
+                check(result.target == if (taps.get() == 0) target else lower)
                 taps.incrementAndGet()
                 return true
             }
@@ -259,6 +270,7 @@ class PersonalGuideDeviceTest {
             scenario.onActivity { activity ->
                 overlay = GuideOverlay(activity, screen, Mode.ASSIST, true, false, { closed.incrementAndGet() },
                     WindowManager.LayoutParams.TYPE_APPLICATION_PANEL, activity.window.decorView.windowToken,
+                    quickNavigation = quick,
                     locate = { share, _ -> requests.incrementAndGet(); share.point("point #1") })
                 check(overlay.start())
             }
@@ -277,6 +289,30 @@ class PersonalGuideDeviceTest {
                     }
                 }
                 type("tap Search")
+                if (quick) {
+                    await("direct navigation") { taps.get() == 1 }
+                    click("Hide")
+                    shown.set(original.copy(targets = listOf(lower, target)))
+                    type("tap Search")
+                    click("2")
+                    await("picked control still requires review") { onMain { button("Tap once") != null } }
+                    assertEquals(1, taps.get())
+                    click("Tap once")
+                    await("selected lower control") { taps.get() == 2 }
+                    click("Hide")
+                    shown.set(original.copy(scroll = FreefallProtocol.ScrollArea(emptyList(),
+                        FreefallProtocol.Box(0, 120, 600, 1250), 30, 40)))
+                    type("find Playlist")
+                    click("Look below")
+                    await("same query after one page") { onMain {
+                        descendants(panel).filterIsInstance<TextView>().any { it.text.contains("Here · Playlist") }
+                    } }
+                    assertEquals(2, taps.get())
+                    assertEquals(0, requests.get())
+                    click("Stop")
+                    assertEquals(1, closed.get())
+                    return@use
+                }
                 await("review required") { onMain { button("Tap once") != null } }
                 assertEquals(0, taps.get())
                 click("Tap once")

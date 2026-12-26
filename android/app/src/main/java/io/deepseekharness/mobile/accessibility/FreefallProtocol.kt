@@ -83,7 +83,7 @@ internal object FreefallProtocol {
     private val scroll = Regex("""(?:往|向)?([上下])(?:滚(?:动)?|滑(?:动)?|翻|划)(?:动)?(一页|一屏|一下|一点点?|半页|半屏)?|(?:scroll|move|go)\s+(up|down)(?:\s+(?:by\s+)?(a page|one page|half a page|a little|a bit))?""")
     private val page = Regex("""(?:scroll|move|go)\s+(up|down)\s+(?:by\s+)?(half(?: of)? a|a|one|1)(?: (?:full|whole|entire))? (?:page|screen)""")
     private val notches = Regex("""scroll (up|down) (?:by )?(\d{1,2}) (?:times|notches|steps|lines)""")
-    private val find = Regex("""(指出|指给我看|标出|圈出|高亮|找到|点一下|点开|点击|打开|按下|点|找|point(?: (?:to|at))?\s+|highlight\s+|find\s+|tap\s+|click\s+|press\s+|open\s+)\s*(.{1,60})""")
+    private val find = Regex("""(指出|指给我看|标出|圈出|高亮|找一下|找找|找到|点一下|点开|点击|打开|按下|点|找|point(?: (?:to|at))?\s+|highlight\s+|find\s+|tap\s+|click\s+|press\s+|open\s+)\s*(.{1,60})""")
     private val mixed = Regex("""[,，;；。?!？！:\n\r]|然后|并且|同时|接着|之后|以后|再(?:帮我|点|按|打|搜|滑|翻|发|跳)|如果|不要|别点|\b(and|then|after|until|before|with|if|also)\b""")
     private val wire = Regex("""(point|press|click) #([1-9]\d{0,2})(?: "([^"\\\p{Cc}]{1,40})")?""")
     private val whitespace = Regex("""[\s\u3000\u200b-\u200f\u2060\ufeff]+""")

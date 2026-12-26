@@ -1,16 +1,27 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Compass, Hand, LoaderCircle, Square } from 'lucide-react'
+import { ChevronRight, Compass, Hand, LoaderCircle, MousePointer2, Square, Zap } from 'lucide-react'
 import { useLanguage } from '../i18n'
 import type { AppView } from '../ui/appNavigation'
 import type { RuntimeBridge } from '../platform/types'
 import { GuideApps } from './GuideApps'
+
+type LaunchTarget = { packageName: string; label: string }
+type Mode = 'guide' | 'review' | 'quick'
+
+function launchTargets(value: unknown): LaunchTarget[] {
+  return Array.isArray(value) ? value.filter((app: unknown): app is LaunchTarget =>
+    !!app && typeof app === 'object' && 'packageName' in app && 'label' in app &&
+    typeof app.packageName === 'string' && !!app.packageName && typeof app.label === 'string' && !!app.label) : []
+}
 
 export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
   study?: boolean
   bridge: RuntimeBridge; onNavigate: (view: AppView) => void; onClose: () => void
 }) {
   const en = useLanguage() === 'en'
-  const [assist, allowActions] = useState(false)
+  const [apps, setApps] = useState<LaunchTarget[]>([])
+  const [target, setTarget] = useState('')
+  const submitting = useRef(false)
   const [voice, allowVoice] = useState(false)
   const [status, setStatus] = useState('checking')
   const [active, setActive] = useState(false)
@@ -32,7 +43,16 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       setActive(result.active === true)
       setSelf(typeof result.self === 'string' ? result.self : '')
       setCount(Number(result.allowed || 0))
-    }).catch(() => { if (ticket === version.current) setStatus('unavailable') })
+      const targets = launchTargets(result.apps)
+      setApps(targets)
+      setTarget(previous => targets.some(app => app.packageName === previous) ? previous : '')
+    }).catch(() => {
+      if (ticket !== version.current) return
+      setStatus('unavailable')
+      setActive(false)
+      setApps([])
+      setTarget('')
+    })
   }, [bridge, study])
   useEffect(() => {
     mounted.current = true
@@ -46,8 +66,11 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       document.removeEventListener('visibilitychange', read)
     }
   }, [read, invalidate])
-  const run = async (stop: boolean) => {
-    if (pending) return
+  const run = async (mode: Mode | 'stop') => {
+    const stop = mode === 'stop'
+    if (submitting.current) return
+    submitting.current = true
+    invalidate()
     setPending(true)
     setError('')
     try {
@@ -58,7 +81,9 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       }
       if (!mounted.current) return
       const result = await bridge.companionDashboard(stop ? { operation: 'guideStop' }
-        : { operation: 'guideStart', mode: assist || study ? 'drive' : 'guide', voice, study })
+        : { operation: 'guideStart', mode: mode !== 'guide' || study ? 'drive' : 'guide', voice, study,
+            ...(!study && mode === 'quick' && { quickNavigation: true }),
+            ...(!study && target && { launchPackage: target }) })
       if (!result.ok) throw new Error()
       if (mounted.current && stop && study) read()
       else if (mounted.current) onClose()
@@ -67,18 +92,33 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
       if (!mounted.current) return
       read()
       setError(en ? 'Check screen access and try again.' : '请检查屏幕辅助权限后重试。')
-    } finally { setPending(false) }
+    } finally { submitting.current = false; setPending(false) }
   }
   const openSettings = () => {
     void bridge.openAccessibilitySettings().catch(() => onNavigate('settings-automation-accessibility'))
   }
-  if (choosing) return <GuideApps bridge={bridge} self={self} done={() => { choose(false); read() }}/>
+  const launchLabel = apps.find(app => app.packageName === target)?.label
+  const start = (mode: Mode, Icon: typeof Compass, title: string, hint: string) =>
+    <button type="button" disabled={pending} onClick={() => void run(mode)}>
+      <Icon size={19} aria-hidden="true"/><span><strong>{title}</strong><small>{hint}</small></span>
+      <ChevronRight size={17} aria-hidden="true"/>
+    </button>
+  const firstPick = !active && status === 'packages' && !study
+  if (choosing || firstPick) return <GuideApps bridge={bridge} self={self} done={chosen => {
+    choose(false)
+    if (firstPick && !chosen) { onClose(); return }
+    if (chosen) {
+      setTarget(chosen)
+      setStatus('checking')
+    }
+    read()
+  }}/>
   if (status === 'checking') return <LoaderCircle className="spin" size={21}/>
   if (status === 'unavailable') return <div className="tide-form"><p>{en ? 'On Android, Whale can point out buttons in other apps.' : '在 Android 客户端，可以让小鲸帮你找其他应用里的按钮。'}</p></div>
   return <div className="tide-form">
     {active ? <>
       <p>{en ? 'The guide is on. Tap the floating compass in an approved app.' : '随行中。在允许的应用里点悬浮指南针就可以了。'}</p>
-      <button type="button" className="tide-danger" disabled={pending} onClick={() => void run(true)}><Square size={15}/>{en ? 'Stop' : '停止随行'}</button>
+      <button type="button" className="tide-danger" disabled={pending} onClick={() => void run('stop')}><Square size={15}/>{en ? 'Stop' : '停止随行'}</button>
     </> : status === 'permission' ? <>
       <p>{en ? 'To find buttons in other apps, enable Whale in Accessibility. Then choose which apps it can see.' : '想让小鲸帮你找按钮，先到系统无障碍设置里开启鲸鱼助手，再回来选择允许的应用。'}</p>
       <button type="button" className="tide-cta" onClick={openSettings}><Hand size={18}/>{en ? 'Open Accessibility' : '去系统设置'}</button>
@@ -87,26 +127,41 @@ export function GuideSetup({ bridge, onNavigate, onClose, study = false }: {
     </> : status === 'packages' && study ? <>
       <p>{en ? 'Select Baicizhan to enable study assistance.' : '请先在允许的应用中选中百词斩。'}</p>
       <button type="button" className="tide-cta" onClick={() => choose(true)}>{en ? 'Choose apps' : '选择百词斩'}</button>
-    </> : status === 'packages' ? <>
-      <p>{en ? 'Where can Whale help? Only apps you choose will be available.' : '想让小鲸在哪儿帮忙？随行助手只在你选过的应用里工作。'}</p>
-      <button type="button" className="tide-cta" onClick={() => choose(true)}>{en ? 'Choose apps' : '选择允许的应用'}</button>
     </> : status === 'ready' && study ? <>
       <p>{en ? 'Tap the floating Study button in Baicizhan. Review the entry or start up to 5 multiple-choice cards. You decide which words you remember.' : '进入百词斩后点悬浮的「背词」。四选一练习确认后最多示范 5 题，记没记住由你自己选。'}</p>
-      <button type="button" className="tide-cta" disabled={pending} onClick={() => void run(false)}>
+      <button type="button" className="tide-cta" disabled={pending} onClick={() => void run('review')}>
         <Compass size={18}/>{en ? 'Open Baicizhan' : '打开百词斩'}</button>
     </> : status === 'ready' ? <>
-      <p>{en ? 'Switch apps, tap the compass and type “find Search”. By default Whale only highlights the button.' : '切换应用后点悬浮指南针，输入“指出搜索”。默认只标出位置，方便你自己点。'}</p>
-      <label className="tide-switch">
-        <input type="checkbox" checked={assist} onChange={event => allowActions(event.target.checked)}/>
-        {en ? 'Allow page turns and taps with review' : '允许翻页，点击前让我确认'}
+      <label>{en ? 'Where to start' : '从哪里开始'}
+        <select value={target} disabled={pending} onChange={event => {
+          if (event.target.value === '+') choose(true)
+          else setTarget(event.target.value)
+        }}>
+          <option value="">{en ? 'I’ll switch apps' : '我自己切换应用'}</option>
+          {apps.map(app => <option key={app.packageName} value={app.packageName}>
+            {apps.some(other => app.packageName !== other.packageName && app.label === other.label)
+              ? app.label + ' · ' + app.packageName : app.label}
+          </option>)}
+          <option value="+">{en ? 'Choose another app…' : '选择其他应用…'}</option>
+        </select>
       </label>
-      {assist && <p>{en ? 'In Baicizhan, type “study words” to review and start a 5-card practice round.' : '在百词斩选释义页面输入“背单词”，确认后小鲸可以示范最多 5 题。'}</p>}
-      <button type="button" className="tide-cta" disabled={pending} onClick={() => void run(false)}>
-        <Compass size={19}/>{en ? 'Start guide' : '开启随行'}</button>
+      {launchLabel && <p>{en ? 'Start below to open ' + launchLabel : '选择下方操作后，打开「' + launchLabel + '」'}</p>}
+      <div className="guide-modes" role="group" aria-label={en ? 'Start guide' : '开启随行'}>
+        {start('quick', Zap, en ? 'Start screen control' : '开始帮我操作', en
+          ? 'Turn pages and tap unique navigation buttons like Search. Review other taps.'
+          : '直接翻页、点击唯一的搜索或首页等导航按钮。其他点击先预览。')}
+        {start('guide', Compass, en ? 'Just point' : '只标出位置', en
+          ? 'Show me where to tap. I’ll do the rest.' : '告诉我按钮在哪，由我自己点。')}
+      </div>
+      <p>{en ? 'Tap the floating compass to give a command. Hold to stop.' : '点悬浮指南针输入指令，长按停止。'}</p>
       <details className="tide-more">
         <summary>{en ? 'Apps and options' : '应用和更多选项'}</summary>
         <div className="tide-form">
           <p>{en ? 'No screenshots. Sharing labels with DeepSeek requires your consent. Hold the compass to stop.' : '不截屏。需要 DeepSeek 帮忙时，会先请你确认分享范围。长按指南针即可停止。'}</p>
+          <div className="guide-modes">
+            {start('review', MousePointer2, en ? 'Start with tap previews' : '每次点击前先让我看', en
+              ? 'Turn pages directly. Preview even simple navigation taps.' : '翻页直接执行，导航点击也需确认。')}
+          </div>
           <label className="tide-switch">
             <input type="checkbox" checked={voice} onChange={event => allowVoice(event.target.checked)}/>
             {en ? 'Voice drafts for this session' : '本次允许用语音输入'}

@@ -59,6 +59,7 @@ internal class GuideOverlay(
     private val type: Int = Window.TYPE_ACCESSIBILITY_OVERLAY,
     private val windowToken: IBinder? = null,
     private val studyOnly: Boolean = false,
+    private val quickNavigation: Boolean = false,
     private val study: ((Vocabulary.Card, WhaleNativeAgentEngine.RunControl) -> Vocabulary.Answer?)? = null,
     locate: (FreefallProtocol.Share, WhaleNativeAgentEngine.RunControl) -> FreefallProtocol.Intent.Element? =
         { share, control -> WhaleNativeAgentEngine(host).guidePoint(share, control) },
@@ -85,7 +86,7 @@ internal class GuideOverlay(
         { main.post(it) }, worker, locate, ::render,
         VocabularyRound(screen, SystemClock::elapsedRealtime, screen.changes ?: FreefallFrames(SystemClock::uptimeMillis)) { card, control ->
             if (study != null) study.invoke(card, control) else studyEngine.vocabulary(card, control)
-        })
+        }, quickNavigation = quickNavigation && !studyOnly)
     private val voice = GuideVoice(context) { recognized ->
         if (!closed) edit(recognized ?: "", if (recognized == null)
             say("没听清，可以打字。", "Try typing instead.") else null)
@@ -369,7 +370,8 @@ internal class GuideOverlay(
             textSize = 16f
             setTextColor(ink)
             setHintTextColor(0xff536b8b.toInt())
-            this.hint = if (mode == Mode.ASSIST) say("指出搜索，或向下翻", "Find Search, or scroll down")
+            this.hint = if (quickNavigation) say("点击搜索，或指出目录", "Tap Search, or find Menu")
+                else if (mode == Mode.ASSIST) say("指出搜索，或向下翻", "Find Search, or scroll down")
                 else say("试试“指出搜索”", "Try “find Search”")
             contentDescription = say("随行指令", "Guide request")
             setSingleLine(true)
@@ -397,6 +399,19 @@ internal class GuideOverlay(
                 trailing(action(say("发送", "Go"), true) { submit(entry.text.toString()) })
             })
             if (hint != null) addView(words(hint))
+            if (mode == Mode.ASSIST && !studyOnly && bounds.heightPixels > dp(500)) {
+                addView(line().apply {
+                    setPadding(0, dp(7), 0, 0)
+                    fun move(label: String, command: String, gap: Int = 0) {
+                        fill(action(label) {
+                            if (entry.text.isBlank()) submit(command)
+                            else entry.error = say("请先处理输入的文字", "Finish your draft first")
+                        }, gap)
+                    }
+                    move(say("上一页", "Page up"), "page up")
+                    move(say("下一页", "Page down"), "page down", 6)
+                })
+            }
             addView(line().apply {
                 setPadding(0, dp(7), 0, 0)
                 fill(action(say("收起", "Hide")) { session.clear() })
@@ -490,6 +505,9 @@ internal class GuideOverlay(
             State.Unchecked -> if (studyOnly) say("请看新页面，准备好后再点背词。", "Check the page, then tap Study.") else say("没能确认变化，请看一下。", "Couldn’t verify the result. Please check.")
             State.Clicked -> say("点击后页面有变化", "Page changed after the tap")
             State.Scrolled -> say("翻好了", "Scrolled")
+            is State.Choose -> if (state.horizontal)
+                say("「${state.label}」从左往右第几个？", "Which “${state.label}”, from the left?")
+            else say("「${state.label}」从上往下第几个？", "Which “${state.label}”, from the top?")
             State.Sensitive -> say("这一步涉及敏感信息，请手动完成。", "This step needs you to handle it privately.")
             State.Incomplete -> say("页面没读完整，等它稳定后再试。", "Wait for the page to settle and try again.")
             State.Unavailable -> if (studyOnly) say("请先回到百词斩，关闭弹窗后再点背词。", "Return to Baicizhan and dismiss any pop-ups.")
@@ -505,7 +523,9 @@ internal class GuideOverlay(
                 say("没有选答案，请检查题目或连接。", "No choice made. Check the question or connection.")
                 else say("已选 ${state.count} 题。接下来交给你。", "Answered ${state.count}. Your turn.")
             is State.Rejected -> feedback(state.reason)
-            is State.Unsure -> say("没找到。要请 DeepSeek 帮忙吗？", "No match. Ask DeepSeek for help?")
+            is State.Unsure -> if (state.label != null)
+                say("这一页没找到「${state.label}」", "No “${state.label}” on this page.")
+            else say("没找到。要请 DeepSeek 帮忙吗？", "No match. Ask DeepSeek for help?")
             is State.Preview -> say("只把以下文字发给 DeepSeek？", "Share only these words with DeepSeek?")
             is State.Marked -> if (state.review)
                 say("点击「${state.target.label}」？", "Tap “${state.target.label}”?")
@@ -533,6 +553,16 @@ internal class GuideOverlay(
                 maxLines = if (state is State.Marked && state.review) 5 else 3
                 ellipsize = TextUtils.TruncateAt.END
             })
+            if (state is State.Unsure && (state.up || state.down)) addView(line().apply {
+                setPadding(0, dp(6), 0, 0)
+                if (state.up) fill(action(say("往上找", "Look above")) { session.searchPage(false) })
+                if (state.down) fill(action(say("往下找", "Look below"), true) { session.searchPage(true) }, if (state.up) 6 else 0)
+            })
+            if (state is State.Choose) addView(line().apply {
+                repeat(state.count) { index ->
+                    fill(action((index + 1).toString(), true) { session.choose(index) }, if (index == 0) 0 else 6)
+                }
+            })
             if (state is State.StudyPreview) addView(ScrollView(context).apply {
                 val notice = say(
                     "仅本轮，最多 ${Vocabulary.LIMIT} 题。每题只把单词和四个释义发给 DeepSeek，自动选择并翻页，会改变学习记录。可随时停止。",
@@ -546,7 +576,7 @@ internal class GuideOverlay(
             addView(line().apply {
                 setPadding(0, dp(7), 0, 0)
                 val busy = state == State.Looking || state == State.Checking || state == State.Asking
-                val review = state is State.Preview || state is State.StudyPreview || state is State.Marked && state.review
+                val review = state is State.Preview || state is State.StudyPreview || state is State.Choose || state is State.Marked && state.review
                 fill(action(if (busy || review || state is State.Unsure) say("取消", "Cancel")
                     else say("收起", "Hide")) { session.clear() })
                 trailing(action(say("停止", "Stop")) { stop() })
@@ -555,10 +585,14 @@ internal class GuideOverlay(
                         trailing(action(say("开始本轮", "Start round"), true) { session.confirmPractice() })
                     state is State.Marked && state.review ->
                         trailing(action(say("确认点击", "Tap once"), true) { session.confirmClick() })
+                    state is State.Unsure && state.label != null ->
+                        trailing(action(say("请 AI 找", "Ask AI")) { session.preview(state.question) })
                     state is State.Unsure ->
                         trailing(action(say("先看看", "Preview"), true) { session.preview(state.question) })
                     state is State.Preview ->
                         trailing(action(say("仅这一次", "Share once"), true) { session.confirmShare() })
+                    state is State.Choose -> Unit
+                    state == State.Scrolled -> trailing(action(say("再翻一页", "Again"), true) { session.submit("again") })
                     studyOnly && !busy -> trailing(action(say("重看", "Check"), true) { session.submit("背单词") })
                     !busy -> trailing(action(say("继续", "Next"), true) { session.clear(); edit("") })
                 }
@@ -569,10 +603,11 @@ internal class GuideOverlay(
         if (closed) return
         if (target != null && !mark(target.box)) { session.clear(); return }
         val ttl = when (state) {
-            is State.Marked, is State.Preview, is State.StudyPreview -> FreefallProtocol.REVIEW_MS
+            is State.Marked, is State.Choose, is State.Preview, is State.StudyPreview -> FreefallProtocol.REVIEW_MS
             State.Looking, State.Checking, State.Asking -> return
             is State.Unsure -> 15_000L
-            State.Clicked, State.Scrolled -> 2_500L
+            State.Clicked -> 2_500L
+            State.Scrolled -> 5_000L
             else -> 5_000L
         }
         main.postDelayed(clearReview, ttl)
