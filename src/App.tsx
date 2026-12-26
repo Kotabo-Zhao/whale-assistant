@@ -5429,6 +5429,7 @@ export function App() {
       case 'assistant-workers':
       case 'assistant-todos':
         return <Suspense fallback={null}><AssistantTasks key={activeView} back={returnToPrevious} showWorkers={activeView === 'assistant-workers'}
+          startWorker={() => openChat({ panel: 'task' })}
           onOpenSession={activeView === 'assistant-todos' ? undefined : session => openChat({session})} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>

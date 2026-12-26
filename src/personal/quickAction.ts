@@ -38,6 +38,10 @@ export function quickAction(raw: string, en: boolean): Destination | undefined {
   if (/^(?:打开|查看|看看)(?:我的|全部)?待办(?:清单|事项)?$/.test(zh) || /^(?:show|open) (?:my )?to[- ]?do(?: list)?$/.test(q)) {
     return { view: 'assistant-todos', title: en ? 'To do' : '我的待办' }
   }
+  if (/^(?:新建|添加|发起)(?:一个|一项)?后台任务$/.test(zh) || /^(?:new|start|create) (?:a )?background task$/.test(q)) {
+    return { panel: 'task', title: en ? 'New task' : '新建后台任务' }
+  }
+  if (/^(?:open|show) (?:my )?background tasks$/.test(q)) return { view: 'assistant-workers', title: 'Background tasks' }
   if (/^(?:打开|查看|看看)(?:我的|全部)?(?:进展|任务进度|委托进展|后台任务)$/.test(zh)) {
     if (zh.endsWith('后台任务')) return { view: 'assistant-workers', title: en ? 'Background tasks' : '后台任务' }
     return { view: 'assistant-progress', title: en ? 'Progress' : '委托进展' }

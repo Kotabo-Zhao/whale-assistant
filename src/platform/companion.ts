@@ -16,7 +16,7 @@ export type CompanionRequest =
   | { operation: 'workerPage'; filter: string; group: string; offset: number; limit: number }
   | { operation: 'workerDetail'; id: string; offset: number }
   | { operation: 'screenWatchSet'; enabled: boolean }
-  | { operation: 'workerControl'; id: string; action: 'cancel' | 'resume' | 'reply' | 'add'; task: string }
+  | { operation: 'workerControl'; id: string; action: 'cancel' | 'resume' | 'reply' | 'add'; task: string; runId?: string; expectedWriteSeq?: number }
   | { operation: 'workerControl'; id: string; action: 'recover'; recoveryAcknowledged: true; recoveryIncident?: string; goalRecoveryIncident?: string }
   | { operation: 'personaList' | 'personaEmotionActive' | 'assistantBriefings' }
   | { operation: 'personaActivate' | 'personaDelete'; id: string }

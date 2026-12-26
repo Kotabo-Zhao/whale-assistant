@@ -1,0 +1,75 @@
+/* The chat strip and full task list open the same detail sheet. */
+.job-list, .job-strip, .job-rows, .job-row, .job-row-text { min-width:0; }
+.job-list { display:flex; flex-direction:column; gap:12px; font-family:var(--t-font); color:var(--t-ink); }
+.job-toolbar,.job-strip,.job-row-top,.job-retry { display:flex; align-items:center; gap:8px; }
+.job-toolbar { flex-wrap:wrap; }
+#root :is(.job-toolbar,.job-strip) button,#root .job-toolbar select,#root .job-rows button {
+  color:var(--t-ink); background:transparent; border:0; min-height:44px; box-shadow:none; font:inherit;
+  text-transform:none; letter-spacing:normal; margin:0; cursor:pointer;
+}
+#root .job-toolbar select,#root .job-toolbar button,#root .job-strip .job-count {
+  background:var(--t-card); border-radius:14px; display:inline-flex; align-items:center; justify-content:center;
+  padding:10px 12px; color:var(--t-mid); font-size:14px; gap:5px;
+}
+#root .job-toolbar .job-new { margin-inline-start:auto; color:white; background:var(--t-cta); font-weight:600; }
+.job-rows { border-radius:20px; background:var(--t-card); box-shadow:var(--t-shadow); }
+#root :is(.job-rows,.job-strip) .job-row {
+  width:100%; padding:16px; border-radius:0; min-width:0; text-align:start; font-size:15px;
+  display:flex; align-items:center; gap:8px; line-height:1.5; outline-offset:-2px;
+}
+#root .job-rows .job-row + .job-row { border-top:1px solid var(--t-line); }
+#root .job-row > svg { flex:none; color:var(--t-fade); }
+.job-row-text { display:flex; flex:1; flex-direction:column; gap:5px; }
+.job-row-top { align-items:baseline; justify-content:space-between; min-width:0; overflow-wrap:anywhere; }
+.job-row-top strong { min-width:0; }
+.job-row-text strong,.job-row-text small { display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; overflow:hidden; overflow-wrap:anywhere; }
+.job-row-text small,.job-empty { color:var(--t-mid); font-size:13px; line-height:1.5; }
+.job-empty { margin:12px; text-align:center; }
+.job-status { display:inline-flex; flex:none; gap:6px; align-items:center; font-size:12px; font-weight:600; color:var(--t-mid); }
+.job-status::before { content:""; width:6px; height:6px; border-radius:50%; background:currentColor; }
+.job-status[data-group=active] { color:var(--t-accent); }
+.job-status[data-group=attention] { color:var(--t-warn); }
+.job-status[data-state=failed] { color:var(--t-danger); }
+#root .job-strip { flex:none; margin:2px 14px 6px; font-family:var(--t-font); background:var(--t-dew); border-radius:16px; }
+#root .job-strip .job-row { flex:1; padding:9px 13px; border-radius:16px; }
+#root .job-strip .job-row-text strong,#root .job-strip .job-row-text small {
+  display:block; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; font-size:14px;
+}
+#root .job-strip .job-row-text small { font-size:12px; }
+#root .job-strip .job-count { min-width:44px; color:var(--t-accent); background:transparent; font-weight:600; }
+#root .whale-task-chip { display:inline-flex; align-items:center; justify-content:flex-start; gap:7px;
+  border:0; color:var(--t-accent); font:550 13px/1.55 var(--t-font); min-height:40px;
+  background:var(--t-dew); padding:8px 12px; border-radius:14px; text-align:start; overflow-wrap:anywhere; }
+.tide-sheet .job-row-top strong { font-size:17px; line-height:1.5; }
+.job-output { overflow-wrap:anywhere; border:1px solid var(--t-line); background:var(--t-paper); border-radius:14px; padding:12px 14px 4px; }
+.tide-sheet .job-output > button { min-height:40px; display:flex; gap:6px; align-items:center; margin-inline-start:auto; font-size:13px; color:var(--t-accent); }
+.job-markdown { max-height:min(42dvh,480px); overflow:auto; user-select:text; -webkit-user-select:text; }
+.tide-sheet .job-markdown :is(p,li,h1,h2,h3,blockquote) { margin:0 0 6px; font-size:15px; line-height:1.75; color:var(--t-ink); }
+.tide-sheet .job-markdown pre { max-width:100%; white-space:pre-wrap; }
+.tide-sheet .job-markdown :is(ol,ul) { padding-inline-start:1.45em; }
+.tide-sheet .job-markdown a { color:var(--t-accent); }
+.job-retry { justify-content:space-between; }
+.job-retry button { flex:none; }
+.job-detail > .tide-note { overflow-wrap:anywhere; }
+@media (max-width:360px) {
+  #root .job-toolbar select,#root .job-toolbar button { padding-inline:9px; font-size:13px; }
+}
+@media (max-height:480px) {
+  .tide-sheet .tide-sheet-body:has(.job-form,.job-detail) { padding-block:10px 14px; }
+  .tide-sheet:has(.job-form,.job-detail) header { margin-bottom:6px; }
+  .tide-sheet :is(.job-detail,.job-form) { gap:10px; }
+  .tide-sheet :is(.job-detail,.job-form) textarea { padding-block:8px; max-height:76px; }
+  .tide-sheet .job-detail:has(.tide-danger):has(.tide-cta) {
+    display:grid; grid-template-columns:repeat(2,minmax(0,1fr));
+  }
+  .job-detail > :not(button) { grid-column:1/-1; }
+  #root .job-strip { margin-block:0 3px; }
+  #root .job-strip .job-row-text { flex-direction:row; gap:16px; align-items:baseline; }
+  #root .job-strip .job-row-text small { flex:1; }
+  #root .job-strip .job-row-top { max-width:68%; }
+  #root .whale-chat-screen:has(.job-strip) .daily-intro .whale-hero-stage { display:none; }
+  #root .whale-chat-screen:has(.job-strip) .daily-actions { gap:5px; }
+  #root .whale-chat-screen:has(.job-strip) .daily-shortcuts button { flex-direction:row; gap:5px; }
+  #root .whale-chat-screen:has(.job-strip) .daily-shortcuts span { width:28px; height:28px; }
+  #root .whale-chat-screen:has(.job-strip) .daily-shortcuts span svg { width:16px; height:16px; }
+}

@@ -7,6 +7,7 @@ describe('local destinations', () => {
     ['打开我的日程', 'agenda'], ['帮我看看我的待办', 'assistant-todos'],
     ['有哪些事需要我确认', 'agenda-review'], ['哪些事需要我确认', 'agenda-review'],
     ['打开后台任务', 'assistant-workers'], ['查看任务进度', 'assistant-progress'],
+    ['show my background tasks', 'assistant-workers'],
     ['打开我的资料库', 'assistant-memory'], ["Show tomorrow's schedule", 'agenda-tomorrow'],
   ])('opens %s only on an unambiguous match', (source, view) => {
     const action = quickAction(source, false)
@@ -16,6 +17,7 @@ describe('local destinations', () => {
   it.each([
     ['帮我打开随行控屏', 'guide'], ['打开提醒', 'remind'], ['新建一条笔记', 'note'],
     ['百词斩自动学习', 'study'], ['Open screen control', 'guide'],
+    ['新建一项后台任务', 'task'], ['Start a background task', 'task'],
   ])('prepares an editor or setup for %s', (text, panel) => {
     expect(quickAction(text, false)).toMatchObject({ panel })
   })

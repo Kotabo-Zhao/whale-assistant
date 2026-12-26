@@ -27,7 +27,8 @@ const localDateTime = (at = Date.now() + 60 * 60 * 1000): string => {
 }
 
 /** User-facing task ledger backed by the same rows the Agent reads; it never fabricates tasks. */
-export function AssistantTasks({ onOpenSession, back, showWorkers = false }: {
+export function AssistantTasks({ onOpenSession, back, showWorkers = false, startWorker }: {
+  startWorker?: () => void
   back?: () => void; onOpenSession?: (id: string) => void; showWorkers?: boolean
 }) {
   const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession ? (showWorkers ? 'agents' : 'briefings') : 'todo')
@@ -124,14 +125,15 @@ export function AssistantTasks({ onOpenSession, back, showWorkers = false }: {
   }
 
   return <section className="assistant-tasks" aria-labelledby="assistant-tasks-title">
-    <PageHeader title={onOpenSession ? (en ? 'Progress' : '委托进展') : (en ? 'To do' : '我的待办')} id="assistant-tasks-title" back={back}>
+    <PageHeader title={showWorkers ? (en ? 'Background tasks' : '后台任务')
+      : onOpenSession ? (en ? 'Progress' : '委托进展') : (en ? 'To do' : '我的待办')} id="assistant-tasks-title" back={back}>
       {section === 'todo' && <button className="icon-button" type="button" aria-label={en ? 'Refresh' : '刷新事项'} disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}
     </PageHeader>
-    {onOpenSession && <nav className="task-destinations" aria-label={en ? 'Progress' : '委托进展'}>
+    {onOpenSession && !showWorkers && <nav className="task-destinations" aria-label={en ? 'Progress' : '委托进展'}>
       {([['briefings', en ? 'Updates' : '小鲸近况'], ['agents', en ? 'Background tasks' : '后台任务']] as const).map(([value, title]) =>
         <button key={value} type="button" aria-pressed={section === value} onClick={() => setSection(value)}>{title}</button>)}
     </nav>}
-    {section === 'agents' && <WorkerLedger />}
+    {section === 'agents' && <WorkerLedger start={startWorker} />}
     {section === 'briefings' && onOpenSession && <AssistantBriefings onOpenSession={onOpenSession} />}
     {section === 'todo' && <>
     <div className="assistant-task-filters" role="tablist" aria-label="事项状态筛选">{states.map(state => <button key={state.id} type="button" role="tab" aria-selected={filter === state.id} onClick={() => setFilter(state.id)}>{state.label}</button>)}</div>

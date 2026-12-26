@@ -53,24 +53,25 @@ import {
   Trash2,
   X,
 } from 'lucide-react'
-import { WhaleTaskSheet } from './WhaleTaskSheet'
+import { WhaleTaskSheet, type TaskForm } from './WhaleTaskSheet'
 import {
   DEFAULT_TASK_PROJECT,
   parseTaskCommand,
   parseTaskOutcome,
-  type TaskDraftConfig,
   type TaskMode,
 } from './WhaleTaskLogic'
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
 import whaleMark from '../assets/whale-grok-mark.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
-import { AgentPartyHud } from '../components/AgentPartyHud'
-import { inferPartyRole, type PartyMemberItem } from '../chat/agentParty'
+import { WorkerDetail, WorkerRow } from '../personal/WorkerDetail'
+import { workerFrom, workerHighlights } from '../personal/workers'
+import { useWorkers } from '../personal/useWorkers'
+import { copyTextToClipboard } from '../chat/clipboard'
 import { CuteIcon } from '../components/CuteIcon'
 import { WorkingIndicator } from '../components/WorkingIndicator'
 import { explicitThinkingEffort } from '../chat/thinkingIntensity'
-import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, visibleWorkerStep, workStatusCategory, workStatusDetail, workStatusLabel } from '../chat/workingStatus'
+import { debugReasoningEnabled, isWorkPhrase, localizeWorkLine, visibleApprovalSummary, visibleStepLabel, workStatusCategory, workStatusDetail, workStatusLabel } from '../chat/workingStatus'
 import { ChatMediaCard } from '../components/ChatMediaCard'
 import { ChatWidgetCard } from '../components/ChatWidgetCard'
 import { extractWhaleWidgets } from '../components/chatWidgetProtocol'
@@ -142,34 +143,6 @@ const QUICK_SLASH_ACTIONS = [
 function stripStreamingMarker(text: string): string {
   const idx = text.indexOf('<!--whale_next')
   return idx >= 0 ? text.slice(0, idx).trimEnd() : text
-}
-
-async function copyTextToClipboard(text: string): Promise<boolean> {
-  if (!text) return false
-  if (navigator.clipboard?.writeText) {
-    try {
-      await navigator.clipboard.writeText(text)
-      return true
-    } catch {
-      // Fallback to execCommand below for restricted Android WebView contexts.
-    }
-  }
-  try {
-    const area = document.createElement('textarea')
-    area.value = text
-    area.setAttribute('readonly', '')
-    area.style.position = 'fixed'
-    area.style.opacity = '0'
-    area.style.pointerEvents = 'none'
-    document.body.appendChild(area)
-    area.focus()
-    area.select()
-    const ok = document.execCommand('copy')
-    document.body.removeChild(area)
-    return ok
-  } catch {
-    return false
-  }
 }
 
 async function compressImageToDataUrl(file: File, maxEdge = 1024): Promise<string> {
@@ -490,7 +463,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [renameDraft, setRenameDraft] = useState('')
   const [pickerOpen, setPickerOpen] = useState(false)
   const [taskSheetOpen, setTaskSheetOpen] = useState(false)
-  const [taskPrefill, setTaskPrefill] = useState<TaskDraftConfig | null>(null)
+  const [taskPrefill, setTaskPrefill] = useState<TaskForm | null>(null)
+  const [startingTask, setStartingTask] = useState(false)
+  const taskSource = useRef('')
+  const connectingTask = useRef<{ form: TaskForm; session: string; source: string } | null>(null)
   const [activeTask, setActiveTask] = useState<{
     sessionId: string
     mode: TaskMode
@@ -524,7 +500,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const livePartsRef = useRef<WhaleMsgPart[]>([])
   const [openPage, setOpenPage] = useState<{ title: string; body: string } | null>(null)
   const [activeSteerIds, setActiveSteerIds] = useState<string[]>([])
-  const [activeWorkers, setActiveWorkers] = useState<PartyMemberItem[]>([])
+  const workers = useWorkers(bridge, isVisible)
+  const activeWorkers = workerHighlights(workers.items ?? [])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
   const petSyncCursorRef = useRef<number>((() => {
     try {
@@ -537,7 +514,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
-  const anyOverlayOpen = !!guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen
+  const anyOverlayOpen = !!guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen || !!workers.selected
   const [browserTakeover, setBrowserTakeover] = useState<{ takeoverId: string; url: string; reason: string; kind: string } | null>(null)
   const activeRequestRef = useRef<string | null>(null)
   const quickTaskActiveRef = useRef(false)
@@ -578,6 +555,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   }, [uploadNotice])
 
   useBackLayer(isVisible && anyOverlayOpen, () => {
+    workers.open(null)
     setGuideOpen(false)
     setReview(null)
     setTaskSheetOpen(false)
@@ -588,7 +566,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     setSessionsOpen(false)
     setDetailsOpen(false)
     setSlashOpen(false)
-  }, savingLocal)
+  }, savingLocal || startingTask)
   useEffect(() => {
     if (isVisible) return
     setGuideOpen(false)
@@ -691,7 +669,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       return <p key={key} className={`whale-progress is-${part.level}${msg.id === 'live' ? ' is-live' : ''}`}>{visibleStepLabel(part.text)}</p>
     }
     if (part.kind === 'task') {
-      return <p key={key} className="whale-task-chip">后台任务 {part.taskId}</p>
+      const task = workers.items?.find(item => item.id === part.taskId)
+      return <button key={key} type="button" className="whale-task-chip"
+        onClick={() => task ? workers.open(task) : onNavigate('assistant-workers')}>
+        <CircleCheckBig size={15}/>{task?.title || (en ? 'View background tasks' : '查看后台任务')}
+      </button>
     }
     if (part.kind === 'attachment') {
       return <ChatMediaCard key={key} bridge={bridge} fileName={part.fileName} />
@@ -1150,50 +1132,6 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     } catch { /* ignore in browser */ }
   })
 
-  const lastWorkersSigRef = useRef('')
-  useVisiblePoll(isVisible, 6000, async () => {
-    try {
-      const res = await bridge.companionDashboard?.({ operation: 'workerList' })
-      const rawList = Array.isArray(res?.workers) ? res.workers : (Array.isArray(res?.items) ? res.items : [])
-      const mapped: PartyMemberItem[] = (rawList as Array<Record<string, unknown>>)
-        .flatMap(w => {
-          const id = typeof w.id === 'string' ? w.id : ''
-          if (!id) return []
-          const rawStatus = typeof w.status === 'string' && w.status
-            ? w.status
-            : (typeof w.state === 'string' && w.state ? w.state : '')
-          const rawStage = typeof w.stage === 'string' ? w.stage : ''
-          const attention = typeof w.attention === 'string' ? w.attention : (typeof w.question === 'string' ? w.question : '')
-          const normalizedStatus = attention || rawStage === 'person/answer' || rawStage === 'person/blocked'
-            ? 'attention'
-            : rawStatus
-          const finishedAtMs = typeof w.finishedAtMs === 'number' ? w.finishedAtMs : (typeof w.updatedAt === 'number' ? w.updatedAt : 0)
-          const isRecentDone = ['completed', 'done'].includes(normalizedStatus) && finishedAtMs > 0 && Date.now() - finishedAtMs <= 8000
-          const keep = Boolean(attention) || isRecentDone || ['running', 'queued', 'blocked', 'needs_input', 'attention'].includes(normalizedStatus)
-          if (!keep) return []
-          const rawStep = typeof w.currentStep === 'string' ? w.currentStep : (typeof w.progress === 'string' ? w.progress : '')
-          const title = (typeof w.title === 'string' ? w.title : (typeof w.task === 'string' ? w.task : '后台任务')).slice(0, 26)
-          return [{
-            id,
-            title,
-            status: isRecentDone ? 'completed' : normalizedStatus,
-            attention,
-            step: visibleWorkerStep(rawStep),
-            role: inferPartyRole(w.role, title, rawStep),
-            roleLabel: typeof w.roleLabel === 'string' ? w.roleLabel : undefined,
-            round: typeof w.round === 'number' ? w.round : undefined,
-            elapsedSec: typeof w.elapsedSec === 'number' ? w.elapsedSec : undefined,
-            handoffKey: typeof w.handoffKey === 'string' && w.handoffKey ? w.handoffKey : undefined,
-          }]
-        })
-      const sig = mapped.map(w => `${w.id}:${w.status}:${w.role}:${w.round ?? 0}:${w.title}:${w.attention}:${w.step}`).join('|')
-      if (sig !== lastWorkersSigRef.current) {
-        lastWorkersSigRef.current = sig
-        setActiveWorkers(mapped)
-      }
-    } catch { /* ignore */ }
-  })
-
   useEffect(() => {
     if (!sending || streamingPhase !== 'cancelling') { setCancelStalled(false); return }
     const timer = setTimeout(() => setCancelStalled(true), 8000)
@@ -1324,7 +1262,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     }
   }
 
-  const sendText = async (raw: string, overrideImages?: string[], options?: { entrustAction?: string; skipAppendUser?: boolean; replaceAssistantId?: string; composer?: boolean; queuedId?: string }): Promise<void> => {
+  const sendText = async (raw: string, overrideImages?: string[], options?: { entrustAction?: string; skipAppendUser?: boolean; replaceAssistantId?: string; composer?: boolean; queuedId?: string; taskDisplay?: string }): Promise<void> => {
     if (options?.composer && (startingVoice || uploading || transcribing || recording || local.busy || savingLocal)) return
     const attachedImages = overrideImages ?? (options?.composer ? pendingImages : [])
     const attachedDocs = options?.composer ? pendingFiles : []
@@ -1351,7 +1289,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       : ''
     const displayText = attachedDocs.length > 0
       ? `${attachedDocs.map(d => `📎 ${d.fileName}`).join(' · ')}\n${baseText}`
-      : baseText
+      : options?.taskDisplay ?? baseText
     const text = `${docHeader}${baseText}`
     const targetSessionId = currentSession.id
     const plain = (!options || options.composer) && !sending && !isProject && !attachedImages.length && !attachedDocs.length
@@ -1466,7 +1404,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       text: displayText,
       turnId: requestId,
       local: isProject || Boolean(quickTaskIntent) || undefined,
-      submitText: docHeader ? text : undefined,
+      submitText: docHeader || options?.taskDisplay ? text : undefined,
       files: attachedDocs.length ? attachedDocs : undefined,
       prompt: attachedDocs.length ? baseText : undefined,
       images: attachedImages.length > 0 ? attachedImages : undefined,
@@ -1478,7 +1416,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
           ? { ...m, local: false, steered: false, delivery: "sending" } : m))
       }
     } else {
-      updateSessionMessages(targetSessionId, prev => [...prev, userMsg], baseText)
+      updateSessionMessages(targetSessionId, prev => [...prev, userMsg], options?.taskDisplay ?? baseText)
     }
     setSlashOpen(false)
     setProjectRunning(isProject || Boolean(handoff))
@@ -1663,13 +1601,32 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   currentDraft.current = hasDraft || sending
   const showCommands = slashOpen && (moreCommands || input === '/')
   const voiceOnly = (recording || transcribing || (!hasDraft && !sending))
+  const openTask = useCallback((source: string, form?: TaskForm) => {
+    setSlashOpen(false)
+    const resume = connectingTask.current
+    if (!form && resume?.session === currentSession.id && (!source || source === resume.source)) {
+      setTaskPrefill(resume.form)
+      taskSource.current = resume.source
+    } else {
+      setTaskPrefill(form ?? {
+        mode: 'background', project: DEFAULT_TASK_PROJECT, clockRoute: '',
+        goal: /^[/／]/.test(source) ? '' : source,
+      })
+      taskSource.current = source
+    }
+    connectingTask.current = null
+    setTaskSheetOpen(true)
+  }, [currentSession.id])
+  useEffect(() => {
+    if (connected && isVisible && !anyOverlayOpen && !locked && connectingTask.current?.session === currentSession.id) openTask('')
+  }, [connected, isVisible, currentSession.id, anyOverlayOpen, locked, openTask])
   const taskButton = <button
     type="button"
     className="whale-assist-pill"
     title={t('发起任务')}
     aria-expanded={taskSheetOpen}
     disabled={sending || projectRunning}
-    onClick={() => { setSlashOpen(false); setTaskPrefill(null); setTaskSheetOpen(true) }}
+    onClick={() => openTask(input.trim(), parseTaskCommand(input) ?? undefined)}
   >
     <CircleCheckBig size={18} aria-hidden="true"/>
     <span>{t('任务')}</span>
@@ -1785,15 +1742,14 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (panel === 'guide' || panel === 'study') {
       setGuideOpen(panel === 'study' ? 'study' : true)
     } else if (panel === 'task') {
-      setTaskPrefill(null)
-      setTaskSheetOpen(true)
+      openTask(source)
     } else {
       const title = source.length <= (panel === 'note' ? 4000 : 200) ? source : ''
       const draft: LocalDraft = panel === 'note' ? { panel, title }
         : { panel: 'remind', title, at: Date.now() + 1_800_000, repeat: panel === 'routine' ? 'daily' : undefined }
       setReview({ draft, source: title, session: currentSession.id })
     }
-  }, [currentSession.id])
+  }, [currentSession.id, openTask])
   const wasRunning = useRef(false)
   useEffect(() => {
     if (wasRunning.current === sending) return
@@ -1955,21 +1911,15 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       </header>
       {isVisible && detailsOpen && <ChatDetails bridge={bridge} close={() => setDetailsOpen(false)} onName={setNickname}/>}
 
-      {activeWorkers.length > 0 && (
-        <AgentPartyHud
-          members={activeWorkers}
-          onReply={worker => {
-            setInput(`回复后台任务 ${worker.id}：${input}`)
-            inputRef.current?.focus()
-          }}
-          onStop={worker => {
-            void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', taskId: worker.id })
-          }}
-          onStopAll={() => {
-            void bridge.whaleNativeChatCancel?.({ requestId: activeRequestRef.current || '', scope: 'all' })
-          }}
-        />
-      )}
+      {activeWorkers.length > 0 && <div className="job-strip">
+        <WorkerRow compact item={activeWorkers[0]} onOpen={() => workers.open(activeWorkers[0])}/>
+        {activeWorkers.length > 1 && <button type="button" className="job-count"
+          aria-label={en ? 'View all tasks' : '查看全部任务'} onClick={() => onNavigate('assistant-workers')}>
+          +{activeWorkers.length - 1}
+        </button>}
+      </div>}
+      {isVisible && workers.selected && <WorkerDetail bridge={bridge} initial={workers.selected}
+        drafts={workers.drafts} onClose={() => workers.open(null)} changed={workers.changed} onBusy={setStartingTask}/>}
 
       {pickerOpen && (
         <ContextPicker
@@ -2394,8 +2344,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
                         onClick={() => {
                           const parsed = parseTaskCommand(prevUserMsg.submitText ?? prevUserMsg.text)
                           if (!parsed) return
-                          setTaskPrefill(parsed)
-                          setTaskSheetOpen(true)
+                          openTask('', parsed)
                         }}
                       >
                         {taskReceipt.status === 'verified' || taskReceipt.status === 'neutral'
@@ -2943,28 +2892,31 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
         </div>
       )}
       {workspaceOpen && <AiWorkspaceModal bridge={bridge} onClose={() => setWorkspaceOpen(false)} />}
-      <WhaleTaskSheet
-        open={taskSheetOpen}
-        initialConfig={
-          taskPrefill ?? {
-            mode: 'execute',
-            project: DEFAULT_TASK_PROJECT,
-            clockRoute: '',
-            goal: /^[/／]/.test(input.trim()) ? '' : input.trim(),
-          }
-        }
+      {isVisible && taskSheetOpen && taskPrefill && <WhaleTaskSheet
+        initial={taskPrefill} bridge={bridge} connected={connected}
+        connect={connect && (form => {
+          connectingTask.current = { form, source: taskSource.current, session: currentSession.id }
+          setTaskSheetOpen(false)
+          connect()
+        })}
         hasAttachments={pendingImages.length > 0 || pendingFiles.length > 0}
         sending={sending || projectRunning}
-        onClose={() => {
+        onBusy={setStartingTask}
+        onClose={() => setTaskSheetOpen(false)}
+        onSubmit={(command, taskDisplay) => {
           setTaskSheetOpen(false)
-          setTaskPrefill(null)
+          const original = taskSource.current
+          if (original) setInput(previous => previous.trim() === original ? '' : previous)
+          void sendText(command, [], { taskDisplay })
         }}
-        onSubmit={command => {
+        onStarted={(id, title) => {
+          const original = taskSource.current
+          if (original) setInput(previous => previous.trim() === original ? '' : previous)
           setTaskSheetOpen(false)
-          setTaskPrefill(null)
-          void sendText(command, [])
+          workers.changed()
+          if (visibleNow.current) workers.open(workerFrom({ id, title, pending: true, state: 'queued' }))
         }}
-      />
+      />}
     </section>
   )
 }

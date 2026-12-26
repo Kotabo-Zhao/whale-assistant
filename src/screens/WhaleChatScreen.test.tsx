@@ -319,7 +319,8 @@ describe('WhaleChatScreen', () => {
       before(secondUser, laterReply)
       before(secondUser, screen.getByText('我先确认明天'))
       before(secondUser, screen.getByText('核对明天的安排'))
-      before(secondUser, screen.getByText('后台任务 job-9'))
+      before(secondUser, screen.getByText('查看后台任务'))
+      expect(screen.queryByText(/job-9/)).toBeNull()
       expect(screen.getByText('整理周报')).toBeTruthy()
 
       fireEvent.change(screen.getByRole('textbox'), { target: { value: '后天也看一下' } })
@@ -327,7 +328,7 @@ describe('WhaleChatScreen', () => {
       const thirdUser = await screen.findByText('后天也看一下')
       before(secondUser, thirdUser)
       before(thirdUser, screen.getByText(/后来补上的回复/))
-      before(thirdUser, screen.getByText('后台任务 job-9'))
+      before(thirdUser, screen.getByText('查看后台任务'))
 
       fireEvent.click(screen.getByRole('button', { name: '停止生成' }))
       expect(cancel).toHaveBeenCalledWith(expect.objectContaining({ requestId }))
@@ -685,11 +686,12 @@ describe('project commands', () => {
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     expect(await screen.findByRole('dialog', { name: '发起任务' })).toBeTruthy()
-    expect(screen.getByLabelText<HTMLInputElement>('项目名称').value).toBe('Daily')
+    expect(screen.getByRole('button', { name: '后台处理' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.queryByLabelText('项目名称')).toBeNull()
     expect(screen.getByLabelText<HTMLTextAreaElement>('任务目标').value).toBe('@timer 注入测试草稿')
 
     // 取消不改草稿且不发送
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
     expect(screen.queryByRole('dialog', { name: '发起任务' })).toBeNull()
     expect(input.value).toBe('@timer 注入测试草稿')
     expect(mockChat).not.toHaveBeenCalled()
@@ -697,6 +699,8 @@ describe('project commands', () => {
     // 重新打开，校验 Unicode 项目名合法性与非法字符提示，并确认防注入 @ -> ＠
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '设备报告' }))
+    fireEvent.click(screen.getByText(/更多选项/))
     const projectInput = screen.getByLabelText<HTMLInputElement>('项目名称')
     fireEvent.change(projectInput, { target: { value: 'bad name!' } })
     expect(await screen.findByText('项目名仅支持 1-32 个字母、数字、下划线或短横线')).toBeTruthy()
@@ -706,12 +710,14 @@ describe('project commands', () => {
     expect(screen.queryByText('项目名仅支持 1-32 个字母、数字、下划线或短横线')).toBeNull()
 
     expect(screen.getByText('不控屏 · 保存报告 · 可能产生模型费用')).toBeTruthy()
-    fireEvent.click(screen.getByRole('button', { name: /秒表 → 定时器并返回/ }))
+    fireEvent.change(screen.getByLabelText('附加检查'), { target: { value: '@stopwatch+timer' } })
     expect(screen.getByText('指定时钟路线 · 保存报告 · 可能产生模型费用')).toBeTruthy()
     fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
 
     await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(1))
     expect(mockChat.mock.calls[0][0].message).toBe('/execute 项目_A-1 @stopwatch+timer ＠timer 注入测试草稿')
+    expect(screen.getByText(/设备报告 · 项目_A-1 · 秒表/)).toBeVisible()
+    expect(screen.queryByText(/^\/execute 项目_A-1/)).toBeNull()
     expect(mockChat.mock.calls[0][0].images).toBeUndefined()
   })
 
@@ -739,11 +745,13 @@ describe('project commands', () => {
     expect(screen.getByRole('button', { name: '确认并推演' }).hasAttribute('disabled')).toBe(true)
 
     // 关闭面板并移除附件后再正常发起 /mission
-    fireEvent.click(screen.getByRole('button', { name: '取消' }))
+    fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: '关闭' }))
     fireEvent.click(screen.getByRole('button', { name: '移除文档' }))
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
+    expect(screen.getByRole('button', { name: '确认并推演' })).toBeDisabled()
+    fireEvent.click(screen.getByRole('button', { name: '梳理步骤与风险' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并推演' }))
 
     await waitFor(() => expect(mockChat).toHaveBeenCalledTimes(1))
@@ -780,6 +788,7 @@ describe('project commands', () => {
     render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
+    fireEvent.click(screen.getByRole('button', { name: '设备报告' }))
     fireEvent.click(screen.getByRole('button', { name: '设备体检' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
 

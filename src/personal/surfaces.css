@@ -162,9 +162,12 @@
 :root[data-style] .classic-shell {
   --t-ink:var(--ink); --t-mid:var(--muted); --t-paper:var(--bg, var(--surface));
   --t-card:var(--surface); --t-accent:var(--accent); --t-line:var(--line);
+  --t-cta:var(--accent);
   --t-dew:color-mix(in srgb,var(--accent) 12%,var(--surface));
   --t-font:system-ui,sans-serif;
 }
+.classic-shell .tide-sheet .tide-cta, #root .classic-shell .job-toolbar .job-new { color:var(--on-accent,white); }
+.classic-shell .tide-sheet :is(input[type=text],textarea) { font-weight:400; }
 .classic-shell .account-sections .account-group-toggle strong { white-space:normal; overflow-wrap:anywhere; }
 .classic-shell .whale-chat-brand { background:none; border:0; color:inherit; padding:0; cursor:pointer; }
 .classic-shell .whale-chat-stream { overflow-anchor:none; overscroll-behavior:contain; }
