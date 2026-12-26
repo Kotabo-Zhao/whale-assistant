@@ -7,6 +7,7 @@ import { createBrowserBridge } from './browser'
 import { validateSelfCheckOperation, type SelfCheckOperation } from '../runtimeSelfCheck'
 import type {
   CompanionQuickSettings,
+  WhaleAppControlEvent,
   WhaleVoiceConfig,
   AppThemeMode,
   PluginRequest,
@@ -314,7 +315,8 @@ interface NativeRuntimePlugin {
   addListener(eventName: 'terminalOutput', listener: (event: TerminalChunk) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'terminalExit', listener: (event: TerminalExit) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'whaleNativeChatEvent', listener: (event: { requestId: string; sessionId: string; type: 'delta' | 'step' | 'phase' | 'reasoning' | 'ack' | 'interim' | 'progress' | 'approval' | 'task_update'; text?: string; level?: 'result' | 'blocker' | 'plan'; approvalId?: string; tool?: string; summary?: string; taskId?: string; state?: string; step?: { tool: string; label: string; ok: boolean; durationMs: number; detail?: string }; phase?: string }) => void): Promise<PluginListenerHandle>
-  addListener(eventName: 'whaleAppControl', listener: (event: { action: 'navigate' | 'appearance' | 'language' | 'autonomy'; view?: string; style?: 'simple' | 'cute' | 'phantom' | 'pixel'; theme?: 'system' | 'light' | 'dark'; accent?: 'ocean' | 'mint' | 'amber' | 'rose'; reduceMotion?: boolean; language?: 'zh-CN' | 'en'; preset?: 'fluent' | 'balanced' | 'strict' }) => void): Promise<PluginListenerHandle>
+  addListener(eventName: 'whaleAppControl', listener: (event: WhaleAppControlEvent) => void): Promise<PluginListenerHandle>
+  consumeWhaleShortcut(): Promise<{ destination: string }>
 }
 
 const MAX_TERMINAL_INPUT_BYTES = 256 * 1024
@@ -765,6 +767,7 @@ function createNativeBridge(): RuntimeBridge {
     whaleNativeChatCancel: request => NativeRuntime.whaleNativeChatCancel(request),
     addWhaleChatListener: listener => NativeRuntime.addListener('whaleNativeChatEvent', listener),
     addWhaleAppControlListener: listener => NativeRuntime.addListener('whaleAppControl', listener),
+    consumeWhaleShortcut: () => NativeRuntime.consumeWhaleShortcut(),
   }
 }
 

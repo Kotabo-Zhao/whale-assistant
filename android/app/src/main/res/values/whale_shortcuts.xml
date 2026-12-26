@@ -1,0 +1,6 @@
+<resources>
+    <string name="quick_remind">提醒我</string>
+    <string name="quick_note">随手记</string>
+    <string name="quick_guide">随行控屏</string>
+    <string name="quick_agenda">我的安排</string>
+</resources>

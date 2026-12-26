@@ -19,6 +19,7 @@ import {
   X,
 } from 'lucide-react'
 import type { RuntimeBridge } from '../platform/types'
+import { useLanguage } from '../i18n'
 import './AuthoredTools.css'
 
 type Tool = {
@@ -45,31 +46,37 @@ const isTool = (item: unknown): item is Tool => {
 const WORKSHOP_TEMPLATES = [
   {
     id: 'habit',
+    english: 'Habit tracker',
     label: '习惯打卡',
     draft: '请为鲸鱼助手创建一个离线「每日习惯打卡」小工具，支持自定义习惯项、一键打卡、连续天数统计和简洁周视图。',
   },
   {
     id: 'pomodoro',
+    english: 'Focus timer',
     label: '番茄专注',
     draft: '请为鲸鱼助手创建一个离线「番茄专注计时器」，支持 25/5 分钟循环、任务标签、完成统计和极简深浅色界面。',
   },
   {
     id: 'ledger',
+    english: 'Expenses',
     label: '随手记账',
     draft: '请为鲸鱼助手创建一个离线「随手记账本」，支持快速记一笔、分类筛选、本月支出汇总和导出摘要。',
   },
   {
     id: 'checklist',
+    english: 'Checklist',
     label: '灵感清单',
     draft: '请为鲸鱼助手创建一个离线「极简待办与灵感清单」，支持置顶重要事项、一键归档和快速搜索。',
   },
   {
     id: 'countdown',
+    english: 'Countdown',
     label: '倒数日',
     draft: '请为鲸鱼助手创建一个离线「重要日期倒数日」小工具，支持添加纪念日与考试倒计时、分类色标和天数高亮。',
   },
   {
     id: 'converter',
+    english: 'Converter',
     label: '快捷换算',
     draft: '请为鲸鱼助手创建一个离线「常用单位与汇率换算器」，支持长度、重量、温度与常见数值一键互转。',
   },
@@ -91,7 +98,11 @@ function toolGlyph(title: string): string {
   return Array.from(clean)[0] ?? '工'
 }
 
-export function AuthoredTools({ bridge, create = false }: { bridge: RuntimeBridge; create?: boolean }) {
+export function AuthoredTools({ bridge, create = false, compose }: {
+  bridge: RuntimeBridge; create?: boolean; compose?: (draft: string) => void
+}) {
+  const en = useLanguage() === 'en'
+  const [previewOnly, setPreviewOnly] = useState(false)
   const [tools, setTools] = useState<Tool[]>([])
   const [drafts, setDrafts] = useState<Tool[]>([])
   const [expanded, setExpanded] = useState(false)
@@ -126,6 +137,7 @@ export function AuthoredTools({ bridge, create = false }: { bridge: RuntimeBridg
         if (live && request === version) {
           setTools(result.items.map(item => ({ ...item, isDraft: false })))
           setDrafts(validDrafts)
+          setPreviewOnly(result.preview === true)
           setLoadState('ready')
         }
       } catch {
@@ -150,10 +162,10 @@ export function AuthoredTools({ bridge, create = false }: { bridge: RuntimeBridg
     setOpening(key)
     setMessage('')
     try {
-      if (target === 'create') {
-        await bridge.insertTaskDraft('请为鲸鱼助手创建一个新功能。我希望它能：')
-      } else if (typeof target === 'object' && 'draft' in target) {
-        await bridge.insertTaskDraft(target.draft)
+      if (target === 'create' || (typeof target === 'object' && 'draft' in target)) {
+        const draft = target === 'create' ? (en ? 'Create a new tool for me. I want it to ' : '请为鲸鱼助手创建一个新功能。我希望它能：') : target.draft
+        if (compose) compose(draft)
+        else await bridge.insertTaskDraft(draft)
       } else if (target === 'library') {
         await bridge.companionDashboard({ operation: 'featureLibrary' })
       } else if (target.isDraft) {
@@ -220,60 +232,21 @@ export function AuthoredTools({ bridge, create = false }: { bridge: RuntimeBridg
 
   return (
     <section className={'authored-tools' + (create ? ' authored-tools-full' : '')} aria-label="我的工具">
-      {create && (
-        <div className="workshop-studio-hero">
-          <div className="workshop-hero-copy">
-            <div className="workshop-hero-title-row">
-              <h2>功能工坊</h2>
-              <div className="workshop-stat-strip" aria-label="工坊统计">
-                <span className="workshop-stat-pill is-active">已启用 {tools.length}</span>
-                {drafts.length > 0 && <span className="workshop-stat-pill is-draft">待启用 {drafts.length}</span>}
-                {pinnedCount > 0 && <span className="workshop-stat-pill">置顶 {pinnedCount}</span>}
-              </div>
-            </div>
-            <p>用一句话让鲸鱼为你打造专属离线小工具，随时预览、置顶到桌宠、加到桌面或直接对话迭代。</p>
-            <div className="tool-template-strip" aria-label="快捷创作灵感">
-              {WORKSHOP_TEMPLATES.map(tpl => (
-                <button
-                  key={tpl.id}
-                  type="button"
-                  className="tool-template-chip"
-                  disabled={opening !== null}
-                  onClick={() => { void open({ templateId: tpl.id, draft: tpl.draft }) }}
-                >
-                  <Sparkles size={12} aria-hidden="true" />
-                  {tpl.label}
-                </button>
-              ))}
-            </div>
-          </div>
-          <div className="tool-creation-actions">
-            <button type="button" className="button button-primary" disabled={opening !== null} onClick={() => { void open('create') }}>
-              <Plus size={18} />
-              {opening === 'create' ? '正在打开…' : '去对话创作'}
-            </button>
-            <button type="button" className="button button-secondary" disabled={opening !== null} onClick={() => { void open('library') }}>
-              功能工坊
-              <ChevronRight size={16} />
-            </button>
-          </div>
-        </div>
-      )}
-
       <div className="authored-tools-heading">
         <h3>
-          <Wrench size={17} aria-hidden="true" />
-          我的工具
-          {loadState === 'ready' && <span className="tool-count">{allItems.length}</span>}
+          {!create && <Wrench size={17} aria-hidden="true" />}
+          {en ? 'My tools' : '我的工具'}
         </h3>
-        {!create && (
-          <button type="button" disabled={opening !== null} onClick={() => { void open('library') }}>
-            功能工坊 <ChevronRight size={15} aria-hidden="true" />
-          </button>
-        )}
+        {create && <button type="button" className="make-tool" disabled={opening !== null} onClick={() => { void open('create') }}>
+          <Plus size={17}/>
+          {opening === 'create' ? (en ? 'Opening…' : '正在打开…') : (en ? 'Create in chat' : '去对话创作')}
+        </button>}
+        {!create && !previewOnly && <button type="button" disabled={opening !== null} onClick={() => { void open('library') }}>
+          {en ? 'Manage' : '功能工坊'} <ChevronRight size={15} aria-hidden="true" />
+        </button>}
       </div>
 
-      {create && allItems.length > 0 && (
+      {create && (allItems.length > 3 || !!drafts.length || pinnedCount > 0 || tools.some(tool => tool.hasUpdate) || filter !== 'all') && (
         <div className="workshop-toolbar">
           <div className="workshop-filter-tabs" role="tablist" aria-label="筛选工具状态">
             {((() => {
@@ -586,13 +559,31 @@ export function AuthoredTools({ bridge, create = false }: { bridge: RuntimeBridg
           )}
         </div>
       ) : (
-        loadState === 'ready' && (
+        !create && loadState === 'ready' && (
           <div className="tool-empty">
             <Wrench size={25} aria-hidden="true" />
-            <p>还没有启用的工具。<br />点击上方灵感胶囊或进入功能工坊启用后，会出现在这里。</p>
+            <p>{en ? 'No tools yet.' : '还没有启用的工具。'}</p>
           </div>
         )
       )}
+
+      {create && loadState === 'ready' && <>
+        <details className="tool-ideas" key={allItems.length ? 'occupied' : 'empty'} open={allItems.length === 0}>
+          <summary><Sparkles size={17}/>{en ? 'Start from an idea' : '从一个想法开始'}<ChevronDown size={16}/></summary>
+          <div className="tool-template-strip">
+            {WORKSHOP_TEMPLATES.map((tpl) => {
+              const title = en ? tpl.english : tpl.label
+              return <button key={tpl.id} type="button" disabled={opening !== null} className="tool-template-chip"
+                onClick={() => { void open({ templateId: tpl.id, draft: en ? 'Create a simple offline tool for me. ' + title : tpl.draft }) }}>
+                {title}<ArrowUpRight size={13}/>
+              </button>
+            })}
+          </div>
+        </details>
+        {!previewOnly && <button type="button" className="tool-library" disabled={opening !== null} onClick={() => { void open('library') }}>
+          <Wrench size={17}/>{en ? 'Manage tools' : '管理工具'}<ChevronRight size={16}/>
+        </button>}
+      </>}
 
       {message && <p className="tool-action-message" role="status">{message}</p>}
     </section>

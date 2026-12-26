@@ -51,6 +51,8 @@ class MainActivity : BridgeActivity() {
     }
     private val harnessSurface = MainHarnessSurface(this)
     private val importExecutor = Executors.newSingleThreadExecutor()
+    private val pendingShortcut = java.util.concurrent.atomic.AtomicReference<String?>()
+    internal fun consumeShortcut(): String? = pendingShortcut.getAndSet(null)
     /** 冒烟跳过引导的轮询。只有可调试包且启动 Intent 明确要求时才会转起来。 */
     private val smokeHandler = Handler(Looper.getMainLooper())
     private var smokeSkipActive = false
@@ -85,8 +87,12 @@ class MainActivity : BridgeActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         // 尽早在后台线程预热 WebView 提供方，与下面的桥接初始化、布局 inflate 并行。
         warmUpWebView()
+        pendingShortcut.set(if (savedInstanceState == null) WhaleShortcuts.destination(this, intent)
+            else savedInstanceState.getString(PENDING_SHORTCUT))
         registerPlugin(MobileRuntimePlugin::class.java)
         super.onCreate(savedInstanceState)
+        val app = applicationContext
+        importExecutor.execute { WhaleShortcuts.publish(app) }
         io.deepseekharness.mobile.companion.SharedMemoryJobs.bootstrap(applicationContext)
         io.deepseekharness.mobile.companion.WhaleParseJobs.recover(applicationContext)
         val semantic = io.deepseekharness.mobile.companion.SemanticControl(applicationContext)
@@ -130,8 +136,19 @@ class MainActivity : BridgeActivity() {
         io.deepseekharness.mobile.companion.InterruptionBroker.noteOpened(this, intent)
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        pendingShortcut.get()?.let { outState.putString(PENDING_SHORTCUT, it) }
+    }
+
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        // A one-shot editor request must not replace the task's original launch intent.
+        WhaleShortcuts.destination(this, intent)?.let {
+            pendingShortcut.set(it)
+            io.deepseekharness.mobile.companion.WhaleAppControlBus.emit(org.json.JSONObject().put("action", "shortcut"))
+            return
+        }
         setIntent(intent)
         maybeStartSmokeSkip(intent)
         io.deepseekharness.mobile.companion.InterruptionBroker.noteOpened(this, intent)
@@ -607,6 +624,7 @@ class MainActivity : BridgeActivity() {
     }
 
     companion object {
+        private const val PENDING_SHORTCUT = "whale.pendingShortcut"
         internal const val EXTRA_SESSION_ID = "io.deepseekharness.mobile.extra.SESSION_ID"
         const val EXTRA_SHOW_HARNESS = "io.deepseekharness.mobile.extra.SHOW_EMBEDDED_HARNESS"
         /**

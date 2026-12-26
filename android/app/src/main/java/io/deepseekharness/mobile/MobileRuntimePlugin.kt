@@ -419,6 +419,7 @@ class MobileRuntimePlugin : Plugin() {
                 val saved = AppLanguage.save(context, language) &&
                     controller.store.syncHarnessLocale(language)
                 if (saved) {
+                    WhaleShortcuts.publish(context.applicationContext)
                     OverlayBallService.refreshAppearance()
                     io.deepseekharness.mobile.virtualscreen.VirtualScreenService.refreshAppearance()
                     null
@@ -520,6 +521,12 @@ class MobileRuntimePlugin : Plugin() {
 
 
     private var whaleAppControlUnsubscribe: (() -> Unit)? = null
+
+    @PluginMethod
+    fun consumeWhaleShortcut(call: PluginCall) {
+        val destination = (activity as? MainActivity)?.consumeShortcut()
+        call.resolve(JSObject().put("destination", destination.orEmpty()))
+    }
 
     override fun load() {
         auditLog = PrivateAuditLog(context)

@@ -13,3 +13,52 @@
 .tide-quiet summary svg:first-child { color:var(--t-accent); }
 .tide-quiet summary svg:last-child { margin-left:auto; }
 .tide-quiet[open] summary svg:last-child { transform:rotate(90deg); }
+.guide-modes { display:grid; gap:8px; }
+.guide-app { display:flex; align-items:center; gap:5px; min-height:64px; }
+.guide-app + .guide-app { border-top:1px solid var(--t-line); }
+.guide-app .tide-item small { overflow-wrap:anywhere; }
+#root .tide-sheet .guide-app button {
+  display:flex; align-items:center; justify-content:center; gap:2px; min-height:44px;
+  background:transparent; color:var(--t-mid); border:0; padding:0 9px; font-size:14px;
+}
+#root .tide-sheet .guide-app .guide-pick { border-radius:15px; background:var(--t-dew); color:var(--t-accent); font-weight:650; padding:0 15px; }
+#root .tide-sheet .guide-modes button {
+  display:grid; grid-template-columns:auto minmax(0,1fr) 18px; gap:12px; align-items:center;
+  border:1px solid var(--t-line); border-radius:16px; padding:12px 14px; text-align:start;
+  background:var(--t-card); color:var(--t-mid); font:500 15px/1.4 var(--t-font);
+}
+#root .tide-sheet .guide-modes[role=group] button:first-child, #root .tide-sheet .guide-modes button:active {
+  color:var(--t-accent); background:var(--t-dew); border-color:var(--t-accent);
+}
+.guide-modes strong,.guide-modes small { display:block; }
+.guide-modes small { font-size:13px; margin-top:3px; color:var(--t-mid); }
+#root .local-commit {
+  display:flex; gap:8px; align-items:center; width:100%; max-width:870px; box-sizing:border-box;
+  min-width:0; min-height:44px; margin:0 auto 6px; padding:2px 9px; border-radius:16px;
+  background:var(--t-card); border:1px solid var(--t-line); box-shadow:var(--t-shadow);
+  color:var(--t-ink); font:500 14px/1.4 var(--t-font);
+}
+#root .local-commit[role=alert] { color:var(--t-warn); background:var(--t-wash); }
+#root .local-commit span { min-width:0; flex:1; }
+#root .local-commit button {
+  flex:none; display:flex; align-items:center; justify-content:center; min-height:42px; min-width:36px;
+  gap:9px; margin:0; padding:4px 6px; border:none; border-radius:12px; background:transparent;
+  color:var(--t-accent); box-shadow:none; font:600 14px/1.35 var(--t-font);
+}
+#root .local-commit button:active { background:var(--t-dew); }
+#root .local-commit .local-edit { flex:1; text-align:start; min-width:0; padding-block:7px; }
+#root .local-commit svg { flex:none; }
+#root .local-commit small { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; color:var(--t-ink); font:450 14px/1.5 var(--t-font); }
+#root .whale-chat-composer .whale-send-btn.is-save {
+  width:auto !important; min-width:54px !important; padding-inline:12px !important; border-radius:20px !important;
+  font:650 14px/1.25 var(--t-font); white-space:nowrap;
+}
+:root[data-style=cute] #root .whale-chat-composer .whale-send-btn.is-save {
+  background:#bd1f34 !important; color:#fff !important;
+}
+@media (max-height: 480px) {
+  #root .whale-chat-screen:has(.local-commit) .daily-intro,
+  #root .whale-chat-screen:has(.local-preview) .daily-brief,
+  #root .whale-chat-screen:has(.local-commit:not(.local-preview)) .daily-shortcuts { display:none; }
+  #root .whale-chat-screen:has(.local-commit) .daily-actions { max-width:440px; }
+}

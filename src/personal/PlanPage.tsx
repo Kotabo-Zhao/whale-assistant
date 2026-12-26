@@ -8,7 +8,7 @@ import { useLanguage } from '../i18n'
 import type { AppView } from '../ui/appNavigation'
 import type { RuntimeBridge } from '../platform/types'
 import {
-  entryLabel, needsDecision, nextHour, organize, relativeTime, resolved, type DayBook,
+  dayStart, entryLabel, needsDecision, nextHour, organize, relativeTime, resolved, type DayBook,
   type DayEntry, type ChatRequest,
 } from './daybook'
 import { saveLocal } from './localSave'
@@ -17,6 +17,7 @@ import { Details, ReminderForm, type Persist } from './DayActions'
 import { Sheet } from './Sheet'
 
 type Props = {
+  initialFilter?: 'all' | 'today' | 'tomorrow' | 'decide'
   bridge: RuntimeBridge
   onNavigate: (view: AppView) => void
   chat: (request: ChatRequest) => void
@@ -39,7 +40,7 @@ function EntryRow({ item, open, now, en }: { item: DayEntry; open: () => void; n
   </button>
 }
 
-export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Props) {
+export function PlanPage({ back, bridge, onNavigate, chat, notifications, initialFilter = 'all' }: Props) {
   const en = useLanguage() === 'en'
   const { book, sessions, failure, refresh, now } = useDayBook(bridge)
   const { pending, today, all, sorted, decisions, next } = organize(book ?? empty, now)
@@ -48,7 +49,7 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Prop
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
   const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<'all' | 'today' | 'decide' | 'past'>('all')
+  const [filter, setFilter] = useState<'all' | 'today' | 'tomorrow' | 'decide' | 'past'>(initialFilter)
   const [busy, setBusy] = useState(false)
   const submitting = useRef(false)
   const [preset, setPreset] = useState<{ title: string; at: number; repeat?: 'daily' }>()
@@ -88,8 +89,10 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Prop
   } : {
     remind: '提醒我', detail: '查看安排', summary: '今日简报', routine: '日常习惯',
   }
+  const tomorrow = pending.filter(r => r.at >= dayStart(now, 1) && r.at < dayStart(now, 2))
   const options: [typeof filter, string, DayEntry[]][] = [
     ['all', en ? 'Upcoming' : '全部', all], ['today', en ? 'Today' : '今天', today],
+    ['tomorrow', en ? 'Tomorrow' : '明天', tomorrow],
     ['decide', en ? 'Review' : '等你决定', decisions], ['past', en ? 'History' : '提醒记录', sorted.filter(resolved)],
   ]
   const visible = (options.find(([key]) => key === filter)?.[2] ?? []).filter(r => [r.title, r.hint, entryLabel(r, now, en)].join(' ').toLowerCase().includes(query.trim().toLowerCase()))
@@ -102,12 +105,12 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Prop
   const routineTemplates: [string, string, number, LucideIcon][] = en
     ? [['Start the day', 'Choose one priority for today', 9, Sun], ['Take a break', 'Stand up and have some water', 15, Ear], ['Wind down', 'Put down my phone and rest', 22, MoonStar]]
     : [['早晨理思路', '为今天挑一件最重要的事', 9, Sun], ['下午歇一歇', '起来走一走，喝杯水', 15, Ear], ['晚上慢下来', '放下手机，准备休息', 22, MoonStar]]
-  const fresh = <div className="tide-empty">
-    <div className="tide-empty-icon"><CalendarCheck2 size={26}/></div>
-    <div className="tide-item"><strong>{en ? 'Your schedule is clear' : '还没有排进日程的事'}</strong>
-      <small>{en ? 'Add a reminder when something comes up.' : '约会、取件或还书，都可以交给我提醒。'}</small></div>
-    {panel === 'summary' && <button className="tide-add" aria-label={en ? 'Add reminder' : '新建提醒'} onClick={() => setPanel('remind')}><Plus size={20}/></button>}
-  </div>
+  const fresh = <button type="button" className="tide-empty plan-start" onClick={() => setPanel('remind')}>
+    <span className="tide-empty-icon"><CalendarCheck2 size={26}/></span>
+    <span className="tide-item"><strong>{en ? 'Your schedule is clear' : '最近没有安排'}</strong>
+      <small>{en ? 'Add a reminder' : '添加第一条提醒'}</small></span>
+    <ChevronRight size={17} aria-hidden="true"/>
+  </button>
 
   const planTitle = en ? 'Schedule' : '安排'
   return <section className="tide-home tide-agenda" aria-label={planTitle}>
@@ -116,10 +119,12 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Prop
         <button className="tide-add" aria-label={en ? 'Add reminder' : '新建提醒'} onClick={() => setPanel('remind')}><Plus size={23}/></button>
       </PageHeader>
       <div className="tide-plan-actions">
-        <button type="button" onClick={() => onNavigate('assistant-tasks')}><ListChecks size={18}/>{en ? 'Tasks' : '委托进展'}</button>
-        <button type="button" onClick={() => setPanel('routine')}><Repeat2 size={18}/>{en ? 'Routines' : '日常习惯'}</button>
-        <button type="button" onClick={() => setPanel('summary')}><CalendarCheck2 size={18}/>{captions.summary}</button>
+        <button type="button" onClick={() => onNavigate('assistant-todos')}><ListChecks size={20}/>{en ? 'To do' : '待办'}</button>
+        <button type="button" onClick={() => onNavigate('assistant-progress')}><ClipboardList size={20}/>{en ? 'Progress' : '进展'}</button>
+        <button type="button" onClick={() => setPanel('routine')}><Repeat2 size={20}/>{en ? 'Routines' : '习惯'}</button>
+        <button type="button" onClick={() => setPanel('summary')}><CalendarCheck2 size={20}/>{en ? 'Brief' : '简报'}</button>
       </div>
+      <div className="plan-date"><h2>{date}</h2>{!shortfall && !loading && !!today.length && <span>{en ? today.length + ' today' : '今天 ' + today.length + ' 项'}</span>}</div>
       {sorted.length >= 8 && <label className="tide-search"><Search size={17}/><input type="search" aria-label={en ? 'Search plan' : '搜索安排'} placeholder={en ? 'Search plan' : '搜索安排'} value={query} onChange={event => setQuery(event.target.value)}/></label>}
       {(filter !== 'all' || options.slice(1).some(([, , rows]) => rows.length && (rows.length !== all.length || rows.some(resolved)))) && <div className="tide-tabs">{options.filter(([key, , rows]) => key === 'all' || rows.length || key === filter).map(([key, label, rows]) =>
         <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{key === 'decide' && !!rows.length && ' ' + rows.length}</button>)}</div>}
@@ -136,7 +141,7 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications }: Prop
         edit={() => setPanel('remind')} submit={persist} chat={() => {
           if (selected.session && sessions.some(s => s.id === selected.session)) {
             chat({ session: selected.session, errand: selected.kind === 'errands' ? selected.id : undefined })
-          } else onNavigate('assistant-tasks')
+          } else onNavigate('assistant-progress')
         }}/>}
       {panel === 'summary' && <div className="tide-form">
         <p>{en ? 'Today' : '今天'} · {date}</p>

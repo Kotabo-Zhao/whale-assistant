@@ -1,4 +1,5 @@
 import { useLanguage } from '../i18n'
+import { invalidateDayBook } from '../personal/useDayBook'
 import { PageHeader } from '../personal/PageHeader'
 import { useEffect, useMemo, useState } from 'react'
 import { CheckCircle2, CircleDot, RefreshCw, Trash2, XCircle } from 'lucide-react'
@@ -26,10 +27,10 @@ const localDateTime = (at = Date.now() + 60 * 60 * 1000): string => {
 }
 
 /** User-facing task ledger backed by the same rows the Agent reads; it never fabricates tasks. */
-export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
-  openAgenda?: () => void; back?: () => void; onOpenSession?: (id: string) => void; showTodos?: boolean
+export function AssistantTasks({ onOpenSession, back, showWorkers = false }: {
+  back?: () => void; onOpenSession?: (id: string) => void; showWorkers?: boolean
 }) {
-  const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession && !showTodos ? 'briefings' : 'todo')
+  const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession ? (showWorkers ? 'agents' : 'briefings') : 'todo')
   const [items, setItems] = useState<CompanionRow[]>([])
   const en = useLanguage() === 'en'
   const [filter, setFilter] = useState<TaskState | 'all'>('all')
@@ -46,11 +47,11 @@ export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
     let active = true
     setLoading(true); setMessage('')
     const readDashboard = (runtimeBridge as { companionDashboard?: (request: { operation: 'taskList'; query: string }) => Promise<Record<string, unknown>> }).companionDashboard
-    if (!readDashboard) { setMessage('无法读取事项；不会把读取失败显示成没有事项。'); setLoading(false); return () => { active = false } }
+    if (!readDashboard) { setMessage('无法读取待办，请点右上角刷新。'); setLoading(false); return () => { active = false } }
     Promise.resolve(readDashboard({ operation: 'taskList', query: '' })).then(result => {
       if (active) { setItems(companionRows(result.items)); setNextOffset(typeof result.nextOffset === 'number' ? result.nextOffset : null) }
     }).catch(() => {
-      if (active) setMessage('无法读取事项；不会把读取失败显示成没有事项。')
+      if (active) setMessage('无法读取待办，请点右上角刷新。')
     }).finally(() => { if (active) setLoading(false) })
     return () => { active = false }
   }, [revisionToken, section])
@@ -77,8 +78,9 @@ export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
     const request: CompanionRequest = { operation: 'taskUpdate', id: row.id, expectedState, expectedRevision, state }
     runtimeBridge.companionDashboard(request).then(result => {
       if (result.ok !== true) throw new Error('not updated')
+      invalidateDayBook(runtimeBridge)
       setItems(current => current.map(item => item.id === row.id ? { ...item, state, revision: result.revision ?? item.revision } : item))
-      setMessage(state === 'open' ? '事项已标记为待处理。' : state === 'done' ? '事项已标记为完成；关联提醒已失效。' : '事项已取消；关联提醒已失效。')
+      setMessage(state === 'open' ? '事项已标记为待处理。' : state === 'done' ? '已完成。' : '已取消。')
     }).catch(() => setMessage('事项已变化或更新失败，请刷新后重试。'))
       .finally(() => setBusyId(null))
   }
@@ -93,10 +95,11 @@ export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
     const request: CompanionRequest = { operation: 'taskUpdate', id: row.id, expectedState, expectedRevision, reminderAtMs }
     runtimeBridge.companionDashboard(request).then(result => {
       if (result.ok !== true) throw new Error('not scheduled')
+      invalidateDayBook(runtimeBridge)
       setItems(current => current.map(item => item.id === row.id ? { ...item, state: 'open', reminderAtMs, revision: result.revision ?? item.revision } : item))
       setReminderFor(null)
-      setMessage('事项已标记为待处理，并已交给系统安排提醒；系统省电可能延迟投递。')
-    }).catch(() => setMessage('事项已变化或提醒无法安排；本次提醒状态已撤销，请刷新后重试。'))
+      setMessage('已安排提醒。')
+    }).catch(() => setMessage('未能确认提醒状态，请刷新后核对。'))
       .finally(() => setBusyId(null))
   }
 
@@ -107,6 +110,7 @@ export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
     setBusyId(row.id); setMessage('')
     runtimeBridge.companionDashboard({ operation: 'taskDelete', id: row.id, expectedState: row.state, expectedRevision }).then(result => {
       if (result.ok !== true) throw new Error('not deleted')
+      invalidateDayBook(runtimeBridge)
       setItems(current => current.filter(item => item.id !== row.id)); setNextOffset(value => value === null ? null : Math.max(0, value - 1)); setMessage('事项已删除。')
     }).catch(() => setMessage('事项已变化或删除失败，请刷新后重试。')).finally(() => setBusyId(null))
   }
@@ -120,19 +124,16 @@ export function AssistantTasks({ openAgenda, onOpenSession, back, showTodos }: {
   }
 
   return <section className="assistant-tasks" aria-labelledby="assistant-tasks-title">
-    {openAgenda && !back ? <header className="page-heading"><div><h2 id="assistant-tasks-title">{en ? 'Tasks' : '事项'}</h2>
-      <p>{section === 'briefings' ? (en ? 'See updates on the things you asked Whale to do.' : '交代给小鲸的事，有进展时会在这里告诉你。') : (en ? 'Review tasks and set reminders.' : '核对从通知与资料中整理出的待办，安排提醒。')}</p></div>
-      <button className="button button-secondary compact-button" type="button" onClick={openAgenda}>{en ? 'Schedule' : '安排'}</button>
+    <PageHeader title={onOpenSession ? (en ? 'Progress' : '委托进展') : (en ? 'To do' : '我的待办')} id="assistant-tasks-title" back={back}>
       {section === 'todo' && <button className="icon-button" type="button" aria-label={en ? 'Refresh' : '刷新事项'} disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}
-    </header> : <PageHeader title={en ? 'Task progress' : '委托进展'} id="assistant-tasks-title" back={back}>
-      {section === 'todo' && <button className="icon-button" type="button" aria-label="刷新事项" disabled={loading || busyId !== null} onClick={() => setRevisionToken(value => value + 1)}><RefreshCw size={18} /></button>}</PageHeader>}
-    {onOpenSession && <nav className="task-destinations" aria-label="事项工作区">
-      {([['briefings', en ? 'Updates' : '小鲸近况'], ['todo', en ? 'To do' : '我的待办'], ['agents', en ? 'Background tasks' : '后台任务']] as const).map(([value, title]) =>
+    </PageHeader>
+    {onOpenSession && <nav className="task-destinations" aria-label={en ? 'Progress' : '委托进展'}>
+      {([['briefings', en ? 'Updates' : '小鲸近况'], ['agents', en ? 'Background tasks' : '后台任务']] as const).map(([value, title]) =>
         <button key={value} type="button" aria-pressed={section === value} onClick={() => setSection(value)}>{title}</button>)}
     </nav>}
     {section === 'agents' && <WorkerLedger />}
     {section === 'briefings' && onOpenSession && <AssistantBriefings onOpenSession={onOpenSession} />}
-    {section === 'todo' && <><h3>我的待办</h3>
+    {section === 'todo' && <>
     <div className="assistant-task-filters" role="tablist" aria-label="事项状态筛选">{states.map(state => <button key={state.id} type="button" role="tab" aria-selected={filter === state.id} onClick={() => setFilter(state.id)}>{state.label}</button>)}</div>
     {loading && <p role="status">正在读取事项…</p>}
     {message && <p role="status">{message}</p>}

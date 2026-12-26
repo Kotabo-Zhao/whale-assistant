@@ -1,108 +1,156 @@
-import { memo } from 'react'
-import { BookOpen, Hammer, ListTodo } from 'lucide-react'
+import { memo, useEffect, useRef, useState } from 'react'
+import {
+  AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, Compass, MessageCircle,
+  NotebookPen, RefreshCw, Repeat2,
+} from 'lucide-react'
 import { ThemeEmblem } from '../components/ThemeEmblem'
 import { PixelDioramaStage } from '../components/PixelDioramaStage'
-import { CuteIcon, type CuteIconName } from '../components/CuteIcon'
-import { t, useLanguage } from '../i18n'
+import { useLanguage } from '../i18n'
 import { useInterfaceStyle } from '../theme'
+import type { RuntimeBridge } from '../platform/types'
 import type { AppView } from '../ui/appNavigation'
+import { entryLabel, greeting, needsDecision, relativeTime, type DayEntry } from './daybook'
+import { useDayBook } from './useDayBook'
+import { focusOf } from './focus'
+import { Details, ReminderForm, type Persist } from './DayActions'
+import { Sheet } from './Sheet'
+import { saveLocal } from './localSave'
 import grokMark from '../assets/whale-grok-mark.png'
 
-const STARTER_PROMPTS: ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> = [
-  { label: '今日待办', text: '帮我梳理一下今天最重要的三件事，按优先级排个顺序。', icon: 'tasks' },
-  { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-  { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-  { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
-]
-
-function buildTimeAwareStarters(): ReadonlyArray<{ label: string; text: string; icon: CuteIconName }> {
-  const hour = new Date().getHours()
-  if (hour >= 5 && hour < 11) {
-    return [
-      { label: '早安规划', text: '帮我看看今天的日程和未完成待办，按优先级排个上午行动清单。', icon: 'tasks' },
-      { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-      { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-      { label: '设备状态', text: '帮我看看手机电量和当前有没有后台任务在运行。', icon: 'device' },
-    ]
-  }
-  if (hour >= 19 || hour < 5) {
-    return [
-      { label: '晚间复盘', text: '帮我复盘一下今天还没完成的待办，顺手把需要明天做的重新排一下。', icon: 'tasks' },
-      { label: '查记忆', text: '查一下我之前让你记住的偏好和重要信息。', icon: 'memory' },
-      { label: '明日提醒', text: '帮我给明天早上定个闹钟或提醒，先问我几点起。', icon: 'notifications' },
-      { label: '造小工具', text: '帮我在功能工坊创建一个极简「每日习惯打卡」离线小工具，支持数据持久化。', icon: 'workshop' },
-    ]
-  }
-  return STARTER_PROMPTS
+type Props = {
+  activeAvatar: string
+  name: string
+  bridge: RuntimeBridge
+  onNavigate: (view: AppView) => void
+  onLocal: (panel: 'remind' | 'note' | 'routine') => void
+  onGuide: () => void
+  onResume: (session: string, errand?: string) => void
+  notify: (permission: boolean) => void
+  recent?: { id: string; title: string }
+  locked: boolean
+  shortcutsOpen: boolean
 }
 
-export const ChatWelcome = memo(function ChatWelcome({ activeAvatar, name, onNavigate, send }: {
-  activeAvatar: string; name: string; onNavigate: (view: AppView) => void; send: (text: string) => void
-}) {
+export const ChatWelcome = memo(function ChatWelcome({
+  activeAvatar, name, bridge, onNavigate, onLocal, onGuide, onResume, notify, recent, locked, shortcutsOpen,
+}: Props) {
   const style = useInterfaceStyle()
   const en = useLanguage() === 'en'
-  const isPixel = style === 'pixel'
-  const isPhantom = style === 'phantom'
-  const heroMark = style === 'simple' ? grokMark : activeAvatar
+  const { book, failure, now, refresh } = useDayBook(bridge)
+  const [selected, select] = useState<DayEntry>()
+  const [editing, edit] = useState(false)
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  const [receipt, setReceipt] = useState('')
+  const submitting = useRef(false)
+  useEffect(() => {
+    if (!receipt) return
+    const timer = window.setTimeout(() => setReceipt(''), 3800)
+    return () => window.clearTimeout(timer)
+  }, [receipt])
+  const date = new Date(now)
+  const heading = greeting(date.getHours(), en) + (name ? (en ? ', ' : '，') + name : '')
+  const dateText = date.toLocaleDateString(en ? 'en-US' : 'zh-CN', { weekday: 'short', month: 'short', day: 'numeric' })
+  const focus = book && !failure ? focusOf(book, now) : undefined
+  const retry = failure || !!book?.issues.length
+  const close = () => { select(undefined); edit(false); setError('') }
+  const open = (item: DayEntry) => {
+    if (item.kind === 'errands' || item.kind === 'updates') {
+      if (item.session) onResume(item.session, item.kind === 'errands' ? item.id : undefined)
+      else onNavigate('assistant-progress')
+    } else select(item)
+  }
+  const persist: Persist = async (request, text) => {
+    if (submitting.current) return
+    submitting.current = true
+    setBusy(true)
+    setError('')
+    try {
+      const result = await saveLocal(bridge, request, text, en)
+      if (result.ok) {
+        close()
+        setReceipt(result.text)
+      } else setError(result.text)
+      await refresh()
+    } finally {
+      submitting.current = false
+      setBusy(false)
+    }
+  }
+  const shortcuts = [
+    { icon: Compass, label: en ? 'On screen' : '随行控屏', run: onGuide },
+    { icon: AlarmClock, label: en ? 'Reminder' : '提醒我', run: () => onLocal('remind') },
+    { icon: NotebookPen, label: en ? 'Quick note' : '随手记', run: () => onLocal('note') },
+    { icon: BookOpen, label: en ? 'Memory' : '记忆资料', run: () => onNavigate('assistant-memory') },
+  ]
+
   return (
-    <div className="whale-chat-empty">
-      <div className="whale-hero-stage">
-        <ThemeEmblem style={style} />
-        {isPixel ? (
-          <>
-            <PixelDioramaStage />
-            <div className="whale-pixel-amano-divider" aria-hidden="true">
-              <svg width="210" height="10" viewBox="0 0 105 5" shapeRendering="crispEdges">
-                <rect x="0" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
-                <rect x="42" y="1" width="3" height="3" fill="#9fd3ff" />
-                <rect x="51" y="0" width="3" height="5" fill="#f5e2a6" />
-                <rect x="50" y="1" width="5" height="3" fill="#d8b467" />
-                <rect x="52" y="2" width="1" height="1" fill="#ffffff" />
-                <rect x="60" y="1" width="3" height="3" fill="#9fd3ff" />
-                <rect x="67" y="2" width="38" height="1" fill="#d8b467" fillOpacity="0.7" />
-              </svg>
-            </div>
-          </>
-        ) : (
-          <img
-            src={heroMark}
-            alt=""
-            width={style === 'simple' ? 56 : 88}
-            height={style === 'simple' ? 56 : 88}
-            className="whale-chat-hero-mark"
-          />
-        )}
+    <div className="whale-chat-empty daily-welcome">
+      <div className="daily-intro">
+        <div className="whale-hero-stage">
+          <ThemeEmblem style={style} />
+          {style === 'pixel' ? <PixelDioramaStage /> : (
+            <img src={style === 'simple' ? grokMark : activeAvatar} alt="" width={72} height={72} className="whale-chat-hero-mark"/>
+          )}
+        </div>
+        <div className="daily-greeting">
+          <h2>{heading}</h2>
+          <p>{en ? 'What can I take care of?' : '今天有什么事交给我？'}</p>
+        </div>
       </div>
-      <span className="whale-cute-greeting">{isPhantom ? t('预告信已送达——今天要攻略哪座殿堂？') : t('主人，小鲸鱼一直都在哦～')}</span>
-      <h2>{name && name + (en ? ', ' : '，')}{t('今天想一起做点什么？')}</h2>
-      <div className="whale-quick-hub" aria-label={t('快捷空间')}>
-        <button type="button" className="whale-hub-pill" onClick={() => onNavigate('assistant-memory')}>
-          {style !== 'simple' ? <CuteIcon name="memory" size={19} /> : <BookOpen size={14} aria-hidden="true" />}
-          {t('记忆与资料')}
-        </button>
-        <button type="button" className="whale-hub-pill" onClick={() => onNavigate('assistant-tasks')}>
-          {style !== 'simple' ? <CuteIcon name="tasks" size={19} /> : <ListTodo size={14} aria-hidden="true" />}
-          {t('事项与日程')}
-        </button>
-        <button type="button" className="whale-hub-pill" onClick={() => onNavigate('tools')}>
-          {style !== 'simple' ? <CuteIcon name="workshop" size={19} /> : <Hammer size={14} aria-hidden="true" />}
-          {t('功能工坊')}
-        </button>
-      </div>
-      <div className="whale-starter-grid">
-        {buildTimeAwareStarters().map(item => (
-          <button
-            key={item.label}
-            type="button"
-            className="whale-starter-card"
-            onClick={() => { send(item.text) }}
-          >
-            {style !== 'simple' && <CuteIcon name={item.icon} size={28} className="whale-starter-icon" />}
-            <strong>{t(item.label)}</strong>
-            <span>{item.text}</span>
+
+      <div className="daily-actions">
+        <section className="daily-brief" aria-label={en ? 'Your day' : '今日安排'}>
+          <button type="button" className="daily-calendar" onClick={() => onNavigate('agenda')}>
+            <CalendarDays size={17} aria-hidden="true"/>
+            <span>{dateText}</span>
+            <span>{en ? 'Schedule' : '全部安排'}</span>
+            <ChevronRight size={15} aria-hidden="true"/>
           </button>
-        ))}
+          {focus ? (
+            <button type="button" className="daily-item" data-attention={needsDecision(focus)} disabled={locked} onClick={() => open(focus)}>
+              <span className="daily-caption">
+                <span>{entryLabel(focus, now, en)}</span>
+                {focus.at > 0 && <time dateTime={new Date(focus.at).toISOString()}>{relativeTime(focus.at, now, en, true)}</time>}
+              </span>
+              <strong dir="auto">{focus.title}</strong>
+              {focus.hint && <small>{focus.hint}</small>}
+              <ArrowUpRight aria-hidden="true" size={18}/>
+            </button>
+          ) : !retry && book && (
+            <button type="button" className="daily-empty" onClick={() => onLocal('routine')} disabled={locked}>
+              <Repeat2 size={18} aria-hidden="true"/>{en ? 'Set up a daily routine' : '添加每天的固定安排'}<ArrowUpRight size={16} aria-hidden="true"/>
+            </button>
+          )}
+          {retry && <button type="button" className="daily-retry" onClick={() => void refresh()}>
+            <RefreshCw size={15}/>{en ? 'Some items are unavailable. Retry' : '部分安排未能读取，点此重试'}
+          </button>}
+          {!book && !failure && <span className="daily-loading" role="status">{en ? 'Checking your day…' : '正在查看安排…'}</span>}
+          {recent && recent.id !== focus?.session && (
+            <button type="button" className="daily-recent" disabled={locked} onClick={() => onResume(recent.id)}>
+              <MessageCircle size={16} aria-hidden="true"/>
+              {en ? 'Continue' : '继续聊'}<span dir="auto">{recent.title}</span><ChevronRight size={15} aria-hidden="true"/>
+            </button>
+          )}
+        </section>
+
+        {!shortcutsOpen && <div className="daily-shortcuts" role="group" aria-label={en ? 'Quick actions' : '快捷操作'}>
+          {shortcuts.map(({ icon: Icon, label, run }) => (
+            <button type="button" key={label} disabled={locked} onClick={run}>
+              <span><Icon size={21} strokeWidth={1.9} aria-hidden="true"/></span>{label}
+            </button>
+          ))}
+        </div>}
       </div>
+      {receipt && <div role="status" className="daily-receipt"><Check size={16}/>{receipt}</div>}
+
+      {selected && <Sheet title={editing ? (en ? 'Reminder' : '安排提醒') : (en ? 'Details' : '查看安排')} onClose={close} busy={busy}>
+        {editing
+          ? <ReminderForm initial={selected} status={book?.notifications} submit={persist} busy={busy} notify={() => notify(book?.notifications === 'PERMISSION_DENIED')}/>
+          : <Details row={selected} now={now} submit={persist} busy={busy} edit={() => edit(true)}
+              chat={() => open(selected)} more={() => onNavigate('assistant-todos')}/>}
+        {error && <p className="tide-note warning" role="alert">{error}</p>}
+      </Sheet>}
     </div>
   )
 })

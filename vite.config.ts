@@ -42,6 +42,8 @@ export default defineConfig({
     host: '127.0.0.1',
     port: 4173,
     strictPort: false,
+    // Ignore local emulator locks and native build products on Windows.
+    watch: { ignored: ['**/output/**', '**/android/**/build/**'] },
   },
   preview: {
     host: '127.0.0.1',

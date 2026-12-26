@@ -2,9 +2,10 @@ import { useTranscriptWindow } from '../chat/useTranscriptWindow'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { WhaleDesk } from './WhaleDesk'
 import { studyRequest } from '../personal/studyRequest'
+import type { QuickPanel } from '../personal/quickAction'
 import { GuideSetup } from '../personal/GuideSetup'
 import { ChatWelcome } from '../personal/ChatWelcome'
-import { invalidateDayBook } from '../personal/useDayBook'
+import { useComposerAction } from '../personal/useComposerAction'
 import { ChatLocalReview } from '../personal/ChatLocalReview'
 import { localDraft, type LocalDraft } from '../personal/localDraft'
 import { activeSessionKey, sessionKey, type ChatRequest } from '../personal/daybook'
@@ -24,6 +25,7 @@ import {
   Search,
   ArrowDown,
   ArrowUp,
+  ArrowUpRight,
   ExternalLink,
   FileText,
   FolderOpen,
@@ -59,6 +61,7 @@ import {
   type TaskMode,
 } from './WhaleTaskLogic'
 import pokemonWhaleAvatar from '../assets/pokemon-whale-avatar.png'
+import whaleMark from '../assets/whale-grok-mark.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
 import pixelWhaleAvatar from '../assets/pixel-sprites/whale-maid-avatar.png'
 import { AgentPartyHud } from '../components/AgentPartyHud'
@@ -241,10 +244,8 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         key: 'sec-add',
         kind: 'secretary',
         title: receiptTitle(step.label, '已记录新的待办事项', step.tool),
-        view: 'assistant-tasks',
+        view: 'assistant-todos',
         actionLabel: '查看事项',
-        followUpLabel: '查看全部待办',
-        followUpPrompt: '列出我当前所有未完成的事项。',
       })
     } else if (step.tool === 'whale_secretary_complete' && !seen.has('sec-done')) {
       seen.add('sec-done')
@@ -252,7 +253,7 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
         key: 'sec-done',
         kind: 'secretary',
         title: '事项已标记完成',
-        view: 'assistant-tasks',
+        view: 'assistant-todos',
         actionLabel: '查看事项',
       })
     } else if (step.tool === 'whale_knowledge_save' && !seen.has('know-save')) {
@@ -446,7 +447,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const style = useInterfaceStyle()
   const isPhantom = style === 'phantom'
   const isPixel = style === 'pixel'
-  const activeAvatar = isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : pokemonWhaleAvatar)
+  const activeAvatar = style === 'simple' ? whaleMark : isPhantom ? phantomAvatar : (isPixel ? pixelWhaleAvatar : pokemonWhaleAvatar)
   const [sessions, setSessions] = useState<WhaleChatSession[]>(() => archive?.initial?.sessions ?? loadSessions())
   const [activeId, setActiveId] = useState<string>(() => archive?.initial?.activeSessionId ?? loadActiveSessionId(sessions))
   const resetStreamFrameRef = useRef<(() => void) | null>(null)
@@ -757,7 +758,20 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   const { begin, end } = reader
   // 插话已经按发送顺序放进 messages。这里再把仍在输出的助手行固定到这些消息之后，
   // 避免流式气泡画在后发的用户消息上面。
-  const locked = sending || startingVoice || recording || transcribing || uploading || followUps.length > 0
+  const composing = sending || startingVoice || recording || transcribing || uploading || followUps.length > 0
+  const local = useComposerAction({
+    bridge, en, session: currentSession.id, source: input.trim(),
+    enabled: isVisible && !anyOverlayOpen && !composing && !projectRunning && !pendingImages.length && !pendingFiles.length,
+    review: draft => {
+      inputRef.current?.blur()
+      setReview({ draft, source: input.trim(), session: currentSession.id })
+    },
+    clear: source => {
+      setInput(previous => previous.trim() === source ? '' : previous)
+      inputRef.current?.blur()
+    },
+  })
+  const locked = composing || local.busy || savingLocal
   const matching = useMemo(() => {
     if (!sessionsOpen) return []
     const term = query.trim().toLowerCase()
@@ -1309,7 +1323,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   }
 
   const sendText = async (raw: string, overrideImages?: string[], options?: { entrustAction?: string; skipAppendUser?: boolean; replaceAssistantId?: string; composer?: boolean; queuedId?: string }): Promise<void> => {
-    if (options?.composer && (startingVoice || uploading || transcribing || recording)) return
+    if (options?.composer && (startingVoice || uploading || transcribing || recording || local.busy || savingLocal)) return
     const attachedImages = overrideImages ?? (options?.composer ? pendingImages : [])
     const attachedDocs = options?.composer ? pendingFiles : []
     const baseText = raw.trim().replace(/^／(?=(?:mission|execute|pin|unpin|facts|discard|resume)(?:\s|$))/, '/') || (
@@ -1340,13 +1354,13 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     const targetSessionId = currentSession.id
     const plain = (!options || options.composer) && !sending && !isProject && !attachedImages.length && !attachedDocs.length
     if (plain && (!input.trim() || input.trim() === baseText)) {
-      if (studyRequest(baseText)) {
+      if (!(options?.composer && local.dismissed) && studyRequest(baseText)) {
         setSlashOpen(false)
         inputRef.current?.blur()
         setGuideOpen('study')
         return
       }
-      const draft = localDraft(baseText, Date.now())
+      const draft = options?.composer && local.dismissed ? null : localDraft(baseText, Date.now())
       if (draft) {
         if (!input.trim()) setInput(baseText)
         if (draft.title.trim()) inputRef.current?.blur()
@@ -1762,6 +1776,21 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   // A navigation request is consumed once, including if the chat bundle loads late.
   const voiceAction = useRef(toggleVoiceRecord)
   voiceAction.current = toggleVoiceRecord
+  const openPanel = useCallback((panel: QuickPanel, source = '') => {
+    setSlashOpen(false)
+    inputRef.current?.blur()
+    if (panel === 'guide' || panel === 'study') {
+      setGuideOpen(panel === 'study' ? 'study' : true)
+    } else if (panel === 'task') {
+      setTaskPrefill(null)
+      setTaskSheetOpen(true)
+    } else {
+      const title = source.length <= (panel === 'note' ? 4000 : 200) ? source : ''
+      const draft: LocalDraft = panel === 'note' ? { panel, title }
+        : { panel: 'remind', title, at: Date.now() + 1_800_000, repeat: panel === 'routine' ? 'daily' : undefined }
+      setReview({ draft, source: title, session: currentSession.id })
+    }
+  }, [currentSession.id])
   const wasRunning = useRef(false)
   useEffect(() => {
     if (wasRunning.current === sending) return
@@ -1772,6 +1801,12 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (!request || !isVisible || consumedRequest.current === request) return
     consumedRequest.current = request
     onRequestConsumed?.()
+    if (request.panel) {
+      if (anyOverlayOpen || locked) {
+        setUploadNotice(en ? 'Finish the current action first.' : '请先完成当前操作。')
+      } else openPanel(request.panel)
+      return
+    }
     if (request.session && request.session !== currentSession.id) {
       if (locked || !sessions.some(item => item.id === request.session && !item.trashed)) {
         setUploadNotice(locked ? (en ? 'Finish this reply before switching conversations.' : '这条回复结束后再切换对话，进度会保留。')
@@ -1792,7 +1827,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (request.draft) setInput(prev => [prev, request.draft].filter(Boolean).join('\n'))
     if (request.focus || request.draft) inputRef.current?.focus()
     if (request.voice && !recording && !transcribing) void voiceAction.current()
-  }, [request, isVisible, currentSession.id, en, sessions, locked, onRequestConsumed, recording, transcribing, sending, setInput, projectRunning])
+  }, [request, isVisible, currentSession.id, en, sessions, locked, onRequestConsumed, recording, transcribing, sending, setInput, projectRunning, anyOverlayOpen, openPanel])
   const workStatus = useMemo(() => {
     const approvalPending = liveParts.some(part =>
       part.kind === 'card' && part.card.type === 'approval' && part.card.state !== 'accepted' && part.card.state !== 'declined',
@@ -1824,15 +1859,33 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   }
 
   const greeting = messages.length === 0 && !sending && !projectRunning
-  const prepareLocal = (panel: 'remind' | 'note') => {
-    const source = input.trim()
-    const title = source.length <= (panel === 'remind' ? 200 : 4000) ? source : ''
-    const draft: LocalDraft = panel === 'remind'
-      ? { panel, title, at: Date.now() + 1_800_000 } : { panel, title }
-    setSlashOpen(false)
-    if (title) inputRef.current?.blur()
-    setReview({ draft, source: title, session: currentSession.id })
+  const submitComposer = () => {
+    if (local.busy || savingLocal) return
+    if (local.shortcut) {
+      inputRef.current?.blur()
+      setInput('')
+      if ('view' in local.shortcut) onNavigate(local.shortcut.view)
+      else openPanel(local.shortcut.panel)
+    } else if (local.draft) void local.save()
+    else void sendText(input, undefined, { composer: true })
   }
+  const openLabel = local.shortcut && 'view' in local.shortcut ? (en ? 'View' : '查看') : (en ? 'Open' : '打开')
+  const saveLabel = local.draft?.panel === 'note' ? (en ? 'Save note' : '保存笔记') : (en ? 'Save reminder' : '保存提醒')
+  const recentChat = useMemo(() => greeting ? sessions.reduce<WhaleChatSession | undefined>((latest, session) => {
+    if (session.trashed || session.archived || !session.messages.length || !session.title.trim()) return latest
+    return !latest || latest.updatedAt < session.updatedAt ? session : latest
+  }, undefined) : undefined, [greeting, sessions])
+  const resumeFromHome = (session: string, errand?: string) => {
+    if (locked) return
+    if (!sessions.some(item => item.id === session && !item.trashed)) {
+      onNavigate('assistant-progress')
+      return
+    }
+    focusOnErrand(errand)
+    setActiveId(session)
+    setSlashOpen(false)
+  }
+  const prepareLocal = (panel: 'remind' | 'note' | 'routine') => openPanel(panel, input.trim())
 
   return (
     <section className="whale-chat-screen" data-greeting={greeting} aria-label={t('鲸鱼助手对话')}>
@@ -1845,21 +1898,17 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       {isVisible && review && review.session === currentSession.id && <ChatLocalReview bridge={bridge}
         draft={review.draft} onBusy={setSavingLocal} onClose={() => setReview(null)}
         notifications={notifications ?? (() => onNavigate('reminders'))}
-        saved={text => {
+        saved={receipt => {
           dismissAfterSave.current = true
-          if (review.draft.panel === 'remind') {
-            invalidateDayBook(bridge)
-            window.dispatchEvent(new CustomEvent('whale:ui-refresh'))
-          }
           setInput(previous => previous.trim() === review.source ? '' : previous)
           setReview(null)
-          setUploadNotice(text)
+          local.publish(receipt)
         }}/>}
       <header className="whale-chat-header is-minimal">
         <button className="whale-chat-brand" type="button" aria-haspopup="dialog" aria-expanded={detailsOpen}
           aria-label={en ? 'About Whale and usage' : '关于小鲸与用量'} onClick={() => { setSlashOpen(false); setDetailsOpen(true) }}>
           <img src={activeAvatar} alt="" className="whale-chat-brand-avatar" />
-          <span className="whale-chat-brand-name">{isPhantom ? t('怪盗团') : t('鲸鱼娘')}</span>
+          <span className="whale-chat-brand-name">{style === 'simple' ? (en ? 'Whale' : '小鲸') : isPhantom ? t('怪盗团') : t('鲸鱼娘')}</span>
         </button>
         <div className="whale-chat-shortcuts" aria-label={t('常用功能入口')}>
           <button
@@ -2079,7 +2128,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
       >
         {begin > 0 && <button type="button" className="chat-older" onClick={reader.earlier}>{t('查看更早消息')}</button>}
         {settledMessages.length === 0 ? (
-          isVisible && greeting && <ChatWelcome activeAvatar={activeAvatar} name={nickname} onNavigate={onNavigate} send={text => { void sendText(text) }}/>
+          isVisible && greeting && <ChatWelcome activeAvatar={activeAvatar} name={nickname} bridge={bridge}
+            onNavigate={onNavigate} onLocal={prepareLocal} onResume={resumeFromHome} locked={locked}
+            shortcutsOpen={slashOpen} recent={sessionsOpen ? undefined : recentChat}
+            notify={notifications ?? (() => onNavigate('reminders'))}
+            onGuide={() => { setSlashOpen(false); inputRef.current?.blur(); setGuideOpen(true) }}/>
         ) : (
           settledMessages.map(msg => {
             const msgIdx = messages.indexOf(msg, begin)
@@ -2467,7 +2520,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
               {!streamingText.trim() && waitElapsedSec >= 5 && <details className="chat-progress">
                 <summary>{t('执行详情')} · {waitElapsedSec}s · {streamingSteps.length} {t('步')}</summary>
                 {streamingSteps.map((step,i) => <div key={i}>{step.ok ? '✓' : '–'} {visibleStepLabel(step.label, step.tool)}</div>)}
-                <button onClick={() => onNavigate('assistant-tasks')}>{t('查看任务')}</button>
+                <button onClick={() => onNavigate('assistant-progress')}>{t('查看任务')}</button>
               </details>}
               {cancelStalled && <div role="alert" className="chat-controls">
                 <span>{t('尚未确认停止，请先核对任务')}</span>
@@ -2734,11 +2787,40 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
         </div>
       )}
 
+      {local.receipt && !local.draft && !local.shortcut && <div className="local-commit" role={local.receipt.ok ? 'status' : 'alert'}>
+        {local.receipt.ok && <Check size={16} aria-hidden="true"/>}
+        <span>{local.receipt.text}</span>
+        {local.receipt.undo && <button type="button" disabled={local.busy} onClick={() => void local.undo()}>{en ? 'Undo' : '撤销'}</button>}
+        <button type="button" aria-label={en ? 'Dismiss' : '收起提示'} onClick={local.close}><X size={16}/></button>
+      </div>}
+      {local.shortcut && <div className="local-commit local-preview">
+        <button type="button" className="local-edit" onClick={submitComposer}>
+          <ArrowUpRight size={17} aria-hidden="true"/><span><strong>{local.shortcut.title}</strong></span>
+        </button>
+        <button type="button" onClick={local.dismiss}>{en ? 'Chat instead' : '改为对话'}</button>
+      </div>}
+      {local.draft && <>
+        {local.receipt && !local.receipt.ok && <div className="local-commit" role="alert">{local.receipt.text}
+          <button type="button" aria-label={en ? 'Dismiss' : '收起提示'} onClick={local.close}><X size={16}/></button>
+        </div>}
+        <div className="local-commit local-preview">
+          <button type="button" disabled={local.busy} className="local-edit" onClick={() => {
+            if (!local.draft) return
+            inputRef.current?.blur()
+            setReview({ draft: local.draft, source: input.trim(), session: currentSession.id })
+          }}>
+            {local.draft.panel === 'remind' ? <BellRing size={17}/> : <NotebookPen size={17}/>}
+            <span><strong>{local.label}</strong><small dir="auto">{local.draft.title}</small></span>
+            <Pencil size={14} aria-hidden="true"/>
+          </button>
+          <button type="button" disabled={local.busy} onClick={local.dismiss}>{en ? 'Chat instead' : '改为对话'}</button>
+        </div>
+      </>}
       <div className="whale-chat-composer-wrap"><form
         className="whale-chat-composer"
         onSubmit={event => {
           event.preventDefault()
-          void sendText(input, undefined, { composer: true })
+          submitComposer()
         }}
       >
         <input
@@ -2760,14 +2842,14 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
           aria-label={t('快捷指令')}
           title={t('快捷指令')}
           aria-expanded={slashOpen}
-          disabled={sending}
+          disabled={sending || local.busy}
           onClick={() => { setMoreCommands(false); setSlashOpen(open => !open) }}
         >
           <Plus size={21} />
         </button>
         <textarea
           ref={inputRef}
-          readOnly={projectRunning}
+          readOnly={projectRunning || local.busy}
           rows={1}
           value={input}
           placeholder={projectRunning ? t('任务进行中，可随时停止') : sending ? t('补充或修正当前方向…') : (en ? 'Ask Whale…' : '告诉我你的想法…')}
@@ -2782,7 +2864,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
             if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
               event.preventDefault()
               if (input.trim() !== '' || pendingImages.length > 0 || pendingFiles.length > 0) {
-                void sendText(input, undefined, { composer: true })
+                submitComposer()
               }
             }
           }}
@@ -2811,12 +2893,12 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
         {!voiceOnly && (!sending || (hasDraft && !projectRunning)) && (
           <button
             type="submit"
-            className={`whale-send-btn${sending ? ' is-steer' : ''}`}
-            disabled={startingVoice || recording || transcribing || uploading || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)}
-            aria-label={t('发送')}
-            title={t('发送')}
+            className={`whale-send-btn${sending ? ' is-steer' : ''}${local.draft || local.shortcut ? ' is-save' : ''}`}
+            disabled={local.busy || startingVoice || recording || transcribing || uploading || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)}
+            aria-label={local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
+            title={local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
           >
-            <ArrowUp size={18} />
+            {local.shortcut ? openLabel : local.draft ? (local.busy ? '…' : en ? 'Save' : '保存') : <ArrowUp size={18} />}
           </button>
         )}
       </form></div>

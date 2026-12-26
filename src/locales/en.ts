@@ -174,6 +174,7 @@ export const english: Readonly<Record<string, string>> = {
   "安装、配置与维护 Harness 插件": "Install and configure Harness plugins",
   "打开已启用的工具，或从功能工坊开始创作。": "Open an active tool or create one in the workshop.",
   "工作台": "Workspace",
+  "安排": "Schedule",
   "鲸鱼助手": "Whale Assistant",
   "工具": "Tools",
   "已内置官方安装包，无需下载。安装后仍需通过无线调试、电脑 ADB 或 Root 启动 Shizuku。允许安装未知应用后，请返回再次点击安装。": "The official installer is bundled. After installation, start Shizuku using wireless debugging, ADB on a computer, or root. If you grant permission to install unknown apps, return here and tap Install again.",

@@ -162,15 +162,27 @@ dialog.tide-sheet::backdrop { background:rgb(9 25 50 / 36%); }
 .tide-preferences > :is(.tide-quiet,.companion-settings) { margin-top:18px; }
 .tide-preferences .tide-row > svg:first-child { color:var(--t-accent); }
 .tide-preferences .tide-row small { color:var(--t-mid); }
-.tide-plan-actions { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:8px; margin-bottom:20px; }
-.tide-plan-actions button {
-  min-height:50px; padding:10px 4px; display:flex; gap:8px; align-items:center; justify-content:center;
+.tide-plan-actions { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:6px; margin-bottom:22px; }
+.tide-agenda .tide-plan-actions button {
+  min-height:64px; padding:10px 2px; display:flex; gap:7px; align-items:center; justify-content:center;
   font:560 14px/1.3 var(--t-font); border-radius:16px; background:var(--t-card); color:var(--t-ink);
+  overflow-wrap:anywhere;
 }
 .tide-plan-actions button svg { color:var(--t-accent); }
 .tide-plan-actions button:active { background:var(--t-dew); }
-@media (max-width:390px) {
-  .tide-plan-actions button { flex-direction:column; font-size:13px; gap:5px; }
+.plan-date { display:flex; justify-content:space-between; align-items:baseline; margin:0 2px 12px; }
+.plan-date span { color:var(--t-mid); font-size:13px; }
+:is(.tide-home,.tide-sheet) button.plan-start {
+  display:flex; align-items:center; justify-content:flex-start; text-align:left; gap:12px; width:100%;
+  padding:18px 16px; background:var(--t-card); border-radius:20px; box-shadow:var(--t-shadow); color:var(--t-mid);
+}
+.plan-start .tide-item small { color:var(--t-accent); }
+@media (max-width:560px) {
+  .tide-agenda .tide-plan-actions button { flex-direction:column; font-size:13px; gap:6px; }
+}
+@media (max-height:480px) {
+  .tide-agenda .tide-plan-actions button { min-height:44px; flex-direction:row; }
+  .tide-plan-actions { margin-bottom:10px; }
 }
 .tide-home .tide-agenda-inner { padding-top:0; }
 .tide-sheet .tide-row { min-height:61px; }

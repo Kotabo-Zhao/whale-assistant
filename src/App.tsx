@@ -3419,7 +3419,7 @@ export function App() {
   const [unread, setUnread] = useState(false)
   const consumeChatRequest = useCallback(() => setChatRequest(null), [])
   useEffect(() => {
-    if (activeView === 'assistant-tasks' || activeView === 'assistant-todos') invalidateDayBook(runtimeBridge)
+    if (activeView === 'assistant-progress' || activeView === 'assistant-todos') invalidateDayBook(runtimeBridge)
   }, [activeView])
   const [runtime, setRuntime] = useState<RuntimeState>(EMPTY_RUNTIME)
   const [settings, setSettings] = useState<RuntimeSettings | null>(null)
@@ -3864,9 +3864,21 @@ export function App() {
     if (!runtimeBridge.addWhaleAppControlListener) return
     let disposed = false
     let cleanup: (() => Promise<void>) | undefined
+    // The Activity owns the unconsumed target. Register before draining so neither
+    // cold launches nor onNewIntent can fall in the WebView startup gap.
+    const openShortcut = () => {
+      if (disposed) return
+      void runtimeBridge.consumeWhaleShortcut?.().then(({ destination }) => {
+        if (disposed) return
+        if (destination === 'agenda') setActiveView('agenda')
+        else if (destination === 'note' || destination === 'remind' || destination === 'guide') openChat({ panel: destination })
+      }).catch(() => undefined)
+    }
     void runtimeBridge.addWhaleAppControlListener(event => {
       if (disposed) return
-      if (event.action === 'navigate' && event.view) {
+      if (event.action === 'shortcut') {
+        openShortcut()
+      } else if (event.action === 'navigate' && event.view) {
         setActiveView(event.view as AppView)
       } else if (event.action === 'appearance') {
         if (event.style === 'simple' || event.style === 'cute' || event.style === 'phantom' || event.style === 'pixel') saveInterfaceStyle(event.style)
@@ -3921,13 +3933,16 @@ export function App() {
       }
     }).then(handle => {
       if (disposed) void handle.remove()
-      else cleanup = () => handle.remove()
+      else {
+        cleanup = () => handle.remove()
+        openShortcut()
+      }
     }).catch(() => undefined)
     return () => {
       disposed = true
       if (cleanup) void cleanup()
     }
-  }, [setActiveView])
+  }, [setActiveView, openChat])
 
   useEdgeBack(activeView !== 'whale-chat' && activeView !== 'harness' && !resetOpen && !pendingInstall && !onboardingOpen, backToView)
 
@@ -5395,20 +5410,28 @@ export function App() {
       case 'reminders':
         return <NotificationPage back={returnToPrevious} bridge={runtimeBridge} notifications={manageNotifications}/>
       case 'agenda':
-        return <PlanPage back={returnToPrevious} bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
+      case 'agenda-today':
+      case 'agenda-tomorrow':
+      case 'agenda-review':
+      case 'assistant-tasks':
+        return <PlanPage key={activeView} back={activeView === 'assistant-tasks' ? undefined : returnToPrevious}
+          initialFilter={activeView === 'agenda-today' ? 'today' : activeView === 'agenda-tomorrow' ? 'tomorrow' : activeView === 'agenda-review' ? 'decide' : 'all'}
+          bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
       case 'whale-chat':
         return null
       case 'sessions':
         return <Suspense fallback={null}><SessionManager onBack={() => backToView('whale-chat')} onOpenHarness={() => setActiveView('whale-chat')} /></Suspense>
       case 'assistant-memory':
         return <Suspense fallback={null}><CompanionWorkspace back={returnToPrevious} initialPanel="knowledge" library firstNote={firstNote} /></Suspense>
-      case 'assistant-tasks':
+      case 'assistant-progress':
+      case 'assistant-workers':
       case 'assistant-todos':
-        return <Suspense fallback={null}><AssistantTasks showTodos={activeView === 'assistant-todos'} openAgenda={() => setActiveView('agenda')} back={activeView === 'assistant-todos' ? returnToPrevious : undefined} onOpenSession={session => openChat({session})} /></Suspense>
+        return <Suspense fallback={null}><AssistantTasks key={activeView} back={returnToPrevious} showWorkers={activeView === 'assistant-workers'}
+          onOpenSession={activeView === 'assistant-todos' ? undefined : session => openChat({session})} /></Suspense>
       case 'assistant-persona':
         return <Suspense fallback={null}><CompanionPersona onBack={() => backToView('settings')} /></Suspense>
       case 'tools':
-        return <Suspense fallback={null}><ToolsWorkspace plugins={() => setActiveView('plugins')} /></Suspense>
+        return <Suspense fallback={null}><ToolsWorkspace plugins={() => setActiveView('plugins')} navigate={setActiveView} chat={openChat}/></Suspense>
       case 'plugins': {
         const entry: unknown = window.history.state
         const fromTools = !!entry && typeof entry === 'object' && 'toolsParent' in entry && entry.toolsParent === true

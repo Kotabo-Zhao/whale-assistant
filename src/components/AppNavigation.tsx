@@ -1,5 +1,5 @@
 import { useSyncExternalStore } from 'react'
-import { ListTodo, Hammer, History, MessageSquare, Settings2 } from 'lucide-react'
+import { CalendarDays, LayoutGrid, History, MessageSquare, UserRound } from 'lucide-react'
 import grokMark from '../assets/whale-grok-mark.png'
 import whaleChanBadge from '../assets/whale-chan-badge.png'
 import phantomAvatar from '../assets/phantom-avatar.png'
@@ -30,9 +30,9 @@ interface AppSidebarProps {
 /** 移动端与侧栏共享四个主要入口。 */
 const destinations: ReadonlyArray<{ view: PrimaryDestination; label: string; Icon: typeof MessageSquare; cuteIcon: CuteIconName }> = [
   { view: 'whale-chat', label: '对话', Icon: MessageSquare, cuteIcon: 'chat' },
-  { view: 'assistant-tasks', label: '工作台', Icon: ListTodo, cuteIcon: 'tasks' },
-  { view: 'tools', label: '工坊', Icon: Hammer, cuteIcon: 'workshop' },
-  { view: 'settings', label: '我的', Icon: Settings2, cuteIcon: 'me' },
+  { view: 'assistant-tasks', label: '安排', Icon: CalendarDays, cuteIcon: 'tasks' },
+  { view: 'tools', label: '工具', Icon: LayoutGrid, cuteIcon: 'workshop' },
+  { view: 'settings', label: '我的', Icon: UserRound, cuteIcon: 'me' },
 ]
 
 function DestinationButtons({ activeView, onNavigate, unread, mobile }: AppSidebarProps & { mobile?: boolean }) {

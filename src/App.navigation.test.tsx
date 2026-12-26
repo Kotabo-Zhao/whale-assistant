@@ -15,7 +15,7 @@ describe('经典主导航', () => {
     const tabs = () => within(screen.getByRole('navigation', { name: '底部导航' }))
     const active = (name: string) => {
       expect(tabs().getAllByRole('button').map(button => button.getAttribute('aria-label')))
-        .toEqual(['对话', '工作台', '工坊', '我的'])
+        .toEqual(['对话', '安排', '工具', '我的'])
       expect(tabs().getByRole('button', { current: 'page' })).toHaveAccessibleName(name)
       expect(screen.queryByRole('button', { name: '返回' })).not.toBeInTheDocument()
     }
@@ -23,9 +23,13 @@ describe('经典主导航', () => {
     active('对话')
     const text = '帮我复习昨天的错词，先别告诉我答案'
     fireEvent.change(composer, { target: { value: text } })
-    for (const name of ['工作台', '工坊', '我的', '对话']) {
+    for (const name of ['安排', '工具', '我的', '对话']) {
       fireEvent.click(tabs().getByRole('button', { name }))
       await waitFor(() => active(name))
+      if (name === '安排') {
+        expect(screen.getByRole('button', { name: '新建提醒' })).toBeInTheDocument()
+        expect(screen.getByRole('button', { name: '待办' })).toBeInTheDocument()
+      }
       if (name !== '对话') expect(screen.queryByRole('textbox', { name: '输入消息' })).toBeNull()
     }
     expect(screen.getByRole('textbox', { name: '输入消息' })).toHaveValue(text)

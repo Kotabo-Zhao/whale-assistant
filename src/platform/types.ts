@@ -1671,6 +1671,7 @@ export interface RuntimeBridge {
   whaleNativeChatCancel?: (request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }) => Promise<{ ok: boolean }>
   addWhaleChatListener?: (listener: (event: WhaleNativeChatStreamEvent) => void) => Promise<ListenerHandle>
   addWhaleAppControlListener?: (listener: (event: WhaleAppControlEvent) => void) => Promise<ListenerHandle>
+  consumeWhaleShortcut?: () => Promise<{ destination: string }>
   getVoiceConfig?: () => Promise<WhaleVoiceConfig>
   saveVoiceConfig?: (options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }) => Promise<WhaleVoiceConfig>
   testVoiceSpeak?: (text?: string) => Promise<{ ok: boolean }>
@@ -2400,7 +2401,7 @@ export interface WhaleNativeChatRequest {
 }
 
 export interface WhaleAppControlEvent {
-  action: 'navigate' | 'appearance' | 'language' | 'autonomy' | 'refresh' | 'ask' | 'assistant_push' | 'browser_takeover' | 'emotion_sync'
+  action: 'navigate' | 'appearance' | 'language' | 'autonomy' | 'refresh' | 'ask' | 'assistant_push' | 'browser_takeover' | 'emotion_sync' | 'shortcut'
   takeoverId?: string
   url?: string
   reason?: string

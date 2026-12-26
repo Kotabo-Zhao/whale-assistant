@@ -35,7 +35,7 @@ describe('WhaleChatScreen', () => {
     render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()} />)
     const input = screen.getByRole('textbox')
     fireEvent.change(input, { target: { value: '帮我用百词斩自动学习' } })
-    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    fireEvent.click(screen.getByRole('button', { name: '打开' }))
     const button = await screen.findByRole('button', { name: '打开百词斩' })
     expect(mockChat).not.toHaveBeenCalled()
     expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'guideStart' }))
@@ -45,6 +45,23 @@ describe('WhaleChatScreen', () => {
     }))
     await waitFor(() => expect(input).toHaveValue(''))
     expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('shows the intended agenda before a local request and lets the user choose chat instead', async () => {
+    const onNavigate = vi.fn()
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={onNavigate}/>)
+    const input = screen.getByRole('textbox')
+    fireEvent.change(input, { target: { value: '明天有什么安排？' } })
+    expect(screen.getByText('明天的安排')).toBeInTheDocument()
+    expect(onNavigate).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '查看' }))
+    expect(onNavigate).toHaveBeenCalledWith('agenda-tomorrow')
+    expect(input).toHaveValue('')
+    expect(mockChat).not.toHaveBeenCalled()
+    fireEvent.change(input, { target: { value: '打开控屏' } })
+    fireEvent.click(screen.getByRole('button', { name: '改为对话' }))
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await waitFor(() => expect(mockChat).toHaveBeenCalledOnce())
   })
 
   it('renders welcome state and sends a native chat turn with tool receipt', async () => {

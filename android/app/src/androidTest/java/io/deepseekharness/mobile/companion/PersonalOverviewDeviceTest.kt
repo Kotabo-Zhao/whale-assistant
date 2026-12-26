@@ -1,9 +1,12 @@
 package io.deepseekharness.mobile.companion
 
+import android.content.Intent
 import android.os.SystemClock
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
 import io.deepseekharness.mobile.MainActivity
+import io.deepseekharness.mobile.WhaleShortcuts
 import org.json.JSONArray
 import org.json.JSONObject
 import org.junit.Assert.assertEquals
@@ -17,6 +20,38 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PersonalOverviewDeviceTest {
+    @Test fun receiptsCanOnlyUndoTheOriginalReminder() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dashboard = CompanionDashboard(context)
+        val at = System.currentTimeMillis() + 3_600_000
+        val clock = java.time.Instant.ofEpochMilli(at).atZone(java.time.ZoneId.systemDefault())
+        for (repeat in listOf(false, true)) {
+            val prefix = if (repeat) "recurring" else "reminder"
+            fun request(name: String) = JSONObject().put("operation", prefix + name)
+                .put("hour", clock.hour).put("minute", clock.minute).put("weekday", 0).put("at", at)
+            val receipt = dashboard.execute(request("Add").put("text", "Preview test"))
+            val id = receipt.getString("id")
+            val original = receipt.getString("review")
+            fun find(): JSONObject? {
+                val rows = if (repeat) CompanionRecurringReminder(context).list() else CompanionReminder(context).list()
+                return (0 until rows.length()).map { rows.getJSONObject(it) }.find { it.getString("id") == id }
+            }
+            fun remove(expected: String) = dashboard.execute(request("Delete").put("id", id).put("expected", expected))
+            try {
+                assertEquals(original, find()?.toString())
+                dashboard.execute(request(if (repeat) "Edit" else "Move").put("id", id)
+                    .put("expected", original).put("text", "Edited test"))
+                assertTrue(runCatching { remove(original) }.isFailure)
+                val updated = checkNotNull(find())
+                assertEquals("Edited test", updated.getString("text"))
+                assertTrue(remove(updated.toString()).getBoolean("ok"))
+                assertTrue(find() == null)
+            } finally {
+                find()?.let { remove(it.toString()) }
+            }
+        }
+    }
+
     @Test fun agendaDoesNotDuplicateLinkedRemindersOrDiscardReviewVersions() {
         fun reminder(id: String) = JSONObject().put("id", id).put("text", "Travel")
             .put("state", "scheduled").put("at", 115L).put("nextAt", 290L)
@@ -47,50 +82,88 @@ class PersonalOverviewDeviceTest {
         assertFalse(rows.toString().contains("private"))
     }
 
+    private class Shell(private val scenario: ActivityScenario<MainActivity>) {
+        fun checkJs(script: String): Boolean {
+            val done = CountDownLatch(1)
+            var value = false
+            scenario.onActivity { main ->
+                main.bridge.webView.evaluateJavascript(script) {
+                    value = it == "true"
+                    done.countDown()
+                }
+            }
+            assertTrue("WebView did not answer", done.await(5, TimeUnit.SECONDS))
+            return value
+        }
+        fun awaitJs(condition: String) {
+            val end = SystemClock.elapsedRealtime() + 15_000
+            do {
+                if (checkJs(condition)) return
+                Thread.sleep(100)
+            } while (SystemClock.elapsedRealtime() < end)
+            fail("Missing UI condition: $condition")
+        }
+        fun closeSheet() {
+            assertTrue(checkJs("document.querySelector('dialog[open] header button').click() === undefined"))
+            awaitJs("!document.querySelector('dialog[open]')")
+        }
+    }
+
+    @Test fun launcherShortcutsSurviveColdStartAndNeverSubmitOrReplaceDrafts() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        fun shortcut(key: String) = Intent(context, MainActivity::class.java)
+            .setAction("${context.packageName}.open.$key")
+            .putExtra("prompt", "This extra must be ignored")
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+        ActivityScenario.launch<MainActivity>(shortcut("note")).use { scenario ->
+            val shell = Shell(scenario)
+            shell.awaitJs("document.querySelector('dialog[open] textarea')?.value === ''")
+            shell.closeSheet()
+            assertTrue(shell.checkJs("(() => { window.beforeShortcut = document.querySelector('.whale-chat-composer textarea').value; return true })()"))
+            scenario.onActivity { it.startActivity(shortcut("remind")) }
+            shell.awaitJs("document.querySelector('dialog[open] input[type=text]')?.value === ''")
+            shell.closeSheet()
+            scenario.onActivity { it.startActivity(shortcut("agenda")) }
+            shell.awaitJs("!!document.querySelector('.tide-agenda .tide-add')")
+            scenario.onActivity { it.startActivity(shortcut("guide")) }
+            shell.awaitJs("!!document.querySelector('dialog[open] .tide-form')")
+            shell.closeSheet()
+            shell.awaitJs("document.querySelector('.whale-chat-composer textarea')?.value === window.beforeShortcut")
+            scenario.onActivity {
+                assertTrue(it.consumeShortcut() == null)
+                assertTrue(WhaleShortcuts.destination(it, shortcut("unknown")) == null)
+                assertTrue(WhaleShortcuts.destination(it, shortcut("guide").addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)) == null)
+            }
+        }
+    }
+
     /** Exercise the actual packaged WebView. No API key, write, contact or notification required. */
     @Test fun simpleHomePreviewsReminderAndKeepsDraftWhenDismissed() {
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-            fun checkJs(script: String): Boolean {
-                val done = CountDownLatch(1)
-                var value = false
-                scenario.onActivity { main ->
-                    main.bridge.webView.evaluateJavascript(script) {
-                        value = it == "true"
-                        done.countDown()
-                    }
-                }
-                assertTrue("WebView did not answer", done.await(5, TimeUnit.SECONDS))
-                return value
-            }
-            fun awaitJs(condition: String) {
-                val end = SystemClock.elapsedRealtime() + 15_000
-                do {
-                    if (checkJs(condition)) return
-                    Thread.sleep(100)
-                } while (SystemClock.elapsedRealtime() < end)
-                fail("Missing UI condition: $condition")
-            }
-            awaitJs("!!document.querySelector('.tide-today .tide-ask textarea')")
-            assertTrue(checkJs("document.querySelectorAll('.tide-bar button').length === 3"))
-            assertTrue(checkJs("""
+            val shell = Shell(scenario)
+            shell.awaitJs("!!document.querySelector('.whale-chat-composer textarea')")
+            assertTrue(shell.checkJs("document.querySelectorAll('.bottom-navigation button, .sidebar-nav button').length === 4"))
+            assertTrue(shell.checkJs("""
                 (() => {
-                    const field = document.querySelector('.tide-ask textarea')
+                    const field = document.querySelector('.whale-chat-composer textarea')
                     const write = Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value').set
                     write.call(field, '明天下午三点二十五分提醒我带伞')
                     field.dispatchEvent(new Event('input', { bubbles: true }))
                     return true
                 })()
             """.trimIndent()))
-            awaitJs("!!document.querySelector('.tide-ask [type=submit]')")
-            assertTrue(checkJs("document.querySelector('.tide-ask [type=submit]').click() === undefined"))
-            awaitJs("document.querySelector('dialog[open] input[type=text]')?.value === '带伞'")
-            assertTrue(checkJs("document.querySelector('dialog input[type=datetime-local]').value.endsWith('T15:25')"))
-            assertTrue(checkJs("document.querySelector('dialog header button').click() === undefined"))
-            awaitJs("!document.querySelector('dialog[open]') && document.querySelector('.tide-ask textarea')?.value === '明天下午三点二十五分提醒我带伞'")
-            assertTrue(checkJs("document.querySelectorAll('.tide-bar button')[1].click() === undefined"))
-            awaitJs("!!document.querySelector('.tide-agenda .tide-add')")
-            assertTrue(checkJs("document.querySelector('.tide-agenda .tide-back').click() === undefined"))
-            awaitJs("document.querySelector('.tide-today textarea')?.value === '明天下午三点二十五分提醒我带伞'")
+            shell.awaitJs("document.querySelector('.local-edit small')?.textContent === '带伞'")
+            assertTrue(shell.checkJs("document.querySelector('.local-edit strong').textContent.includes('15:25')"))
+            assertTrue(shell.checkJs("!!document.querySelector('.whale-chat-composer .is-save')"))
+            assertTrue(shell.checkJs("document.querySelector('.local-edit').click() === undefined"))
+            shell.awaitJs("document.querySelector('dialog[open] input[type=text]')?.value === '带伞'")
+            assertTrue(shell.checkJs("document.querySelector('dialog input[type=datetime-local]').value.endsWith('T15:25')"))
+            assertTrue(shell.checkJs("document.querySelector('dialog header button').click() === undefined"))
+            shell.awaitJs("!document.querySelector('dialog[open]') && document.querySelector('.whale-chat-composer textarea')?.value === '明天下午三点二十五分提醒我带伞'")
+            assertTrue(shell.checkJs("document.querySelector('.daily-calendar').click() === undefined"))
+            shell.awaitJs("!!document.querySelector('.tide-agenda .tide-add')")
+            assertTrue(shell.checkJs("document.querySelector('.tide-agenda .tide-title-row button').click() === undefined"))
+            shell.awaitJs("!!document.querySelector('.daily-welcome') && document.querySelector('.whale-chat-composer textarea')?.value === '明天下午三点二十五分提醒我带伞'")
         }
     }
 }
