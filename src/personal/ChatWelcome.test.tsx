@@ -53,9 +53,12 @@ describe('personal chat entry', () => {
   it('never claims the day is clear after a partial load and can retry', async () => {
     const read = vi.fn().mockResolvedValueOnce({ ...empty, issues: ['errands'] }).mockResolvedValue(empty)
     const props = launch(read)
-    fireEvent.click(await screen.findByText(/部分安排/))
-    fireEvent.click(await screen.findByText('添加每天的固定安排'))
-    expect(props.onLocal).toHaveBeenCalledWith('routine')
+    const retry = await screen.findByText(/部分安排/)
+    expect(screen.queryByText('今天暂无安排')).toBeNull()
+    fireEvent.click(retry)
+    fireEvent.click(await screen.findByText('今天暂无安排'))
+    expect(props.onNavigate).toHaveBeenCalledWith('agenda')
+    expect(props.onLocal).not.toHaveBeenCalled()
   })
 
   it('preserves the revision when completing a task and shows a lost receipt', async () => {

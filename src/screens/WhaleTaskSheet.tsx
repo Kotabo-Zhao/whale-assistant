@@ -1,5 +1,5 @@
-import { useRef, useState, type FormEvent } from 'react'
-import { ArrowUp, LoaderCircle, Plug } from 'lucide-react'
+import { useId, useRef, useState, type FormEvent } from 'react'
+import { ArrowUp, ChevronDown, LoaderCircle, Plug } from 'lucide-react'
 import { useLanguage, t } from '../i18n'
 import { Sheet } from '../personal/Sheet'
 import type { RuntimeBridge } from '../platform/types'
@@ -27,6 +27,7 @@ interface Props {
 export function WhaleTaskSheet({ initial, bridge, hasAttachments, sending, connected, connect,
   onClose, onBusy, onSubmit, onStarted }: Props) {
   const en = useLanguage() === 'en'
+  const goalId = useId()
   const [mode, setMode] = useState(initial.mode)
   const [goal, setGoal] = useState(initial.goal)
   const [project, setProject] = useState(initial.project || DEFAULT_TASK_PROJECT)
@@ -44,7 +45,7 @@ export function WhaleTaskSheet({ initial, bridge, hasAttachments, sending, conne
     ? (en ? 'Timer → Stopwatch and back' : '定时器 → 秒表并返回')
     : (en ? 'Stopwatch → Timer and back' : '秒表 → 定时器并返回')
   const description = background
-    ? (en ? 'Keep chatting. Open the task to see progress or add instructions.' : '处理期间可以继续聊天。点任务就能看进度、补充要求。')
+    ? (en ? 'Keep chatting while I work. You can add instructions later.' : '可以继续聊天，随时补充要求。')
     : mode === 'mission'
       ? (en ? 'Planning only · Up to 7 model calls' : '仅推演 · 最多7次模型调用')
       : route ? (en ? 'Checks Clock and saves a report. Model fees may apply.' : '指定时钟路线 · 保存报告 · 可能产生模型费用')
@@ -86,16 +87,22 @@ export function WhaleTaskSheet({ initial, bridge, hasAttachments, sending, conne
 
   return <Sheet title={en ? 'New task' : '发起任务'} onClose={onClose} busy={busy} manageBack={false}>
     <form className="tide-form job-form" onSubmit={event => void submit(event)}>
-      <div className="tide-segments" role="group" aria-label={en ? 'Task mode' : '任务模式'}>
-        {(['background', 'execute', 'mission'] as const).map((id, index) => <button type="button" key={id}
-          aria-pressed={mode === id} disabled={busy} onClick={() => { setMode(id); setFailure('') }}>
-          {(en ? ['Background', 'Report', 'Plan'] : ['后台处理', '设备报告', '分步推演'])[index]}
-        </button>)}
-      </div>
-      <label>{en ? 'Task' : '任务目标'}
-        <textarea data-focus rows={3} value={goal} disabled={busy} aria-invalid={!!goal && !!goalError}
+      <div className="job-target">
+        <div className="job-target-head">
+          <label htmlFor={goalId}>{en ? 'Task' : '任务目标'}</label>
+          <div className="job-mode">
+            <select aria-label={en ? 'Task mode' : '处理方式'} value={mode} disabled={busy}
+              onChange={event => { setMode(event.target.value as TaskForm['mode']); setFailure('') }}>
+              <option value="background">{en ? 'Background' : '后台处理'}</option>
+              <option value="execute">{en ? 'Device report' : '设备报告'}</option>
+              <option value="mission">{en ? 'Plan steps' : '分步推演'}</option>
+            </select>
+            <ChevronDown size={15} aria-hidden="true"/>
+          </div>
+        </div>
+        <textarea id={goalId} data-focus rows={3} value={goal} disabled={busy} aria-invalid={!!goal && !!goalError}
           placeholder={en ? 'What should I take care of?' : '这件事想让我怎么做？'} onChange={event => setGoal(event.target.value)}/>
-      </label>
+      </div>
       {goal && goalError && <p role="alert">{t(goalError)}</p>}
       {!background && !goal.trim() && <div className="tide-chips">{TASK_TEMPLATES.filter(row => row.mode === mode).map(row =>
         <button type="button" key={row.id} onClick={() => setGoal(t(row.goal))}>

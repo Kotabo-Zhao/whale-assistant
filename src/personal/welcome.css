@@ -101,10 +101,11 @@
 #root .daily-actions .daily-brief > * + * { border-top: 1px solid var(--daily-line); }
 #root .daily-calendar span:first-of-type { flex: 1; font-weight: 650; }
 #root .daily-calendar span:last-of-type, #root .daily-calendar svg:last-child { color: var(--daily-quiet); font-size: 13px; }
-#root .daily-empty, #root .daily-loading { min-height: 54px; color: var(--daily-quiet); font-size: 14px; }
+#root .daily-actions .daily-calendar.daily-empty { min-height: 54px; }
+#root .daily-loading { min-height: 54px; color: var(--daily-quiet); font-size: 14px; }
 #root .daily-loading { padding: 16px; }
-#root .daily-empty svg:last-child, #root .daily-recent svg:last-child { margin-inline-start: auto; }
-#root .daily-empty svg:first-child, #root .daily-calendar svg:first-child { color: var(--daily-link); }
+#root .daily-recent svg:last-child { margin-inline-start: auto; }
+#root .daily-calendar svg:first-child { color: var(--daily-link); }
 #root .daily-brief .daily-item {
   display: grid;
   gap: 5px 12px;

@@ -742,7 +742,8 @@ describe('project commands', () => {
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
     expect(await screen.findByRole('dialog', { name: '发起任务' })).toBeTruthy()
-    expect(screen.getByRole('button', { name: '后台处理' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByRole('combobox', { name: '处理方式' })).toHaveValue('background')
+    expect(screen.queryByRole('button', { name: '设备报告' })).toBeNull()
     expect(screen.queryByLabelText('项目名称')).toBeNull()
     expect(screen.getByLabelText<HTMLTextAreaElement>('任务目标').value).toBe('@timer 注入测试草稿')
 
@@ -755,7 +756,7 @@ describe('project commands', () => {
     // 重新打开，校验 Unicode 项目名合法性与非法字符提示，并确认防注入 @ -> ＠
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '设备报告' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '处理方式' }), { target: { value: 'execute' } })
     fireEvent.click(screen.getByText(/更多选项/))
     const projectInput = screen.getByLabelText<HTMLInputElement>('项目名称')
     fireEvent.change(projectInput, { target: { value: 'bad name!' } })
@@ -795,7 +796,7 @@ describe('project commands', () => {
 
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '处理方式' }), { target: { value: 'mission' } })
     expect(screen.getByText('仅推演 · 最多7次模型调用')).toBeTruthy()
     expect(await screen.findByText(/请先移除附件后再发起任务/)).toBeTruthy()
     expect(screen.getByRole('button', { name: '确认并推演' }).hasAttribute('disabled')).toBe(true)
@@ -805,7 +806,7 @@ describe('project commands', () => {
     fireEvent.click(screen.getByRole('button', { name: '移除文档' }))
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '分步推演' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '处理方式' }), { target: { value: 'mission' } })
     expect(screen.getByRole('button', { name: '确认并推演' })).toBeDisabled()
     fireEvent.click(screen.getByRole('button', { name: '梳理步骤与风险' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并推演' }))
@@ -844,7 +845,7 @@ describe('project commands', () => {
     render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
     fireEvent.click(screen.getByRole('button', { name: '快捷指令' }))
     fireEvent.click(screen.getByRole('button', { name: '任务' }))
-    fireEvent.click(screen.getByRole('button', { name: '设备报告' }))
+    fireEvent.change(screen.getByRole('combobox', { name: '处理方式' }), { target: { value: 'execute' } })
     fireEvent.click(screen.getByRole('button', { name: '设备体检' }))
     fireEvent.click(screen.getByRole('button', { name: '确认并执行' }))
 

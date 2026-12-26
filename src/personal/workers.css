@@ -58,6 +58,15 @@
 @media (max-width:360px) {
   #root .job-toolbar select,#root .job-toolbar button { padding-inline:9px; font-size:13px; }
 }
+.tide-sheet .job-target { display:grid; gap:10px; min-width:0; }
+.job-target-head { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+.job-mode { position:relative; display:flex; align-items:center; color:var(--t-ink); }
+.tide-sheet .job-form .job-mode select {
+  appearance:none; border:0; background:var(--t-dew); border-radius:14px; color:inherit;
+  box-shadow:none; height:40px; min-height:40px; font:600 14px/1.35 var(--t-font); padding:0 30px 0 14px;
+}
+.job-mode svg { position:absolute; right:10px; pointer-events:none; color:var(--t-mid); }
+.job-mode option { background:var(--t-card); color:var(--t-ink); }
 @media (max-height:480px) {
   .tide-sheet .tide-sheet-body:has(.job-form,.job-detail) { padding-block:10px 14px; }
   .tide-sheet:has(.job-form,.job-detail) header { margin-bottom:6px; }

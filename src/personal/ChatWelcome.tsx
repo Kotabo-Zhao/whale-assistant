@@ -1,7 +1,7 @@
 import { memo, useEffect, useRef, useState } from 'react'
 import {
   AlarmClock, ArrowUpRight, BookOpen, CalendarDays, Check, ChevronRight, Compass, MessageCircle,
-  NotebookPen, RefreshCw, Repeat2,
+  NotebookPen, RefreshCw,
 } from 'lucide-react'
 import { ThemeEmblem } from '../components/ThemeEmblem'
 import { PixelDioramaStage } from '../components/PixelDioramaStage'
@@ -53,6 +53,7 @@ export const ChatWelcome = memo(function ChatWelcome({
   const dateText = date.toLocaleDateString(en ? 'en-US' : 'zh-CN', { weekday: 'short', month: 'short', day: 'numeric' })
   const focus = book && !failure ? focusOf(book, now) : undefined
   const retry = failure || !!book?.issues.length
+  const clear = book && !retry && !book.moreTasks && !focus
   const close = () => { select(undefined); edit(false); setError('') }
   const open = (item: DayEntry) => {
     if (item.kind === 'errands' || item.kind === 'updates') {
@@ -101,13 +102,13 @@ export const ChatWelcome = memo(function ChatWelcome({
 
       <div className="daily-actions">
         <section className="daily-brief" aria-label={en ? 'Your day' : '今日安排'}>
-          <button type="button" className="daily-calendar" onClick={() => onNavigate('agenda')}>
+          <button type="button" className={clear ? 'daily-calendar daily-empty' : 'daily-calendar'} onClick={() => onNavigate('agenda')}>
             <CalendarDays size={17} aria-hidden="true"/>
             <span>{dateText}</span>
-            <span>{en ? 'Schedule' : '全部安排'}</span>
+            <span>{clear ? (en ? 'Nothing scheduled' : '今天暂无安排') : (en ? 'Schedule' : '全部安排')}</span>
             <ChevronRight size={15} aria-hidden="true"/>
           </button>
-          {focus ? (
+          {focus && (
             <button type="button" className="daily-item" data-attention={needsDecision(focus)} disabled={locked} onClick={() => open(focus)}>
               <span className="daily-caption">
                 <span>{entryLabel(focus, now, en)}</span>
@@ -116,10 +117,6 @@ export const ChatWelcome = memo(function ChatWelcome({
               <strong dir="auto">{focus.title}</strong>
               {focus.hint && <small>{focus.hint}</small>}
               <ArrowUpRight aria-hidden="true" size={18}/>
-            </button>
-          ) : !retry && book && (
-            <button type="button" className="daily-empty" onClick={() => onLocal('routine')} disabled={locked}>
-              <Repeat2 size={18} aria-hidden="true"/>{en ? 'Set up a daily routine' : '添加每天的固定安排'}<ArrowUpRight size={16} aria-hidden="true"/>
             </button>
           )}
           {retry && <button type="button" className="daily-retry" onClick={() => void refresh()}>
