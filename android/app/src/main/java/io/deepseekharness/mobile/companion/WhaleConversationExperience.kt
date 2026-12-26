@@ -55,7 +55,6 @@ internal object WhaleConversationExperience {
         "whale_tool_delete",
         "whale_workshop_delete",
         "whale_code_delete",
-        "whale_skill_manage",
     )
 
     private val SEND_TOOLS = setOf(
@@ -71,7 +70,7 @@ internal object WhaleConversationExperience {
 
     fun communicationGuidelines(): String = """
         【沟通准则】
-        1. 收到需要调用工具的请求时，先用一句话（≤20 字）说出你要做的第一步，再调用工具。
+        1. 简单问题直接回答，单次查询直接查。复杂任务可以用一句话（≤20 字）说清第一步，省略套话。
         2. 长任务中只在出结果、遇阻塞、改变计划时用一句话汇报，不逐条复述工具调用。
         3. 先给结论再给细节；日常回复 1–3 句；不同的事分成短段。
         4. 区分「已验证」和「未验证」：没实际跑过、没读到的内容，明确说没验证。
@@ -97,8 +96,7 @@ internal object WhaleConversationExperience {
             q.contains("后台") -> "我先放到后台做"
             q.contains("搜索") || q.contains("查") -> "我先去查证一下"
             q.contains("删除") || q.contains("支付") || q.contains("付款") || q.contains("发送") || q.contains("安装") -> "我先等你确认"
-            q.length <= 4 -> ""
-            else -> "我先处理这一步"
+            else -> ""
         }
         return template.take(20)
     }
@@ -134,6 +132,10 @@ internal object WhaleConversationExperience {
         val (inner, arguments) = ToolInvocation.resolve(tool, argsJson)
         if (inner in LOCAL_LOOKUPS) return RiskTier.READ
         if (inner in LOCAL_RECORDS) return RiskTier.WRITE_LOCAL
+        if (inner == "whale_skill_manage") {
+            val action = runCatching { JSONObject(arguments).optString("action").trim().lowercase() }.getOrNull()
+            return if (action == "delete" || action == "remove") RiskTier.DESTRUCTIVE else RiskTier.WRITE_LOCAL
+        }
         // Only the registry handlers that actually implement preview can label it a read.
         if (inner in MEMORY_PREVIEWS && runCatching { JSONObject(arguments).optBoolean("dryRun", false) }.getOrDefault(false)) {
             return RiskTier.READ
@@ -144,9 +146,6 @@ internal object WhaleConversationExperience {
         }
         if (inner in INSTALL_TOOLS) return RiskTier.EXTERNAL_SEND
         if (inner in DELETE_TOOLS || Regex(""""action"\s*:\s*"(delete|remove)"""", RegexOption.IGNORE_CASE).containsMatchIn(arguments)) {
-            if (inner == "whale_skill_manage" && !Regex("delete|remove", RegexOption.IGNORE_CASE).containsMatchIn(arguments)) {
-                return RiskTier.WRITE_LOCAL
-            }
             return RiskTier.DESTRUCTIVE
         }
         if (inner in SEND_TOOLS || Regex("发送消息|发消息|send_message|sms", RegexOption.IGNORE_CASE).containsMatchIn(blob)) {
@@ -192,14 +191,8 @@ internal object WhaleConversationExperience {
         return token.takeIf { it.startsWith("mf-") }
     }
 
-    fun approvalSummary(tool: String, argsJson: String): String {
-        val args = runCatching { JSONObject(argsJson) }.getOrNull()
-        val draft = listOf("text", "task", "title", "id", "name", "url")
-            .firstNotNullOfOrNull { key -> args?.optString(key)?.trim()?.takeIf { it.isNotEmpty() } }
-            .orEmpty()
-        val base = "请确认这项操作"
-        return if (draft.isEmpty()) base else "$base：$draft".take(120)
-    }
+    fun approvalSummary(tool: String, argsJson: String, english: Boolean = false): String =
+        ApprovalPreview.describe(ToolInvocation.resolve(tool, argsJson), english)
 
     fun chipsOnDemand(parsed: List<String>, reply: String, cancelled: Boolean): List<String> {
         if (cancelled) return emptyList()

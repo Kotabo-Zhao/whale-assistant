@@ -85,6 +85,9 @@ import {
   applyApprovalStates,
   applyChatEvent,
   approvalCardCopy,
+  approvalOnly,
+  hasApproval,
+  recordApproval,
   approvalStateFromResult,
   buildNativeHistoryRequest,
   chipsOnDemand,
@@ -623,35 +626,44 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   }
 
   const [resolvingApprovalId, setResolvingApprovalId] = useState<string | null>(null)
+  const resolvingCard = useRef('')
+  const [unconfirmed, setUnconfirmed] = useState('')
+  const putReceipt = useCallback((id: string, state: string, note: string) => {
+    if (hasApproval(livePartsRef.current, id)) {
+      const next = recordApproval(livePartsRef.current, id, state, note)
+      livePartsRef.current = next
+      setLiveParts(next)
+    }
+    setSessions(old => old.map(session => {
+      if (!session.messages.some(item => hasApproval(item.parts, id))) return session
+      return { ...session, messages: session.messages.map(item =>
+        item.parts && hasApproval(item.parts, id)
+          ? { ...item, parts: recordApproval(item.parts, id, state, note) }
+          : item) }
+    }))
+    setUnconfirmed(current => current === id ? '' : current)
+  }, [])
   const [undoneMemoryIds, setUndoneMemoryIds] = useState<Record<string, boolean>>({})
-  const resolveApproval = async (messageId: string, approvalId: string, accept: boolean) => {
-    if (!approvalId || resolvingApprovalId) return
+  const resolveApproval = async (approvalId: string, accept: boolean) => {
+    if (!approvalId || resolvingCard.current) return
+    resolvingCard.current = approvalId
     setResolvingApprovalId(approvalId)
+    setUnconfirmed('')
     try {
       const res = await bridge.companionDashboard?.({ operation: 'resolveToolApproval', id: approvalId, accept }) as { ok?: boolean; status?: string; executed?: boolean; already?: boolean; reply?: string; continuation?: string } | undefined
       const nextState = approvalStateFromResult(accept, res)
       const resultNote = typeof res?.reply === 'string' && res.reply.trim() ? res.reply.trim() : ''
-      const stamp = (part: WhaleMsgPart): WhaleMsgPart => {
-        if (part.kind !== 'card' || part.card.approvalId !== approvalId) return part
-        return { ...part, card: { ...part.card, state: nextState, ...(resultNote ? { resultNote } : {}) } }
-      }
-      setLiveParts(prev => {
-        const next = prev.map(stamp)
-        livePartsRef.current = next
-        return next
-      })
-      updateSessionMessages(currentSession.id, prev => prev.map(item => {
-        if (item.id !== messageId || !item.parts) return item
-        return { ...item, parts: item.parts.map(stamp) }
-      }))
+      if (nextState === 'pending') setUnconfirmed(approvalId)
+      else putReceipt(approvalId, nextState, resultNote)
       if (accept && res?.ok && res.continuation && /^[0-9a-f]{8} ap-[0-9a-f]{8}$/.test(res.continuation)
         && activeSessionIdRef.current === currentSession.id && !activeRequestRef.current) {
         void sendTextRef.current('继续完成已确认后的剩余事项', undefined,
           { entrustAction: 'carry ' + res.continuation, skipAppendUser: true })
       }
     } catch {
-      // 请求失败时保持待确认，避免把没有执行的操作显示成已批准。
+      setUnconfirmed(approvalId)
     } finally {
+      resolvingCard.current = ''
       setResolvingApprovalId(current => (current === approvalId ? null : current))
     }
   }
@@ -695,15 +707,22 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
       const state = typeof part.card.state === 'string' ? part.card.state : 'pending'
       const approvalId = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
       const view = approvalCardCopy(state)
-      const busy = resolvingApprovalId === approvalId
+      const busy = !!resolvingApprovalId || !approvalId
       return (
         <div key={key} className="whale-approval-card">
-          <strong>{t('需要你确认')}</strong>
+          {view.actionable && <strong>{t('需要你确认')}</strong>}
           <p>{formatApprovalSummary(typeof part.card.summary === 'string' ? part.card.summary : '')}</p>
+          {view.actionable && unconfirmed === approvalId && <p role="alert">
+            {en ? 'No receipt yet. Check the result before retrying.' : '还没收到回执，请核对结果后再试。'}
+          </p>}
           {view.actionable ? (
             <div className="whale-receipt-btns">
-              <button type="button" className="whale-receipt-btn is-primary" disabled={busy} onClick={() => { void resolveApproval(msg.id, approvalId, true) }}>批准</button>
-              <button type="button" className="whale-receipt-btn" disabled={busy} onClick={() => { void resolveApproval(msg.id, approvalId, false) }}>先不做</button>
+              <button type="button" className="whale-receipt-btn is-primary" disabled={busy} onClick={() => { void resolveApproval(approvalId, true) }}>
+                {en ? 'Approve' : '批准'}
+              </button>
+              <button type="button" className="whale-receipt-btn" disabled={busy} onClick={() => { void resolveApproval(approvalId, false) }}>
+                {en ? 'Skip' : '先不做'}
+              </button>
             </div>
           ) : (
             <p className="whale-progress">{typeof part.card.resultNote === 'string' && part.card.resultNote ? part.card.resultNote : t(view.detail)}</p>
@@ -969,6 +988,18 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         settledOutboxRef.current.add(outboxKey)
         void bridge.companionDashboard?.({ operation: 'settleOutbox', key: outboxKey }).catch(() => undefined)
       }
+      if (detail?.source === 'tool_approval' && outboxKey) {
+        const match = /^approval(-failed)?:(ap-[a-z0-9-]+)$/i.exec(outboxKey)
+        if (match) {
+          const id = match[2]
+          const known = resolvingCard.current === id || hasApproval(livePartsRef.current, id)
+            || latestPersistRef.current.sessions.some(s => s.messages.some(item => hasApproval(item.parts, id)))
+          if (known) {
+            putReceipt(id, match[1] ? 'failed' : 'accepted', reply)
+            return
+          }
+        }
+      }
       const pushed: WhaleChatMessage = {
         id: `push-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
         role: 'assistant',
@@ -993,7 +1024,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     window.addEventListener('whale:assistant-push', onAssistantPush)
     void bridge.companionDashboard?.({ operation: 'flushOutbox' }).catch(() => undefined)
     return () => window.removeEventListener('whale:assistant-push', onAssistantPush)
-  }, [activeId, bridge])
+  }, [activeId, bridge, putReceipt])
 
   const startNewSession = () => {
     if (locked) return
@@ -1801,7 +1832,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   }, [request, isVisible, currentSession.id, en, sessions, locked, onRequestConsumed, recording, transcribing, sending, setInput, projectRunning, anyOverlayOpen, openPanel, editWorker])
   const workStatus = useMemo(() => {
     const approvalPending = liveParts.some(part =>
-      part.kind === 'card' && part.card.type === 'approval' && part.card.state !== 'accepted' && part.card.state !== 'declined',
+      part.kind === 'card' && part.card.type === 'approval' && (!part.card.state || part.card.state === 'pending'),
     )
     const latestStep = streamingSteps[streamingSteps.length - 1]
     const label = workStatusLabel({ phase: streamingPhase, tool: latestStep?.tool, approvalPending })
@@ -1913,7 +1944,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           </button>
           <button
             type="button"
-            className="whale-icon-chip"
+            className="whale-icon-chip chat-new-session"
             title={t('新对话')}
             aria-label={t('新对话')}
             disabled={locked} onClick={() => { setSlashOpen(false); startNewSession() }}
@@ -2116,6 +2147,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
             }
             const msgIdx = messages.indexOf(msg, begin)
             const editions = msg.variants
+            const cardOnly = msg.role === 'assistant' && approvalOnly(msg.parts) && !editions
             const choose = (step: number) => {
               delete turnIndexRef.current[currentSession.id]
               setSessions(old => old.map(s => s.id !== currentSession.id ? s : { ...s, modelTurn: undefined, rebuildHistory: true,
@@ -2139,7 +2171,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
               : null
             return (
               <article key={msg.id} tabIndex={-1} id={'chat-' + msg.id}
-                onContextMenu={e => { if (!window.getSelection()?.toString()) { e.preventDefault(); setActions(msg.id) } }}
+                onContextMenu={e => { if (!cardOnly && !window.getSelection()?.toString()) { e.preventDefault(); setActions(msg.id) } }}
                 className={`whale-msg whale-msg-${msg.role}${msg.error ? ' is-error' : ''}${sending && activeSteerIds.includes(msg.id) ? ' is-steered-live' : ''}`}>
 
                 {msg.role === 'assistant' && !msg.error ? (
@@ -2371,10 +2403,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     </div>
                   </div>
                 )}
-                {msg.role === 'assistant' && !msg.error && msg.steps && msg.steps.length > 0 && (
+                {msg.role === 'assistant' && !msg.error && msg.steps && msg.steps.length > (cardOnly ? 1 : 0) && (
                   <details className="whale-steps-details">
                     <summary>
-                      {t('{0} 步操作', msg.steps.length)}{typeof msg.elapsedMs === 'number' && msg.elapsedMs > 0 ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ''}
+                      {en && msg.steps.length === 1 ? '1 step' : t('{0} 步操作', msg.steps.length)}{typeof msg.elapsedMs === 'number' && msg.elapsedMs > 0 ? ` · ${(msg.elapsedMs / 1000).toFixed(1)}s` : ''}
                     </summary>
                     <ul className="whale-steps-list">
                       {msg.steps.map((st, sIdx) => (
@@ -2386,7 +2418,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                     </ul>
                   </details>
                 )}
-                {msg.role === 'assistant' && !msg.error && (
+                {msg.role === 'assistant' && !msg.error && !cardOnly && (
                   <footer className="whale-msg-meta is-actions-only">
                     {editions && <span className="chat-editions">
                       <button disabled={locked} aria-label={t('上一版')} onClick={() => choose(-1)}>‹</button>

@@ -253,6 +253,11 @@ class PersonalOverviewDeviceTest {
             val shell = Shell(scenario)
             shell.awaitJs("!!document.querySelector('.whale-chat-composer textarea')")
             assertTrue(shell.checkJs("document.querySelectorAll('.bottom-navigation button, .sidebar-nav button').length === 4"))
+            if (!shell.checkJs("!!document.querySelector('.daily-calendar')")) {
+                shell.awaitJs("!!document.querySelector('.chat-new-session:enabled')")
+                assertTrue(shell.checkJs("document.querySelector('.chat-new-session').click() === undefined"))
+            }
+            shell.awaitJs("!!document.querySelector('.daily-calendar')")
             assertTrue(shell.checkJs("""
                 (() => {
                     const field = document.querySelector('.whale-chat-composer textarea')

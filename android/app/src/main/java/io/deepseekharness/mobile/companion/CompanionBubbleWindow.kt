@@ -897,7 +897,9 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
         fun showApproval(id: String, summary: String) {
             val cleanId = id.trim()
             if (cleanId.isEmpty() || !shownApprovals.add(cleanId) || root !== panel) return
+            val english = io.deepseekharness.mobile.AppLanguage.current(context) == "en"
             val paint = ChatChrome.approval(ui.styleName, ui.dark)
+            val heading = ui.text(if (english) "Needs your confirmation" else "需要你确认", 15f, paint.ink, true)
             val detail = ui.text("", 12.5f, paint.muted).apply { visibility = android.view.View.GONE }
             val approve = TextView(context)
             val decline = TextView(context)
@@ -919,14 +921,15 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 view.isFocusable = true
                 view.isClickable = true
             }
-            button(approve, "批准", true)
-            button(decline, "先不做", false)
-            fun settle(state: String) {
+            button(approve, if (english) "Approve" else "批准", true)
+            button(decline, if (english) "Skip" else "先不做", false)
+            fun settle(state: String, note: String) {
+                heading.visibility = android.view.View.GONE
                 approve.isEnabled = false
                 decline.isEnabled = false
                 approve.visibility = android.view.View.GONE
                 decline.visibility = android.view.View.GONE
-                val line = ChatChrome.approvalDetail(state)
+                val line = note.ifBlank { ChatChrome.approvalDetail(state, english) }
                 detail.text = line
                 detail.visibility = if (line.isBlank()) android.view.View.GONE else android.view.View.VISIBLE
             }
@@ -935,12 +938,22 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 approve.isEnabled = false
                 decline.isEnabled = false
                 executor.execute {
-                    val status = runCatching {
+                    val receipt = runCatching {
                         CompanionDashboard(context).execute(
                             org.json.JSONObject().put("operation", "resolveToolApproval").put("id", cleanId).put("accept", accept),
-                        ).optString("status")
-                    }.getOrNull().orEmpty().ifBlank { if (accept) "accepted" else "declined" }
-                    handler.post { if (root === panel) settle(status) }
+                        )
+                    }.getOrNull()
+                    handler.post {
+                        if (root === panel) {
+                            val status = receipt?.optString("status").orEmpty()
+                            if (status.isBlank() || status == "pending") {
+                                detail.text = if (english) "No receipt yet. Check the result before retrying." else "还没收到回执，请核对结果后再试。"
+                                detail.visibility = android.view.View.VISIBLE
+                                approve.isEnabled = true
+                                decline.isEnabled = true
+                            } else settle(status, receipt?.optString("reply").orEmpty())
+                        }
+                    }
                 }
             }
             approve.setOnClickListener { tap(true) }
@@ -955,8 +968,8 @@ internal class CompanionBubbleWindow(private val context: Context, private val w
                 orientation = LinearLayout.VERTICAL
                 setPadding(dp(16), dp(14), dp(16), dp(14))
                 background = ChatChrome.background(paint.fill, paint.fill, paint.stroke, paint.strokeDp, ChatChrome.Radii(paint.radiusDp, paint.radiusDp, paint.radiusDp, paint.radiusDp), density)
-                addView(ui.text("需要你确认", 15f, paint.ink, true))
-                addView(ui.text(summary.ifBlank { "这个操作需要你点头才会继续。" }, 13.5f, paint.muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
+                addView(heading)
+                addView(ui.text(summary.ifBlank { if (english) "Continue this action?" else "继续这项操作吗？" }, 13.5f, paint.muted), LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 addView(detail, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(6) })
                 addView(actions, LinearLayout.LayoutParams(-1, -2).apply { topMargin = dp(8) })
             }

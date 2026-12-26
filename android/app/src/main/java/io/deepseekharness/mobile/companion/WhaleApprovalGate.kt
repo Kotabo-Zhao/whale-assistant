@@ -60,21 +60,23 @@ internal object WhaleApprovalGate {
 
     private val stateLock = Any()
 
-    fun take(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): Pending? = synchronized(stateLock) {
-        load(context)
-        val key = id.trim()
-        val row = pending.remove(key) ?: return@synchronized null
-        if (ApprovalLifecycle.pendingState(row.createdAtMs, nowMs) == "expired") {
-            rememberClosed(key, "expired")
+    data class Choice(val status: String, val work: Pending? = null, val declinedNow: Boolean = false)
+
+    /** Claim or decline the same pending row atomically across chat and the overlay. */
+    fun choose(context: Context, id: String, accept: Boolean, nowMs: Long = System.currentTimeMillis()): Choice =
+        synchronized(stateLock) {
+            val key = id.trim()
+            val state = stateOf(context, key, nowMs)
+            val decision = ApprovalLifecycle.resolveTap(state, accept)
+            if (state != "pending") return@synchronized Choice(if (decision.already) "already" else decision.next)
+            val work = pending.remove(key) ?: return@synchronized Choice("stale")
+            if (!decision.execute) rememberClosed(key, decision.next)
             save(context)
-            return@synchronized null
+            Choice(decision.next, work.takeIf { decision.execute }, declinedNow = !decision.execute)
         }
-        save(context)
-        row
-    }
 
     /** pending / accepted / declined / cancelled / expired / completed / stale。过期的待确认会当场改记为 expired。 */
-    fun stateOf(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): String {
+    fun stateOf(context: Context, id: String, nowMs: Long = System.currentTimeMillis()): String = synchronized(stateLock) {
         load(context)
         val key = id.trim()
         val row = pending[key]
@@ -91,7 +93,7 @@ internal object WhaleApprovalGate {
     }
 
     /** 任务取消或已经结束时关掉待确认。已经记下的终态不再被覆盖。 */
-    fun close(context: Context, id: String, state: String): String {
+    fun close(context: Context, id: String, state: String): String = synchronized(stateLock) {
         load(context)
         val key = id.trim()
         if (key.isEmpty()) return "stale"
@@ -112,7 +114,7 @@ internal object WhaleApprovalGate {
         save(context)
     }
 
-    fun list(context: Context, sessionId: String, nowMs: Long = System.currentTimeMillis()): JSONArray {
+    fun list(context: Context, sessionId: String, nowMs: Long = System.currentTimeMillis()): JSONArray = synchronized(stateLock) {
         load(context)
         val arr = JSONArray()
         val expired = ArrayList<String>()

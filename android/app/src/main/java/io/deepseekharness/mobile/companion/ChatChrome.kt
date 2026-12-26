@@ -183,9 +183,19 @@ internal object ChatChrome {
     }
 
     /** 和 src/chat/whaleMessageParts.ts 的 approvalCardCopy 同一套终态文案。 */
-    fun approvalDetail(state: String): String = when (state) {
+    fun approvalDetail(state: String, english: Boolean = false): String = if (english) when (state) {
+        "pending" -> ""
+        "accepted" -> "Approved."
+        "failed" -> "Could not complete this action. Check the result."
+        "declined" -> "Skipped."
+        "cancelled" -> "Task stopped."
+        "expired" -> "Request expired."
+        "already" -> "Already handled."
+        else -> "This request is no longer active."
+    } else when (state) {
         "pending" -> ""
         "accepted" -> "已批准，正在执行。"
+        "failed" -> "操作未能完成，请核对结果。"
         "declined" -> "已取消这次操作。"
         "cancelled" -> "任务已停止，这次确认不再执行。"
         "expired" -> "这条确认已过期，没有执行。"

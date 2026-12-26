@@ -17,6 +17,34 @@ const mockBridge = {
   stopVoiceSpeaking: vi.fn().mockResolvedValue({ ok: true }),
 } as unknown as RuntimeBridge
 
+function seedApproval() {
+  const session = {
+    id: 's-approval',
+    title: '确认',
+    updatedAt: Date.now(),
+    modelTurn: 2,
+    messages: [
+      {
+        id: 'a-1',
+        role: 'assistant',
+        text: '需要确认',
+        parts: [{
+          kind: 'card',
+          card: {
+            type: 'approval',
+            approvalId: 'ap-1',
+            tool: 'whale_share_text',
+            summary: '发给小王',
+            state: 'pending',
+          },
+        }],
+      },
+    ],
+  }
+  window.localStorage.setItem('whale.nativeChatSessions.v2', JSON.stringify([session]))
+  window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-approval')
+}
+
 describe('WhaleChatScreen', () => {
   beforeEach(() => {
     vi.clearAllMocks()
@@ -414,31 +442,7 @@ describe('WhaleChatScreen', () => {
   })
 
   it('does not keep an approval card actionable after the task already finished', async () => {
-    const session = {
-      id: 's-approval',
-      title: '确认',
-      updatedAt: Date.now(),
-      modelTurn: 2,
-      messages: [
-        {
-          id: 'a-1',
-          role: 'assistant',
-          text: '需要确认',
-          parts: [{
-            kind: 'card',
-            card: {
-              type: 'approval',
-              approvalId: 'ap-1',
-              tool: 'whale_share_text',
-              summary: '发给小王',
-              state: 'pending',
-            },
-          }],
-        },
-      ],
-    }
-    window.localStorage.setItem('whale.nativeChatSessions.v2', JSON.stringify([session]))
-    window.localStorage.setItem('whale.nativeChatActiveSession.v2', 's-approval')
+    seedApproval()
     const dashboard = vi.fn((req: { operation?: string }) => {
       if (req.operation === 'resolveToolApproval') {
         return Promise.resolve({ ok: false, status: 'completed', executed: false })
@@ -461,6 +465,54 @@ describe('WhaleChatScreen', () => {
       id: 'ap-1',
       accept: true,
     }))
+  })
+
+  it('keeps a missing result visible and lets the user skip it without replaying a task', async () => {
+    seedApproval()
+    const answer = vi.fn<(req: { operation?: string }) => Promise<unknown>>().mockResolvedValueOnce(undefined)
+      .mockResolvedValueOnce({ ok: true, status: 'declined', executed: false })
+    const dashboard = vi.fn((req: { operation?: string }) =>
+      req.operation === 'resolveToolApproval' ? answer(req) : Promise.resolve({}))
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge} onNavigate={vi.fn()} />)
+    const approve = await screen.findByRole('button', { name: '批准' })
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '复制回复' })).toBeNull()
+    fireEvent.click(approve)
+    expect(await screen.findByRole('alert')).toHaveTextContent('还没收到回执')
+    fireEvent.click(screen.getByRole('button', { name: '先不做' }))
+    expect(await screen.findByText('已取消这次操作。')).toBeVisible()
+    expect(screen.queryByRole('alert')).toBeNull()
+    expect(answer).toHaveBeenCalledTimes(2)
+    expect(answer).toHaveBeenLastCalledWith({ operation: 'resolveToolApproval', id: 'ap-1', accept: false })
+    expect(mockChat).not.toHaveBeenCalled()
+  })
+
+  it('renders just the original card when a receipt arrives twice after switching chats', async () => {
+    seedApproval()
+    let finish!: (res: unknown) => void
+    const answer = vi.fn(() => new Promise(resolve => { finish = resolve }))
+    const dashboard = vi.fn((req: { operation?: string }) =>
+      req.operation === 'resolveToolApproval' ? answer() : Promise.resolve({}))
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard: dashboard } as unknown as RuntimeBridge} onNavigate={vi.fn()} />)
+    const approve = await screen.findByRole('button', { name: '批准' })
+    fireEvent.click(approve)
+    fireEvent.click(approve)
+    expect(answer).toHaveBeenCalledTimes(1)
+    fireEvent.click(screen.getByRole('button', { name: '新对话' }))
+    const detail = { outboxKey: 'approval-failed:ap-1', source: 'tool_approval', reply: '打开面板失败' }
+    await act(async () => {
+      window.dispatchEvent(new CustomEvent('whale:assistant-push', { detail }))
+      window.dispatchEvent(new CustomEvent('whale:assistant-push', { detail }))
+      finish({ ok: false, status: 'failed', reply: detail.reply })
+      await Promise.resolve()
+    })
+    expect(screen.queryByText(detail.reply)).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '会话列表' }))
+    fireEvent.click(await screen.findByText('确认'))
+    expect(await screen.findAllByText(detail.reply)).toHaveLength(1)
+    expect(screen.queryByRole('button', { name: '批准' })).toBeNull()
+    expect(screen.queryByRole('button', { name: '重新生成' })).toBeNull()
+    expect(mockChat).not.toHaveBeenCalled()
   })
 
   it('closes a live approval card when the turn is cancelled', async () => {

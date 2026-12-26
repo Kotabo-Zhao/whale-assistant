@@ -1145,14 +1145,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
         )
         val headerCount = WhalePromptLayout.headerCount(frozen.takeIf { it.isNotBlank() })
 
+        // A live phase already describes ordinary turns. Only announce a real multi-step plan.
+        val english = io.deepseekharness.mobile.AppLanguage.current(app) == "en"
         var emittedAck = false
-        if (!isWorkerSession) {
-            val ack = WhaleConversationExperience.composeAck(trimmed)
-            if (ack.isNotBlank()) {
-                listener?.onAck(ack)
-                emittedAck = true
-            }
-        }
 
         val steps = ArrayList<StepRecord>()
         val repeatGuard = WhaleHarnessCore.RepeatToolGuard()
@@ -1449,7 +1444,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 val invocation = ToolInvocation.resolve(fnName, fnArgs)
                 planned.add(PlannedCall(callId, fnName, fnArgs, invocation, forms != null || tools.isMutating(invocation.name)))
             }
-            if (content.isBlank() && !emittedAck && planned.isNotEmpty() && !isWorkerSession) {
+            if (content.isBlank() && !emittedAck && planned.size > 1 && !isWorkerSession && !english) {
                 val first = planned.first().invocation
                 val hint = describeRealAction(first.name, first.arguments).second
                 val ack = WhaleConversationExperience.composeAck(trimmed, hint)
@@ -1520,7 +1515,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 if (requiresConfirm &&
                     !WhaleApprovalGate.isApproved(app, sessionId, effectiveName, effectiveArgs)
                 ) {
-                    val summary = WhaleConversationExperience.approvalSummary(effectiveName, effectiveArgs)
+                    val summary = WhaleConversationExperience.approvalSummary(effectiveName, effectiveArgs, english)
                     val approvalId = WhaleApprovalGate.park(app, sessionId, effectiveName, effectiveArgs, summary)
                     synchronized(parkedApprovals) {
                         parkedApprovals.add(approvalId)
@@ -1899,7 +1894,7 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                 listener?.onPhase("confirm|${WorkStatusPhrase.WAITING}")
                 if (forms != null) finalReply = "已准备好，等你确认后再继续。"
                 if (finalReply.isBlank()) {
-                    finalReply = "前面的步骤先做到这里。下面这项要等你确认才会执行。"
+                    finalReply = if (english) "Waiting for your confirmation." else "等待你确认。"
                 }
                 break
             }

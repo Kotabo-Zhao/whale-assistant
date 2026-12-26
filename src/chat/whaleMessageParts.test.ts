@@ -3,6 +3,8 @@ import {
   applyApprovalStates,
   applyChatEvent,
   approvalCardCopy,
+  approvalOnly,
+  recordApproval,
   approvalStateFromResult,
   buildNativeHistoryRequest,
   chipsOnDemand,
@@ -129,7 +131,28 @@ describe('approval cards', () => {
     expect(approvalStateFromResult(false, { ok: true, status: 'declined', executed: false })).toBe('declined')
     expect(approvalStateFromResult(true, { ok: false, status: 'already', executed: false, already: true })).toBe('already')
     expect(approvalCardCopy('already').detail).toBe('已经确认过了，没有再次执行。')
-    expect(approvalStateFromResult(true, undefined)).toBe('stale')
+    expect(approvalStateFromResult(true, undefined)).toBe('pending')
+    expect(approvalStateFromResult(true, { ok: false, status: 'accepted' })).toBe('failed')
+    expect(approvalCardCopy('failed').actionable).toBe(false)
+  })
+
+  it('keeps one concrete receipt when a tool result beats a pending turn update', () => {
+    const approval = { type: 'approval' as const, approvalId: 'ap-1', tool: 'whale_share_text', summary: '打开系统分享面板' }
+    const pending = applyChatEvent([], approval)
+    expect(approvalOnly(pending)).toBe(true)
+    expect(approvalOnly([])).toBe(false)
+    expect(approvalOnly(finalizeTurn(pending, '有两种做法'))).toBe(false)
+    expect(finalizeTurn(pending, '等待你确认。')).toEqual(pending)
+    expect(finalizeTurn(pending, 'Waiting for your confirmation.')).toEqual(pending)
+    const receipt = recordApproval(pending, 'ap-1', 'accepted', '已打开面板')
+    expect(receipt[0]).toMatchObject({ card: { state: 'accepted', resultNote: '已打开面板' } })
+    expect(recordApproval(receipt, 'ap-1', 'already', '')).toEqual(receipt)
+    expect(applyApprovalStates(receipt, [{ id: 'ap-1', state: 'pending' }])).toEqual(receipt)
+    expect(applyChatEvent(receipt, { ...approval, state: 'completed' })).toEqual(receipt)
+    expect(recordApproval(receipt, 'ap-2', 'declined', '')).toBe(receipt)
+    expect(finalizeTurn(pending, '等待你确认。', [
+      { tool: 'whale_file_export', label: '已生成：午餐.txt', ok: true, durationMs: 2 },
+    ])[1]).toMatchObject({ kind: 'attachment', fileName: '午餐.txt' })
   })
 })
 

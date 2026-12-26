@@ -2503,6 +2503,7 @@ export const english: Readonly<Record<string, string>> = {
   '请确认：{0}': 'Please confirm: {0}',
   '这项操作要等你点头才会执行。': 'This waits until you say yes.',
   '需要你确认': 'Needs your confirmation',
+  '操作未能完成，请核对结果。': 'Could not complete this action. Check the result.',
   '已批准，正在执行。': 'Approved. Running it now.',
   '已取消这次操作。': 'This action was cancelled.',
   '任务已停止，这次确认不再执行。': 'The task stopped. This confirmation will not run it.',

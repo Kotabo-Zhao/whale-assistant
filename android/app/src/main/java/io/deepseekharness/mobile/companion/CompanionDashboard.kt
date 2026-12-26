@@ -650,52 +650,48 @@ internal class CompanionDashboard(private val context: Context) {
             "workerDetail" -> WorkerDesk.detail(context, text("id"), request.optInt("offset", 0))
             "resolveToolApproval" -> {
                 val id = text("id")
-                val accept = request.optBoolean("accept", true)
-                val state = WhaleApprovalGate.stateOf(context, id)
-                val decision = ApprovalLifecycle.resolveTap(state, accept)
-                if (!decision.execute) {
-                    val status = when {
-                        decision.already -> "already"
-                        state == "pending" && !accept -> {
-                            WhaleApprovalGate.close(context, id, "declined")
-                            QuietMetricsStore.bumpApprovals(context, declined = 1)
-                            "declined"
-                        }
-                        else -> decision.next
-                    }
+                val accept = request.opt("accept") as? Boolean ?: return JSONObject()
+                    .put("ok", false).put("executed", false).put("status", WhaleApprovalGate.stateOf(context, id))
+                val choice = WhaleApprovalGate.choose(context, id, accept)
+                val pending = choice.work
+                if (pending == null) {
+                    if (choice.declinedNow) QuietMetricsStore.bumpApprovals(context, declined = 1)
                     JSONObject()
-                        .put("ok", status == "declined" || status == "already")
-                        .put("status", status)
+                        .put("ok", choice.status == "declined" || choice.status == "already")
+                        .put("status", choice.status)
                         .put("executed", false)
                         .put("accepted", false)
                 } else {
-                    val pending = WhaleApprovalGate.take(context, id)
-                        ?: return JSONObject()
-                            .put("ok", false)
-                            .put("status", WhaleApprovalGate.stateOf(context, id))
-                            .put("executed", false)
-                            .put("accepted", false)
-                    WhaleApprovalGate.markApproved(context, pending)
-                    val outcome = if (pending.tool == EntrustForms.TOOL) EntrustForms.approve(context,pending)
+                    val english = io.deepseekharness.mobile.AppLanguage.current(context) == "en"
+                    val outcome = runCatching {
+                        if (pending.tool == EntrustForms.TOOL) EntrustForms.approve(context, pending)
                         else WhaleNativeToolRegistry(context).execute(pending.tool, pending.argsJson, pending.sessionId)
-                    val formResult = if (pending.tool == EntrustForms.TOOL) JSONObject(outcome.payload) else null
-                    WhaleApprovalGate.close(context, id, "accepted")
-                    val reply = if (pending.tool == EntrustForms.TOOL) outcome.label else if (outcome.ok) {
-                        "已按你的确认完成：${outcome.label}"
-                    } else {
-                        WhaleConversationExperience.friendlyFailure(outcome.label)
+                    }.getOrElse {
+                        WhaleNativeToolRegistry.ToolOutcome(pending.tool, WhaleConversationExperience.friendlyFailure(it), false, "{}")
+                    }
+                    val formResult = if (pending.tool == EntrustForms.TOOL) runCatching { JSONObject(outcome.payload) }.getOrNull() else null
+                    val status = if (outcome.ok) "accepted" else "failed"
+                    WhaleApprovalGate.close(context, id, status)
+                    if (outcome.ok) WhaleApprovalGate.markApproved(context, pending)
+                    val reply = when {
+                        pending.tool == EntrustForms.TOOL -> outcome.label
+                        !outcome.ok && english -> "Could not finish this action. Check the result before trying again."
+                        !outcome.ok -> WhaleConversationExperience.friendlyFailure(outcome.label)
+                        pending.tool == "whale_share_text" -> if (english) "Share sheet opened. Choose where to share." else "已打开系统分享面板，请选择分享对象。"
+                        english -> "Action completed."
+                        else -> outcome.label
                     }
                     WhaleSuperagentRelay.enqueueRelay(
                         context = context,
-                        key = "approval:$id",
+                        key = if (outcome.ok) "approval:$id" else "approval-failed:$id",
                         source = "tool_approval",
                         title = pending.summary,
                         reply = reply,
                     )
                     JSONObject()
                         .put("ok", outcome.ok)
-                        .put("status", "accepted")
-                        .put("executed", formResult?.optBoolean("dispatched") ?: true)
+                        .put("status", status)
+                        .put("executed", formResult?.optBoolean("dispatched") ?: outcome.ok)
                         .put("continuation",formResult?.opt("continuation"))
                         .put("accepted", true)
                         .put("label", outcome.label)

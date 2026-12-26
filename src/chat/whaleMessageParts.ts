@@ -79,6 +79,8 @@ export function approvalCardCopy(state: string): { actionable: boolean; detail: 
       return { actionable: true, detail: '' }
     case 'accepted':
       return { actionable: false, detail: '已批准，正在执行。' }
+    case 'failed':
+      return { actionable: false, detail: '操作未能完成，请核对结果。' }
     case 'declined':
       return { actionable: false, detail: '已取消这次操作。' }
     case 'cancelled':
@@ -93,7 +95,8 @@ export function approvalCardCopy(state: string): { actionable: boolean; detail: 
 }
 
 export function approvalStateFromResult(accept: boolean, res: ApprovalResolveResult | null | undefined): string {
-  if (!res || typeof res !== 'object') return 'stale'
+  if (!res || typeof res !== 'object') return 'pending'
+  if (res.ok === false && res.status === 'accepted') return 'failed'
   if (res.already === true || res.status === 'already') return 'already'
   if (typeof res.status === 'string' && res.status) return res.status
   if (res.executed === true) return 'accepted'
@@ -117,8 +120,27 @@ export function applyApprovalStates(
     if (part.kind !== 'card' || part.card.type !== 'approval') return part
     const id = typeof part.card.approvalId === 'string' ? part.card.approvalId : ''
     const state = byId.get(id)
-    if (!state) return part
+    if (!state || part.card.resultNote || (state === 'pending' && part.card.state && part.card.state !== 'pending')) return part
     return { ...part, card: { ...part.card, state } }
+  })
+}
+
+export function approvalOnly(parts: WhaleMsgPart[] | undefined) {
+  return !!parts?.some(p => p.kind === 'card' && p.card.type === 'approval') &&
+    parts.every(p => p.kind === 'progress' || (p.kind === 'card' && p.card.type === 'approval'))
+}
+
+export function hasApproval(parts: WhaleMsgPart[] | undefined, id: string) {
+  return !!parts?.some(p => p.kind === 'card' && p.card.type === 'approval' && p.card.approvalId === id)
+}
+
+export function recordApproval(parts: WhaleMsgPart[], id: string, state: string, note: string): WhaleMsgPart[] {
+  if (!hasApproval(parts, id)) return parts
+  return parts.map(part => {
+    if (part.kind !== 'card' || part.card.type !== 'approval' || part.card.approvalId !== id) return part
+    // A delayed second tap or a failed bridge response cannot replace a known receipt.
+    if (part.card.resultNote || (part.card.state !== 'pending' && state === 'pending')) return part
+    return { ...part, card: { ...part.card, state, ...(note ? { resultNote: note } : {}) } }
   })
 }
 
@@ -281,7 +303,7 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
     if (existing >= 0) {
       if (!nextState || nextState === 'pending') return parts
       const current = parts[existing]
-      if (current.kind !== 'card') return parts
+      if (current.kind !== 'card' || current.card.resultNote) return parts
       const copy = parts.slice()
       copy[existing] = { ...current, card: { ...current.card, state: nextState } }
       return copy
@@ -309,6 +331,10 @@ export function applyChatEvent(parts: WhaleMsgPart[], event: WhaleChatEvent): Wh
 export function finalizeTurn(liveParts: WhaleMsgPart[], reply: string, steps: WhaleNativeChatStep[] = [], pageId = ''): WhaleMsgPart[] {
   const kept = liveParts.filter(part => part.kind !== 'final')
   const clean = reply.trim()
+  if (kept.some(part => part.kind === 'card' && part.card.type === 'approval') &&
+    ['等待你确认。', 'Waiting for your confirmation.', '已准备好，等你确认后再继续。', '前面的步骤先做到这里。下面这项要等你确认才会执行。'].includes(clean)) {
+    return [...kept, ...partsFromSteps(steps)]
+  }
   const extras = partsFromSteps(steps)
   const unverified = unverifiedLines(clean)
   const report = maybeReportPage(clean, pageId || `page-${kept.length}`)
