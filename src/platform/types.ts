@@ -1664,6 +1664,12 @@ export interface CompanionQuickSettings {
   partialProactive?: boolean
 }
 
+export interface WhaleShortcut {
+  destination: string
+  kind?: 'reminders' | 'routines'
+  id?: string
+}
+
 export interface RuntimeBridge {
   whaleNativeChat: (request: WhaleNativeChatRequest) => Promise<WhaleNativeChatResult>
   /** 已保存的思考强度。旧桥接没有这条时，界面改用本机记录。 */
@@ -1673,7 +1679,7 @@ export interface RuntimeBridge {
   whaleNativeChatCancel?: (request: { requestId: string; taskId?: string; scope?: 'all' | 'foreground' }) => Promise<{ ok: boolean }>
   addWhaleChatListener?: (listener: (event: WhaleNativeChatStreamEvent) => void) => Promise<ListenerHandle>
   addWhaleAppControlListener?: (listener: (event: WhaleAppControlEvent) => void) => Promise<ListenerHandle>
-  consumeWhaleShortcut?: () => Promise<{ destination: string }>
+  consumeWhaleShortcut?: () => Promise<WhaleShortcut>
   getVoiceConfig?: () => Promise<WhaleVoiceConfig>
   saveVoiceConfig?: (options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }) => Promise<WhaleVoiceConfig>
   testVoiceSpeak?: (text?: string) => Promise<{ ok: boolean }>

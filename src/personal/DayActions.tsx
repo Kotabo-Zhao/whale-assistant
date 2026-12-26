@@ -90,6 +90,7 @@ export function Details({ row, now, edit, submit, busy, chat, more }: {
   const en = useLanguage() === 'en'
   const [confirm, ask] = useState(false)
   const reminder = row.kind === 'reminders' || row.kind === 'routines'
+  const snooze = row.kind === 'reminders' && (row.state === 'delivered' || row.state === 'missed' || row.state === 'failed')
   const task = row.kind === 'tasks'
   return <div className="tide-form">
     <p className="tide-detail-title">{row.title}</p>
@@ -101,7 +102,14 @@ export function Details({ row, now, edit, submit, busy, chat, more }: {
         operation: 'recurringRetry', id: row.id,
       }, en ? 'Reminder rescheduled.' : '已重新安排。')}>{en ? 'Retry' : '重新安排'}</button>}
     {reminder && row.review && <>
-      <button className="tide-cta" disabled={busy} onClick={edit}><Clock size={17}/>{en ? 'Edit reminder' : '修改提醒'}</button>
+      {snooze && <button className="tide-cta" disabled={busy} onClick={() => void submit({
+        operation: 'reminderMove', id: row.id, text: row.title, expected: row.review, at: Date.now() + 600_000,
+      }, en ? 'Rescheduled for 10 minutes from now.' : '已改为 10 分钟后提醒。')}>
+        <Bell size={17}/>{en ? 'Remind me in 10 minutes' : '10 分钟后再提醒'}
+      </button>}
+      <button className={snooze ? 'tide-secondary' : 'tide-cta'} disabled={busy} onClick={edit}>
+        <Clock size={17}/>{en ? 'Edit reminder' : '修改提醒'}
+      </button>
       {!confirm ? <button className="tide-secondary" onClick={() => ask(true)}><Trash2 size={16}/>{en ? 'Remove' : '移除提醒'}</button>
         : <button className="tide-danger" disabled={busy} onClick={() => void submit({
           operation: row.kind === 'routines' ? 'recurringDelete' : 'reminderDelete', id: row.id, expected: row.review,

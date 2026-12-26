@@ -5,6 +5,7 @@ import android.content.Intent
 import android.content.pm.ShortcutInfo
 import android.content.pm.ShortcutManager
 import android.graphics.drawable.Icon
+import android.net.Uri
 
 /** Launcher entries open existing pages only. No text, app name or action is taken from extras. */
 internal object WhaleShortcuts {
@@ -20,9 +21,25 @@ internal object WhaleShortcuts {
         Entry("agenda", R.string.quick_agenda, R.drawable.shortcut_agenda),
     )
 
+    private val reminderRoute = Regex("whale-reminder-view://local/(reminders|routines)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+
+    fun reminder(context: Context, id: String?, recurring: Boolean): Intent {
+        val section = if (recurring) "routines" else "reminders"
+        val uri = "whale-reminder-view://local/$section/$id"
+        return Intent(context, MainActivity::class.java)
+            .setAction("${context.packageName}.open.agenda")
+            .apply { if (reminderRoute.matches(uri)) data = Uri.parse(uri) }
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+    }
+
     fun destination(context: Context, intent: Intent?): String? {
         if (intent == null || intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
-        return entries.firstOrNull { it.action(context) == intent.action }?.key
+        val key = entries.firstOrNull { it.action(context) == intent.action }?.key ?: return null
+        if (key == "agenda") {
+            val target = reminderRoute.matchEntire(intent.dataString.orEmpty())
+            if (target != null) return "$key/${target.groupValues[1]}/${target.groupValues[2]}"
+        }
+        return key
     }
 
     /** Run on a worker. Preserve other published shortcuts and avoid charging the platform

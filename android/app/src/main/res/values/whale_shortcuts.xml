@@ -3,4 +3,7 @@
     <string name="quick_note">随手记</string>
     <string name="quick_guide">随行控屏</string>
     <string name="quick_agenda">我的安排</string>
+    <string name="whale_reminder_channel">事项提醒</string>
+    <string name="whale_reminder_title">小鲸提醒</string>
+    <string name="whale_reminder_repeat">重复提醒</string>
 </resources>

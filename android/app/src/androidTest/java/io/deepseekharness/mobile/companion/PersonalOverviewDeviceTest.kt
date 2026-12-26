@@ -138,6 +138,39 @@ class PersonalOverviewDeviceTest {
         }
     }
 
+    @Test fun notificationOpensTheCurrentReminderOnlyAndRejectsEarlyDelivery() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val once = CompanionReminder(context)
+        val scheduled = System.currentTimeMillis() + 3_600_000
+        val original = once.add("Notification test", scheduled)
+        val id = original.getString("id")
+        try {
+            val intent = WhaleShortcuts.reminder(context, id, false)
+            assertEquals("agenda/reminders/$id", WhaleShortcuts.destination(context, intent))
+            assertEquals("agenda/routines/$id", WhaleShortcuts.destination(context, WhaleShortcuts.reminder(context, id, true)))
+            assertEquals("agenda", WhaleShortcuts.destination(context, WhaleShortcuts.reminder(context, "../../invalid", true)))
+            assertEquals(null, WhaleShortcuts.destination(context, Intent(intent).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
+            once.editReviewed(id, original.toString(), "Moved notification", scheduled + 60_000)
+            once.deliver(id)
+            // ActivityScenario adds CLEAR_TASK to its launch intent. Keep the warm tap independent.
+            ActivityScenario.launch<MainActivity>(Intent(intent)).use { scenario ->
+                val shell = Shell(scenario)
+                shell.awaitJs("document.querySelector('dialog[open] .tide-detail-title')?.textContent === 'Moved notification'")
+                shell.closeSheet()
+                scenario.onActivity { it.startActivity(intent) }
+                shell.awaitJs("document.querySelector('dialog[open] .tide-detail-title')?.textContent === 'Moved notification'")
+                shell.closeSheet()
+                scenario.onActivity { assertTrue(it.consumeShortcut() == null) }
+            }
+            val items = once.list()
+            val item = (0 until items.length()).map { items.getJSONObject(it) }.single { it.getString("id") == id }
+            assertEquals("scheduled", item.getString("state"))
+            assertEquals(scheduled + 60_000, item.getLong("at"))
+        } finally {
+            once.remove(id)
+        }
+    }
+
     @Test fun launcherShortcutsSurviveColdStartAndNeverSubmitOrReplaceDrafts() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         fun shortcut(key: String) = Intent(context, MainActivity::class.java)

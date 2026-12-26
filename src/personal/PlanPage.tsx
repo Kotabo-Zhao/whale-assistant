@@ -12,11 +12,15 @@ import {
   type DayEntry, type ChatRequest,
 } from './daybook'
 import { saveLocal } from './localSave'
-import { useDayBook } from './useDayBook'
+import { readDayBook, useDayBook } from './useDayBook'
 import { Details, ReminderForm, type Persist } from './DayActions'
 import { Sheet } from './Sheet'
 
+export type AgendaTarget = { id: string; kind: 'reminders' | 'routines' }
+
 type Props = {
+  target?: AgendaTarget
+  onConsumed?: () => void
   initialFilter?: 'all' | 'today' | 'tomorrow' | 'decide'
   bridge: RuntimeBridge
   onNavigate: (view: AppView) => void
@@ -40,7 +44,7 @@ function EntryRow({ item, open, now, en }: { item: DayEntry; open: () => void; n
   </button>
 }
 
-export function PlanPage({ back, bridge, onNavigate, chat, notifications, initialFilter = 'all' }: Props) {
+export function PlanPage({ back, bridge, onNavigate, chat, notifications, initialFilter = 'all', target, onConsumed }: Props) {
   const en = useLanguage() === 'en'
   const { book, sessions, failure, refresh, now } = useDayBook(bridge)
   const { pending, today, all, sorted, decisions, next } = organize(book ?? empty, now)
@@ -48,6 +52,7 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
   const [selected, select] = useState<DayEntry | null>(null)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
+  const [missing, setMissing] = useState(false)
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | 'today' | 'tomorrow' | 'decide' | 'past'>(initialFilter)
   const [busy, setBusy] = useState(false)
@@ -60,6 +65,23 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
   const loading = !book && !failure
   const close = () => { setPanel(null); select(null); setError(''); setPreset(undefined) }
   const open = (row: DayEntry) => { select(row); setPanel('detail') }
+  // Only open a current stored item. Defer while another form is being edited.
+  useEffect(() => {
+    if (!target || panel || busy) return
+    let stale = false
+    const finish = (day?: DayBook) => {
+      if (stale) return
+      const row = day?.entries.find(item => item.kind === target.kind && item.id === target.id)
+      setMissing(!row)
+      if (row) {
+        select(row)
+        setPanel('detail')
+      }
+      onConsumed?.()
+    }
+    void readDayBook(bridge).then(snapshot => finish(snapshot.book), () => finish())
+    return () => { stale = true }
+  }, [bridge, busy, onConsumed, panel, target])
   const persist: Persist = async (request, text) => {
     if (submitting.current) return
     submitting.current = true
@@ -129,6 +151,9 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
       {(filter !== 'all' || options.slice(1).some(([, , rows]) => rows.length && (rows.length !== all.length || rows.some(resolved)))) && <div className="tide-tabs">{options.filter(([key, , rows]) => key === 'all' || rows.length || key === filter).map(([key, label, rows]) =>
         <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{key === 'decide' && !!rows.length && ' ' + rows.length}</button>)}</div>}
       {issue}
+      {missing && <button type="button" className="tide-note" onClick={() => { setMissing(false); void refresh() }}>
+        <RefreshCw size={16}/>{en ? 'Cannot find the reminder. Refresh schedule' : '暂时找不到这条提醒，点此刷新安排'}
+      </button>}
       {visible.length ? rowList(visible) : !loading && !shortfall && (filter === 'all' && !query ? fresh
         : <p className="tide-blank">{query ? (en ? 'No matches.' : '没找到匹配的安排。') : (en ? 'Nothing here yet.' : '这里暂时没有事项。')}</p>)}
       {book?.moreTasks && <button className="tide-heading-link" onClick={() => onNavigate('assistant-todos')}>{en ? 'More tasks' : '查看其他待办'}<ChevronRight size={16}/></button>}

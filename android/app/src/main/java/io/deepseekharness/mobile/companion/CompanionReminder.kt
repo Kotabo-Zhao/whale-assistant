@@ -1,19 +1,11 @@
 package io.deepseekharness.mobile.companion
 
-import android.Manifest
 import android.app.AlarmManager
-import android.app.NotificationChannel
-import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.net.Uri
-import android.os.Build
-import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
-import io.deepseekharness.mobile.R
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -135,36 +127,29 @@ internal class CompanionReminder(private val context: Context) {
         val rows = read()
         val row = (0 until rows.length()).map { rows.getJSONObject(it) }.firstOrNull { it.optString("id") == id } ?: return
         if (row.optString("state") != "scheduled") return
-        if (row.optBoolean("linkedItem", false)) {
-            if (!linkedCurrent(row)) { restore(); return }
-            if (row.optLong("at") > System.currentTimeMillis()) return
-        }
-        if (row.optBoolean("entrust") && row.optLong("at") > System.currentTimeMillis()) return
-        val permitted = Build.VERSION.SDK_INT < 33 || ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED
-        if (!permitted) { row.put("state", "failed"); save(rows); return }
-        val manager = context.getSystemService(NotificationManager::class.java)
-        if (manager == null || !manager.areNotificationsEnabled()) { row.put("state", "failed"); save(rows); return }
-        manager.createNotificationChannel(NotificationChannel("companion_reminders", "鲸鱼娘提醒", NotificationManager.IMPORTANCE_DEFAULT))
+        val linked = row.optBoolean("linkedItem")
+        if (linked && !linkedCurrent(row)) { restore(); return }
+        // A broadcast for the previous time may already be in flight when the user moves an alarm.
+        if (row.optLong("at") > System.currentTimeMillis()) return
+        val notification = ReminderNotification.prepare(context, recurring = false)
+        if (notification == null) { row.put("state", "failed"); save(rows); return }
         val decision = InterruptionBroker.submit(
             context,
             InterruptionPolicy.Request(
                 source = "reminder",
-                dedupeKey = "reminder:$id",
+                dedupeKey = "reminder:$id:${row.getLong("at")}",
                 urgency = InterruptionPolicy.Urgency.URGENT,
                 eventValue = 96,
-                title = "鲸鱼娘提醒",
+                title = notification.title,
                 body = row.getString("text"),
             ),
         ) { gate ->
-            val open = PendingIntent.getActivity(context, 0, Intent(context, CompanionActivity::class.java), PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE)
-            val notification = NotificationCompat.Builder(context, "companion_reminders").setSmallIcon(R.drawable.ic_overlay_ball)
-                .setContentTitle("鲸鱼娘提醒").setContentText(row.getString("text")).setContentIntent(open).setAutoCancel(true)
-                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE).build()
-            manager.notify(gate.notificationId, notification)
+            val personal = !linked && !row.optBoolean("entrust")
+            notification.post(gate.notificationId, id.takeIf { personal }, row.getString("text"))
         }
         try {
             if (decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
-                WhaleSuperagentRelay.enqueueRelay(context, "reminder:$id", "reminder", "提醒", row.getString("text"))
+                WhaleSuperagentRelay.enqueueRelay(context, "reminder:$id:${row.getLong("at")}", "reminder", notification.title, row.getString("text"))
             }
             if (decision.kind == InterruptionPolicy.Kind.NOTIFY || decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
                 row.put("state", "delivered"); save(rows)

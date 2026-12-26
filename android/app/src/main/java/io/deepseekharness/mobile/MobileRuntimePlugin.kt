@@ -518,8 +518,14 @@ class MobileRuntimePlugin : Plugin() {
 
     @PluginMethod
     fun consumeWhaleShortcut(call: PluginCall) {
-        val destination = (activity as? MainActivity)?.consumeShortcut()
-        call.resolve(JSObject().put("destination", destination.orEmpty()))
+        val route = (activity as? MainActivity)?.consumeShortcut().orEmpty().split('/', limit = 3)
+        val result = JSObject()
+        result.put("destination", route.first())
+        if (route.size == 3) {
+            result.put("kind", route[1])
+            result.put("id", route[2])
+        }
+        call.resolve(result)
     }
 
     override fun load() {

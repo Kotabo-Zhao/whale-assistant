@@ -29,7 +29,7 @@ import { WhaleAutonomyCard } from './components/WhaleAutonomyCard'
 
 import { useNavigation, useEdgeBack, useBackLayer } from './ui/useNavigation'
 import { invalidateDayBook } from './personal/useDayBook'
-import { PlanPage } from './personal/PlanPage'
+import { PlanPage, type AgendaTarget } from './personal/PlanPage'
 import whaleChanBadge from './assets/whale-chan-badge.png'
 import phantomAvatar from './assets/phantom-avatar.png'
 import pixelWhaleAvatar from './assets/whale-pixel-avatar.png'
@@ -3405,6 +3405,11 @@ export function App() {
   const lastSettingsGroup = useRef<SettingsHomeGroup | null>('daily')
   const { activeView, activeViewRef, setActiveView, replaceActiveView, backToView, selectTab } = useNavigation()
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
+  const [agendaTarget, setAgendaTarget] = useState<AgendaTarget>()
+  const consumeAgendaTarget = useCallback(() => setAgendaTarget(undefined), [])
+  useEffect(() => {
+    if (activeView !== 'agenda') setAgendaTarget(undefined)
+  }, [activeView])
   const [requestedPreset, setRequestedPreset] = useState<AutonomyPresetId>()
   useEffect(() => {
     if (activeView !== 'settings-services') setRequestedPreset(undefined)
@@ -3863,10 +3868,14 @@ export function App() {
     // cold launches nor onNewIntent can fall in the WebView startup gap.
     const openShortcut = () => {
       if (disposed) return
-      void runtimeBridge.consumeWhaleShortcut?.().then(({ destination }) => {
+      void runtimeBridge.consumeWhaleShortcut?.().then(({ destination, kind, id }) => {
         if (disposed) return
-        if (destination === 'agenda') setActiveView('agenda')
-        else if (destination === 'note' || destination === 'remind' || destination === 'guide') openChat({ panel: destination })
+        if (destination === 'agenda') {
+          invalidateDayBook(runtimeBridge)
+          if (activeViewRef.current === 'agenda') window.dispatchEvent(new Event('whale:ui-refresh'))
+          setAgendaTarget(id && (kind === 'reminders' || kind === 'routines') ? { id, kind } : undefined)
+          setActiveView('agenda')
+        } else if (destination === 'note' || destination === 'remind' || destination === 'guide') openChat({ panel: destination })
       }).catch(() => undefined)
     }
     void runtimeBridge.addWhaleAppControlListener(event => {
@@ -3938,7 +3947,7 @@ export function App() {
       disposed = true
       if (cleanup) void cleanup()
     }
-  }, [setActiveView, openChat])
+  }, [activeViewRef, setActiveView, openChat])
 
   useEdgeBack(activeView !== 'whale-chat' && activeView !== 'harness' && !resetOpen && !pendingInstall && !onboardingOpen, backToView)
 
@@ -5423,6 +5432,7 @@ export function App() {
       case 'agenda-review':
       case 'assistant-tasks':
         return <PlanPage key={activeView} back={activeView === 'assistant-tasks' ? undefined : returnToPrevious}
+          target={activeView === 'agenda' ? agendaTarget : undefined} onConsumed={consumeAgendaTarget}
           initialFilter={activeView === 'agenda-today' ? 'today' : activeView === 'agenda-tomorrow' ? 'tomorrow' : activeView === 'agenda-review' ? 'decide' : 'all'}
           bridge={runtimeBridge} chat={openChat} onNavigate={setActiveView} notifications={manageNotifications}/>
       case 'whale-chat':

@@ -3,4 +3,7 @@
     <string name="quick_note">Quick note</string>
     <string name="quick_guide">On screen</string>
     <string name="quick_agenda">Schedule</string>
+    <string name="whale_reminder_channel">Reminders</string>
+    <string name="whale_reminder_title">Reminder</string>
+    <string name="whale_reminder_repeat">Recurring reminder</string>
 </resources>

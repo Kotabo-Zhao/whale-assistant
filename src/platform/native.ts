@@ -20,6 +20,7 @@ import type {
   MailboxRoot,
   NotificationPermissionResult,
   RuntimeBridge,
+  WhaleShortcut,
   AppUpdateProgress,
   RuntimeProgress,
   RuntimeSettings,
@@ -317,7 +318,7 @@ interface NativeRuntimePlugin {
   addListener(eventName: 'terminalExit', listener: (event: TerminalExit) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'whaleNativeChatEvent', listener: (event: { requestId: string; sessionId: string; type: 'delta' | 'step' | 'phase' | 'reasoning' | 'ack' | 'interim' | 'progress' | 'approval' | 'task_update'; text?: string; level?: 'result' | 'blocker' | 'plan'; approvalId?: string; tool?: string; summary?: string; taskId?: string; state?: string; step?: { tool: string; label: string; ok: boolean; durationMs: number; detail?: string }; phase?: string }) => void): Promise<PluginListenerHandle>
   addListener(eventName: 'whaleAppControl', listener: (event: WhaleAppControlEvent) => void): Promise<PluginListenerHandle>
-  consumeWhaleShortcut(): Promise<{ destination: string }>
+  consumeWhaleShortcut(): Promise<WhaleShortcut>
 }
 
 const MAX_TERMINAL_INPUT_BYTES = 256 * 1024
