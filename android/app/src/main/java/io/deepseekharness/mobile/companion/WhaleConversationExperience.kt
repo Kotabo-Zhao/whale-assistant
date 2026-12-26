@@ -37,13 +37,13 @@ internal object WhaleConversationExperience {
         "whale_recall", "whale_memory_search", "whale_memory_digest", "whale_memory_thin_index",
         "whale_knowledge_search", "whale_knowledge_list", "whale_knowledge_read",
         "whale_app_settings_get", "whale_device_status", "whale_device_battery", "whale_phone_apps",
-        "whale_schedule_list", "whale_secretary_list", "whale_goal_list", "whale_playbook_list",
+        "whale_schedule_list", "whale_reminder_list", "whale_secretary_list", "whale_goal_list", "whale_playbook_list",
         "whale_persona_list", "whale_tool_catalog", "whale_tools_expand", "whale_tool_list",
         "whale_calendar_read", "whale_notifications_read",
     )
     private val LOCAL_RECORDS = setOf(
         "whale_memory_save", "whale_memory_update", "whale_knowledge_save", "whale_knowledge_edit",
-        "whale_secretary_add", "whale_secretary_complete",
+        "whale_secretary_add", "whale_secretary_complete", "whale_reminder_set",
     )
     private val MEMORY_PREVIEWS = setOf("whale_memory_purge_noise", "whale_memory_consolidate")
 

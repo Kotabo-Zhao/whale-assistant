@@ -7,6 +7,7 @@ Whale Assistant（`1.1.0`）是一款 Android 个人助手，采用 **React + Ca
 - **对话、安排、工具、我的** 是四个入口。`src/ui/useNavigation.ts` 维护页面和浮层的返回顺序。`WhaleChatScreen` 先显示对话和本地操作，运行服务在后台就绪。空对话用 `ChatWelcome` 显示问候和近期事项。新安装默认使用极简主题，启动时优先保留已有的外观设置。详见[页面与返回规则](UI_REBUILD.md)。
 - **本地安排** 由 `PersonalOverview` 汇总，`PlanPage` 展示日程，`TodoList` 展示待办。`useComposerAction` 在输入时生成预览，保存时调用同一份本机记录。修改和撤销校验编号、状态与版本。搜索先在 SQLite 中按标题和状态筛选，再分页读取。
 - **提醒与回访** 使用 `ReminderClock` 调度。进程存活时按当前记录触发，系统闹钟保留后备唤醒。普通提醒和关联待办分别路由，点通知或对话卡片都按类型和编号查原记录。系统省电策略可能影响送达时间。
+- **模型使用提醒** 时，`whale_reminder_list` 只读取单独设置的提醒及重复规则，返回原记录的版本引用。待办和后台委托各自查询。`whale_reminder_set` 按手机当地时间保存或凭版本引用改期，读回核对后返回通知设置状态。对话通过原生步骤里的记录类型和编号打开原项，模型生成的文本不能伪造按钮。只有固定时间和相对分钟数可用于提醒，地点触发暂不支持。
 - **随行控屏** 通过 Android 的无障碍服务读取当前许可窗口，借助 [Freefall 的 Android 适配](FREEFALL_ANDROID.md) 在本机定位和验证动作。特定的单词练习按题读取文本并由用户选择的服务给出选项。
 - **主对话工作台（`src/screens/WhaleChatScreen.tsx`）**：多会话持久化（最多 24 个会话）。消息按片段保存（`src/chat/whaleMessageParts.ts`：ack / progress / text / card / attachment / page / task / final），旧的单段 `text` 在读出时迁移。原生事件除 delta、reasoning、step、phase 外还有 ack、interim、progress、approval、task_update。中途插话（`whaleNativeChatSteer`）、一键中止（`whaleNativeChatCancel`，可按 taskId 停单个后台任务）、步骤清单默认折叠、行动回执卡（待办/记忆可撤销/资料/工坊）、按需下一步胶囊、长回复报告页、Canvas 图片压缩、视频关键帧抽取与原生语音识别输入。
 - **四套界面风格（`src/theme.ts` 的 `InterfaceStyle` = `simple` | `cute` | `phantom` | `pixel`；样式在 `src/whale-studio-v2.css`、`src/whale-design.css`、`src/whale-motion.css`、`src/components/CuteIcon.tsx`）**：`simple`（极简·静奢编辑）、`cute`（鲸鱼娘·宝可梦洛托姆水系图鉴）、`phantom`（怪盗·女神异闻录 5 红黑波普 SNS）、`pixel`（像素·最终幻想 × 天野喜孝 16-Bit 水晶）。四套都同步 Android 状态栏与导航栏配色，并支持强调色与减少动效。原生动效 `WhaleMotion` 按四套风格分别定制曲线与按压反馈。
@@ -44,7 +45,7 @@ Whale Assistant（`1.1.0`）是一款 Android 个人助手，采用 **React + Ca
   - 内置 SQLite 事务型持久副作用队列 `WhaleEffectsQueue`（`generation + seq` CAS + `LaterException` 无惩罚延迟）与主动智能 `off / observe / auto` 三档模式（`ProactiveObserveStore`）。
 
 ### 2.3 原生工具注册与开放扩展生态
-- **127 项进程内原生工具（`companion/WhaleNativeToolRegistry.kt`，`schema()` 去重；其中 18 项由 `staticKvLockedSchemas()` 常驻下发，其余经 `whale_tool_catalog` / `whale_call` 按需调用）**：
+- **129 项进程内原生工具（`companion/WhaleNativeToolRegistry.kt`，`schema()` 去重；其中 21 项由 `staticKvLockedSchemas()` 常驻下发，其余经 `whale_tool_catalog` / `whale_call` 按需调用）**：
   - 核心记忆、资料库、秘书待办、联网检索、日历闹钟、Worker、语音与自造工具常驻；设置、人设、桌宠、功能工坊、代码工程、手机控屏、设备状态与 MCP/Skill 扩展按用户输入意图自动按需加载，并支持 `whale_tools_expand` 运行时热展开，大幅节省 Schema Token。
 - **自造工具引擎（`companion/WhaleCustomToolEngine.kt`）**：允许 Agent 创建 `custom_*` 工具（上限 40 个），覆盖 `composite`（内置工具流水线，禁递归）、`http_json`（仅允许 `https://` 且拦截本机/内网 SSRF 地址）和 `js`（无网无文件隔离 WebView 沙盒，5s 超时）。
 - **标准 Skill 与远程 MCP（`companion/WhaleSkillStore.kt`、`companion/WhaleMcpManager.kt`）**：

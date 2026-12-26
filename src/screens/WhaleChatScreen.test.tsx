@@ -157,6 +157,30 @@ describe('WhaleChatScreen', () => {
     await waitFor(() => expect(mockChat).toHaveBeenCalledOnce())
   })
 
+  it('passes a short follow-up to the same model session and opens the verified reminder from its receipt', async () => {
+    const openAgenda = vi.fn()
+    const id = 'dfd870fe-44b3-41b2-874e-ac282a2b144d'
+    mockChat.mockResolvedValueOnce({
+      reply: '按每天八点提醒吗？', steps: [], mode: 'native_direct_sse', elapsedMs: 12, model: 'fixture',
+    }).mockResolvedValueOnce({
+      reply: '每天八点提醒你吃早餐。', mode: 'native_direct_sse', elapsedMs: 23, model: 'fixture',
+      steps: [
+        { tool: 'whale_reminder_set', ok: false, durationMs: 3, label: '已过期', detail: 'reminders:' + id },
+        { tool: 'whale_reminder_set', ok: true, durationMs: 9, label: '已设提醒 · 2026-12-27 08:00', detail: 'routines:' + id },
+      ],
+    })
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} openAgenda={openAgenda}/>)
+    for (const [message, reply] of [['早餐别再忘了，帮我想个办法', '按每天八点提醒吗？'], ['好的', '每天八点提醒你吃早餐。']]) {
+      fireEvent.change(screen.getByRole('textbox'), { target: { value: message } })
+      fireEvent.click(screen.getByRole('button', { name: '发送' }))
+      await screen.findByText(reply)
+    }
+    expect(mockChat).toHaveBeenCalledTimes(2)
+    expect(mockChat.mock.calls[1][0]).toMatchObject({ message: '好的', sessionId: mockChat.mock.calls[0][0].sessionId })
+    fireEvent.click(screen.getByRole('button', { name: '查看提醒' }))
+    expect(openAgenda).toHaveBeenCalledWith({ kind: 'routines', id })
+  })
+
   it('renders welcome state and sends a native chat turn with tool receipt', async () => {
     render(
       <WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />,

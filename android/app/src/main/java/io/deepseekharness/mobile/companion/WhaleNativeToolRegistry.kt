@@ -29,7 +29,7 @@ import java.util.UUID
 /**
  * Whale 100% 原生全软件控制工具注册与直调层（零 PRoot、零 Node、零 DeepSeek Harness 依赖）。
  *
- * 共注册 127 项进程内原生工具（schema() 去重；其中 18 项常驻下发），赋予 Agent 对整个软件与受控手机能力的完全控制权：
+ * 共注册 129 项进程内原生工具（schema() 去重；其中 21 项常驻下发），赋予 Agent 对整个软件与受控手机能力的完全控制权：
  * 1. 全软件导航、双套设计风格（极简·类Grok / 鲸鱼娘·可爱）、明暗主题、语言与全部伴侣/自治设置
  * 2. 长期记忆、主人档案、角色人设卡片与多模态本地资料库
  * 3. 秘书待办全生命周期（查询 / 新增 / 完成 / 删除）
@@ -75,11 +75,30 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
     private var cachedStaticSchemas: JSONArray? = null
 
     /**
-     * 100% 静态锁死的核心工具集（18 项固定工具，永不随用户输入或轮次变化）：
+     * 100% 静态锁死的核心工具集（21 项固定工具，永不随用户输入或轮次变化）：
      * - 位于 KV Prefix Cache 最前端，确保跨轮与多轮工具调用保持字节级完全一致，最大化 DeepSeek/OpenAI 50× 缓存命中；
-     * - 其余专域工具（注册表共 127 项）、自造 `custom_*` 与外部 `mcp__*` 工具均通过 `whale_tool_catalog` 查参数并用 `whale_call` 直接执行，零功能损失。
+     * - 其余专域工具（注册表共 129 项）、自造 `custom_*` 与外部 `mcp__*` 工具均通过 `whale_tool_catalog` 查参数并用 `whale_call` 直接执行，零功能损失。
      */
     private fun openUrlSchema() = schema("whale_open_url", "用手机系统默认浏览器打开指定网页链接。", mapOf("url" to "完整 http:// 或 https:// 网址"), listOf("url"))
+
+    private fun reminderListSchema() = schema(
+        "whale_reminder_list", "按手机本地时区查询小鲸单次和重复提醒，返回时间、开关状态和修改所需的 ref。",
+        mapOf("query" to "可选标题关键词", "date" to "可选 today、tomorrow 或 YYYY-MM-DD，省略则列出下次触发时间", "offset" to "可选，传上一页的 nextOffset"),
+        emptyList(),
+    )
+
+    private fun reminderSetSchema() = schema(
+        "whale_reminder_set", "设置本机通知提醒。指定相对分钟、日期和时刻，或每天/每周时刻。改期必须先查原提醒并传 ref。",
+        mapOf(
+            "text" to "提醒内容，避免敏感信息",
+            "delayMinutes" to "从现在起几分钟，正整数，和 date、time 互斥",
+            "date" to "单次日期 today、tomorrow 或 YYYY-MM-DD",
+            "time" to "手机当地 24 小时制 HH:mm",
+            "repeat" to "可选 once、daily、weekly，重复时只传 time 和周期",
+            "weekday" to "仅每周指定，周一到周日用 1 至 7",
+            "ref" to "仅修改已有提醒时，原样传入查询结果的 ref",
+        ), listOf("text"),
+    )
 
     fun staticKvLockedSchemas(): JSONArray {
         cachedStaticSchemas?.let { return it }
@@ -88,8 +107,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         arr.put(schema("whale_memory_save", "只保存关于用户的长期稳定事实/偏好/约束/项目到 L1 核心记忆（支持写时分类与冲突替代）。", mapOf("text" to "简明完整的记忆内容（≤200字）", "domain" to "可选：profile/preference/project/people/routine/constraint", "tags" to "可选逗号分隔实体标签", "salience" to "可选重要度 1-5", "supersedesId" to "可选被替代的旧记忆 ID"), listOf("text")))
         arr.put(schema("whale_web_search", "联网实时搜索网页与中文社区内容（支持全网/B站/小红书/知乎）。", mapOf("query" to "搜索关键词", "platform" to "auto/bilibili/xiaohongshu/zhihu"), listOf("query")))
         arr.put(schema("whale_web_fetch", "抓取并解析指定网页或文章链接的正文内容。", mapOf("url" to "完整 http(s) 网址"), listOf("url")))
-        arr.put(schema("whale_secretary_list", "查询用户的未完成待办与日程列表。", mapOf("query" to "可选关键词"), emptyList()))
-        arr.put(schema("whale_secretary_add", "为用户新增一条待办或提醒记录。", mapOf("title" to "事项标题", "note" to "可选补充说明"), listOf("title")))
+        arr.put(reminderListSchema())
+        arr.put(reminderSetSchema())
+        arr.put(schema("whale_secretary_list", "查询用户未完成的对话待办。独立提醒另用 whale_reminder_list。", mapOf("query" to "可选关键词"), emptyList()))
+        arr.put(schema("whale_secretary_add", "新增待办，不会发送通知。到点提醒请直接用 whale_reminder_set。", mapOf("title" to "事项标题", "note" to "可选补充说明"), listOf("title")))
         arr.put(schema(
             "whale_code_run",
             "在内置全功能 CPython 3.11 中运行代码（预装 numpy/pandas/matplotlib/pillow/openpyxl/docx/pptx/pypdf/reportlab/requests/httpx/bs4/lxml/sympy/yaml/qrcode；装新包直接调内置 pip_install(\"包名\") 或 whale_py_install，禁止 subprocess 调外部 pip）。",
@@ -98,7 +119,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         ))
         arr.put(schema(
             "whale_tool_catalog",
-            "按分类或关键词检索全部 127 项内置专域工具、自造 custom_* 及 MCP 工具的名称与参数定义，随后用 whale_call 直接调用。",
+            "按分类或关键词检索全部 129 项内置专域工具、自造 custom_* 及 MCP 工具的名称与参数定义，随后用 whale_call 直接调用。",
             mapOf("domain" to "分类：phone/code/workshop/settings/device/memory/knowledge/secretary/extensions/custom/mcp/all", "query" to "可选关键词筛选"),
             emptyList(),
         ))
@@ -551,8 +572,10 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             array.put(schema("whale_knowledge_delete", "按 ID 删除本地资料库中的过期或重复记录（可撤销并自动同步 FTS4 索引）。", mapOf("id" to "资料记录 ID"), listOf("id")))
             array.put(schema("whale_knowledge_rebuild_index", "立即重建本地资料库 FTS4 全文检索索引，无需重启应用。", emptyMap(), emptyList()))
         }
-        array.put(schema("whale_secretary_list", "查询用户的未完成秘书事项与待办列表。", mapOf("query" to "可选筛选关键词"), emptyList()))
-        array.put(schema("whale_secretary_add", "为用户新增一条秘书事项/待办记录。", mapOf("title" to "事项标题", "note" to "可选补充说明"), listOf("title")))
+        array.put(reminderListSchema())
+        array.put(reminderSetSchema())
+        array.put(schema("whale_secretary_list", "查询用户未完成的对话待办。独立提醒另用 whale_reminder_list。", mapOf("query" to "可选筛选关键词"), emptyList()))
+        array.put(schema("whale_secretary_add", "新增待办，不会发送通知。到点提醒请直接用 whale_reminder_set。", mapOf("title" to "事项标题", "note" to "可选补充说明"), listOf("title")))
         if (includeSecretaryAdmin) {
             array.put(schema("whale_secretary_complete", "将指定编号的秘书事项标记为已完成。", mapOf("id" to "事项 UUID 编号"), listOf("id")))
             array.put(schema("whale_secretary_delete", "删除指定编号的秘书事项。", mapOf("id" to "事项 UUID 编号"), listOf("id")))
@@ -1049,6 +1072,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
         "whale_playbook_save",
         "whale_knowledge_save",
         "whale_secretary_add",
+        "whale_reminder_set",
         "whale_secretary_complete",
         "whale_secretary_delete",
         "whale_workshop_draft",
@@ -1755,12 +1779,30 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                         else -> throw IllegalArgumentException("不支持的守护规则操作：$action")
                     }
                 }
+                "whale_reminder_list" -> {
+                    require(argsJson.isBlank() || runCatching { JSONObject(argsJson) }.isSuccess) { "提醒查询参数无效" }
+                    ToolOutcome(name, "查看提醒", true, AgentReminders(app).list(args).toString())
+                }
+                "whale_reminder_set" -> {
+                    val saved = AgentReminders(app).set(args)
+                    val time = saved.getString("localTime").replace('T', ' ')
+                    val label = when (saved.getString("change")) {
+                        "updated" -> "已修改提醒"
+                        "unchanged" -> "已有提醒"
+                        else -> "已设提醒"
+                    }
+                    val warning = if (saved.optString("notificationStatus") == "READY") "" else " · 请检查通知设置"
+                    ToolOutcome(name, "$label · $time$warning", true, saved.toString(), mutating = true)
+                }
                 "whale_secretary_list" -> {
                     val query = args.str("query", "").trim()
                     val result = UnifiedUnderstandingStore.open(app).use { it.queue.secretary.list(query = query, activeOnly = true, limit = 20) }
                     ToolOutcome(name, "查询秘书事项", true, result.toString())
                 }
                 "whale_secretary_add" -> {
+                    require(args.keys().asSequence().all { it in setOf("title", "note") }) {
+                        "待办只接收 title 和 note。若需到点通知，请用 whale_reminder_set"
+                    }
                     val req = JSONObject()
                         .put("action", "create")
                         .put("operationId", UUID.randomUUID().toString())
@@ -1768,7 +1810,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                     val note = args.str("note", "").trim()
                     if (note.isNotEmpty()) req.put("note", note)
                     val result = UnifiedUnderstandingStore.open(app).use { it.queue.secretary.execute(req, owner = "whale-main") }
-                    ToolOutcome(name, "记录秘书事项", true, result.toString(), mutating = true)
+                    ToolOutcome(name, "已添加待办", true, result.put("notificationScheduled", false).toString(), mutating = true)
                 }
                 "whale_secretary_complete" -> {
                     val id = args.str("id", "").trim()

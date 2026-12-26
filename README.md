@@ -9,9 +9,9 @@
 
 **小鲸是 Android 上的个人助手。** 打开就能输入。试试「半小时后提醒我取件」「把买牛奶加到我的待办清单」或「在阅读器里找目录」。能在本机处理的请求会先显示预览，点一下即可保存或打开，也可以改为对话。
 
-- **对话** 显示最近的安排。提醒、随手记和待办无需先配置模型。想交给助手慢慢处理，可以从「＋」发起后台任务，随时补充要求或停止。
+- **对话** 显示最近的安排。提醒、随手记和待办无需先配置模型。连接支持工具调用的模型后，也可以直接说出目标。比如「看看我明天有哪些提醒，把取件那条改到下午三点」。小鲸可以先查原提醒，再改时间，回执可直接打开原记录。
 - **安排** 把提醒和待办放在一起。点通知可以回到原来的那件事，普通提醒还可以推迟 10 分钟。系统通知需要在 Android 中开启。
-- **工具** 提供随行控屏、后台任务、记忆资料和文件。找按钮时只标位置，要点按时再明确指定。详见[使用说明与 Freefall 移植](docs/FREEFALL_ANDROID.md)。
+- **工具** 提供随行控屏、后台任务、记忆资料和文件。后台任务可以随时补充要求或停止。找按钮时只标位置，要点按时再明确指定。详见[使用说明与 Freefall 移植](docs/FREEFALL_ANDROID.md)。
 - **我的** 可以连接模型、切换外观，分别管理自动调用工具、记忆与主动提醒。新安装默认使用极简主题，已有选择会保留。
 - [页面与返回规则](docs/UI_REBUILD.md) · [技术架构](docs/ARCHITECTURE.md) · [覆盖安装](android/README.md#签名策略覆盖安装一致性) · [鲸鱼娘美术署名与使用限制](community/whale-art/NOTICE.md)
 
@@ -23,7 +23,7 @@
 | 应用包名 | `io.deepseekharness.mobile` |
 | 最低系统 | Android 8.0（API 26）及以上，`arm64-v8a` |
 | 核心引擎 | Kotlin 原生 SSE 流式引擎 + `WhaleHarnessCore` / `WhaleHarnessGuards` + 内嵌 CPython 3.11（PTC）+ 角色化 3+1 并发 Worker 池 |
-| 原生工具 | 127 项进程内原生工具（18 项常驻 + 意图排序按需搜索）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端（工具 + 资源） |
+| 原生工具 | 129 项进程内原生工具（21 项常驻 + 意图排序按需搜索）+ 自造工具引擎 + 标准 `SKILL.md` + 远程 MCP 客户端（工具 + 资源） |
 | 多 Agent 协作 | 5 职阶角色分工（军师 / 学者 / 工匠 / 圣骑 / 冒险者）+ 共享黑板（`whale_worker_board`，兼容 `put/write`、`get/read`）+ 5 角色 × 4 主题专属动画 HUD |
 | 界面主题 | `simple`（极简）/ `cute`（洛托姆水系图鉴）/ `phantom`（P5 怪盗红黑波普）/ `pixel`（16-Bit 像素幻想舞台 + 原生 Pixel Light/Dark 主题） |
 | 记忆与资料库 | **L1 核心记忆 + L2 知识资料库**分层架构 + `UnifiedRecallEngine` 多词拆解并行检索（SQLite WAL + 写时结构化分类 + L1/L2 双层薄地图 + 可选云端向量 RRF 融合） |
@@ -64,7 +64,7 @@
 
 ### 5. SoM 双模闭环极速控屏、意图工具搜索与开放扩展
 - **SoM（Set-of-Mark）双模闭环控屏 v2**：[`WhaleFastPhoneController`](android/app/src/main/java/io/deepseekharness/mobile/accessibility/WhaleFastPhoneController.kt) 自动剪枝控件树并分配 `#ref` 短编号，支持最多 8 步原子批量操作、`dispatchGesture` 手势回退与剪贴板粘贴兜底；[`WhaleVisionToolHandlers`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionToolHandlers.kt) 与 [`WhaleVisionScreenAnalyzer`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleVisionScreenAnalyzer.kt) 联合实现闭环校验——`#ref` 点击后若控件树无变化则自动回退至归一化视觉坐标点击，并在 Canvas / WebView / 游戏等场景下通过 16×16 像素亮度差分验证画面是否真实变化；严格坚守密码、验证码、支付与系统受保护应用零妥协拦截。
-- **意图排序工具搜索（Intent-Ranked Tool Search）**：`whale_tool_search` 基于查询意图对 127 项原生工具的名称、描述与参数进行多权重相关性打分排序，按需精准加载长尾工具。
+- **意图排序工具搜索（Intent-Ranked Tool Search）**：`whale_tool_catalog` 基于查询意图对 129 项原生工具的名称、描述与参数进行多权重相关性打分排序，按需精准加载长尾工具。
 - **开放扩展生态**：内置自造工具引擎（[`WhaleCustomToolEngine`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleCustomToolEngine.kt)，支持 `composite` / HTTPS+SSRF 校验 `http_json` / 隔离 WebView `js` 沙盒）、GitHub/URL 一键安装标准 `SKILL.md`（[`WhaleSkillStore`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleSkillStore.kt)）、Streamable HTTP / JSON-RPC 2.0 远程 MCP 客户端（[`WhaleMcpManager`](android/app/src/main/java/io/deepseekharness/mobile/companion/WhaleMcpManager.kt)，支持会话复用与 `tools/list`、`tools/call`、`resources/list`、`resources/read`）及离线 HTML 功能工坊。
 
 ## 自主执行与结果验证
@@ -93,7 +93,7 @@
 ┌──────────────────────────▼───────────────────────────────────────┐
 │  Android 原生内核层（100% Kotlin + 内嵌 Chaquopy CPython 3.11）   │
 │  · WhaleNativeAgentEngine + WhaleHarnessCore（SSE/PTC/Spill/熔断）│
-│  · WhaleNativeToolRegistry（127 项原生工具 + 意图搜索 + MCP/Skill）│
+│  · WhaleNativeToolRegistry（129 项原生工具 + 意图搜索 + MCP/Skill）│
 │  · WhaleCodeRunner + whale_runner.py（线程隔离 Python 3.11 + PTC）│
 │  · WhaleNativeWorkerPool + WhaleSuperagentCore（5 角色 + 3+1 并发）│
 │  · WhaleAutoMemoryObserver + SQLite 词法/可选云端向量 RRF 检索     │

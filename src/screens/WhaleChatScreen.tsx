@@ -3,6 +3,7 @@ import { useVisiblePoll } from '../chat/useVisiblePoll'
 import { useChatPresence } from '../chat/useChatPresence'
 import { ReminderNotice } from '../personal/ReminderNotice'
 import type { AgendaTarget } from '../personal/PlanPage'
+import { invalidateDayBook } from '../personal/useDayBook'
 import { WhaleDesk } from './WhaleDesk'
 import { studyRequest } from '../personal/studyRequest'
 import { quickAction, type QuickPanel } from '../personal/quickAction'
@@ -128,6 +129,7 @@ interface ActionReceipt {
   kind: 'secretary' | 'knowledge' | 'memory' | 'workshop' | 'file'
   title: string
   view: AppView
+  target?: AgendaTarget
   fileName?: string
   actionLabel: string
   followUpPrompt?: string
@@ -221,7 +223,16 @@ function extractActionReceipts(steps?: WhaleNativeChatStep[]): ActionReceipt[] {
   const seen = new Set<string>()
   for (const step of steps) {
     if (!step.ok) continue
-    if (step.tool === 'whale_secretary_add' && !seen.has('sec-add')) {
+    if (step.tool === 'whale_reminder_set') {
+      const match = /^(reminders|routines):([a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12})$/i.exec(step.detail ?? '')
+      if (!match || seen.has(match[0])) continue
+      seen.add(match[0])
+      receipts.push({
+        key: match[0], kind: 'secretary', title: receiptTitle(step.label, '已设提醒', step.tool),
+        view: 'agenda', target: { kind: match[1] === 'routines' ? 'routines' : 'reminders', id: match[2] },
+        actionLabel: '查看提醒',
+      })
+    } else if (step.tool === 'whale_secretary_add' && !seen.has('sec-add')) {
       seen.add('sec-add')
       receipts.push({
         key: 'sec-add',
@@ -1351,7 +1362,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         return
       }
     }
-    let quick = plain ? localConfirmation(baseText) : null
+    // A short reply such as "好的" may answer a model question or continue a multi-step request.
+    let quick = plain && !connected ? localConfirmation(baseText) : null
     // Let the native grammar decide. A compound or ambiguous request still needs a connection.
     if (!connected && plain && !quick && baseText.length <= 64 && /电量|音量|volume|battery/i.test(baseText)) {
       if (reading.current) return
@@ -1503,6 +1515,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         lastAssistantTurnId: nativeHistory.lastAssistantTurnId,
         ...(thinkingEffort ? { thinkingEffort } : {}),
       })
+      if (result.steps?.some(step => step.ok && (step.tool === 'whale_reminder_set' ||
+        step.tool === 'whale_secretary_add' || step.tool === 'whale_secretary_complete' || step.tool === 'whale_secretary_delete'))) {
+        invalidateDayBook(bridge)
+      }
       if (activeRequestRef.current !== requestId) return
       const delegated = result.mode === 'entrust'
       if (!isProject && !quickTaskIntent && !delegated && !result.cancelled && !replaceId) {
@@ -2375,7 +2391,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
                             <button
                               type="button"
                               className="whale-receipt-btn is-primary"
-                              onClick={() => onNavigate(receipt.view)}
+                              onClick={() => receipt.target && openAgenda ? openAgenda(receipt.target) : onNavigate(receipt.view)}
                             >
                               {t(receipt.actionLabel)}
                             </button>

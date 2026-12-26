@@ -25,6 +25,57 @@ import java.util.concurrent.TimeUnit
 
 @RunWith(AndroidJUnit4::class)
 class PersonalOverviewDeviceTest {
+    @Test fun reminderToolsShareTheAgendaAndRejectStaleUpdates() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val tools = WhaleNativeToolRegistry(context)
+        val dashboard = CompanionDashboard(context)
+        val title = "取样书" + java.util.UUID.randomUUID().toString().filter { it in 'a'..'f' }.take(7)
+        val installed = tools.toolSchemas("明天有什么安排")
+        val names = (0 until installed.length()).map { installed.getJSONObject(it).getJSONObject("function").getString("name") }
+        assertEquals(21, names.size)
+        assertTrue(names.containsAll(listOf("whale_reminder_list", "whale_reminder_set")))
+        assertTrue(tools.isMutating("whale_reminder_set"))
+        assertFalse(tools.isMutating("whale_reminder_list"))
+        val ids = mutableSetOf<String>()
+        try {
+            fun insert(fields: JSONObject): JSONObject {
+                val outcome = tools.execute("whale_reminder_set", fields.put("text", title).toString())
+                assertTrue(outcome.payload, outcome.ok)
+                return JSONObject(outcome.payload).also { ids.add(it.getString("id")) }
+            }
+            val initial = insert(JSONObject().put("delayMinutes", 120))
+            val again = insert(JSONObject().put("delayMinutes", 120))
+            assertEquals(initial.getString("id"), again.getString("id"))
+            assertEquals("unchanged", again.getString("change"))
+            val weekly = insert(JSONObject().put("repeat", "weekly").put("weekday", 5).put("time", "16:00"))
+            assertEquals("routines", weekly.getString("kind"))
+            val query = JSONObject().put("query", title)
+            val result = tools.execute("whale_call", JSONObject().put("tool", "whale_reminder_list").put("args", query).toString())
+            assertTrue(result.payload, result.ok)
+            val found = JSONObject(result.payload).getJSONArray("items")
+            assertEquals(2, found.length())
+            val ref = initial.getString("ref")
+            assertTrue((0 until found.length()).any { found.getJSONObject(it).getString("ref") == ref })
+            val change = JSONObject().put("ref", ref).put("date", "tomorrow").put("time", "08:30")
+            val updated = insert(change)
+            assertEquals("updated", updated.getString("change"))
+            assertEquals(initial.getString("id"), updated.getString("id"))
+            assertTrue(updated.getString("localTime").endsWith("T08:30"))
+            assertFalse(tools.execute("whale_reminder_set", change.toString()).ok)
+            assertFalse(tools.execute("whale_secretary_add", JSONObject().put("title", title).put("time", "12:00").toString()).ok)
+            val agenda = dashboard.execute(JSONObject().put("operation", "personalOverview"))
+            for ((kind, item) in listOf("reminders" to updated, "routines" to weekly)) {
+                val rows = agenda.getJSONArray(kind)
+                assertTrue((0 until rows.length()).any { rows.getJSONObject(it).getString("id") == item.getString("id") })
+            }
+        } finally {
+            ids.forEach {
+                CompanionReminder(context).remove(it)
+                CompanionRecurringReminder(context).remove(it)
+            }
+        }
+    }
+
     @Test fun automaticToolsRestoresTheOldChoiceAndLeavesOtherPermissionsAlone() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val store = CompanionStore(context)
