@@ -18,6 +18,21 @@ function setup() {
 }
 
 describe('reminder notifications', () => {
+  it('switches from a timed reminder to one untimed to-do without carrying across a date', async () => {
+    const { companionDashboard, plan } = setup()
+    render(plan())
+    fireEvent.click(screen.getByRole('button', { name: '新建提醒' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    fireEvent.change(dialog.getByRole('textbox'), { target: { value: '买牛奶' } })
+    fireEvent.click(dialog.getByRole('button', { name: '待办' }))
+    expect(dialog.queryByLabelText('哪天、几点')).toBeNull()
+    expect(dialog.queryByRole('button', { name: '保存提醒' })).toBeNull()
+    fireEvent.click(dialog.getByRole('button', { name: '保存待办' }))
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull())
+    expect(companionDashboard.mock.calls.map(([req]) => req).filter(req => req.operation !== 'personalOverview'))
+      .toEqual([{ operation: 'taskAdd', text: '买牛奶' }])
+  })
+
   it('only reschedules the displayed occurrence, with the latest stored revision', async () => {
     const { companionDashboard, plan, onConsumed } = setup()
     const view = render(plan({ kind: 'reminders', id: 'match' }))
@@ -44,6 +59,22 @@ describe('reminder notifications', () => {
     expect(dialog.getByText('拉伸')).toBeVisible()
     expect(dialog.queryByText(/10 分钟后/)).toBeNull()
     expect(companionDashboard.mock.calls.every(([req]) => req.operation === 'personalOverview')).toBe(true)
+  })
+
+  it('resolves an older to-do by id instead of showing a reminder with the same id', async () => {
+    const { plan, companionDashboard } = setup()
+    const task = { id: 'match', state: 'open', title: '给猫换水', at: Date.now() - 1000, revision: 'r' }
+    companionDashboard.mockImplementation(request => Promise.resolve(request.operation === 'personalOverview' ? {
+      tasks: request.taskId === task.id ? [task] : [], moreTasks: !request.taskId,
+      reminders: [{ ...task, state: 'delivered', title: '不相关的提醒' }], routines: [], errands: [], updates: [],
+    } : { ok: true }))
+    render(plan({ kind: 'tasks', id: 'match' }))
+    const dialog = within(await screen.findByRole('dialog'))
+    expect(dialog.getByText(task.title)).toBeVisible()
+    fireEvent.click(dialog.getByRole('button', { name: '标记完成' }))
+    await waitFor(() => expect(companionDashboard).toHaveBeenCalledWith({
+      operation: 'taskUpdate', id: 'match', state: 'done', expectedState: 'open', expectedRevision: 'r',
+    }))
   })
 
   it('does not replace an unsaved editor when a notification arrives', async () => {

@@ -21,6 +21,31 @@ describe('composer previews and receipts', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(start) })
   afterEach(() => { vi.useRealTimers() })
 
+  it('only adds the visible title and undoes exactly that revision', async () => {
+    const { result, send, clear } = setup('待办 买牛奶')
+    expect(result.current.label).toBe('添加到待办')
+    expect(send).not.toHaveBeenCalled()
+    send.mockResolvedValueOnce({ ok: true, id: 'record', revision: 'revision' }).mockResolvedValueOnce({ ok: true })
+    await act(async () => { await Promise.all([result.current.save(), result.current.save()]) })
+    expect(send).toHaveBeenCalledOnce()
+    expect(send).toHaveBeenLastCalledWith({ operation: 'taskAdd', text: '买牛奶' })
+    expect(clear).toHaveBeenCalledWith('待办 买牛奶')
+    expect(result.current.receipt?.notificationStatus).toBeUndefined()
+    await act(() => result.current.undo())
+    expect(send).toHaveBeenLastCalledWith({ operation: 'taskDelete', id: 'record', expectedState: 'open', expectedRevision: 'revision' })
+    expect(result.current.receipt).toEqual({ ok: true, text: '已撤销待办。', session: 'first' })
+  })
+
+  it('does not clear a duplicate or delete the existing item', async () => {
+    const { result, send, clear } = setup('把买牛奶加入待办')
+    send.mockResolvedValueOnce({ ok: false, code: 'TASK_EXISTS' })
+    await act(() => result.current.save())
+    expect(result.current.receipt?.text).toContain('已经有')
+    expect(clear).not.toHaveBeenCalled()
+    await act(() => result.current.undo())
+    expect(send).toHaveBeenCalledOnce()
+  })
+
   it('keeps an absolute date over midnight and saves exactly once on a fast double tap', async () => {
     const { result, send, clear, review } = setup()
     expect(result.current.label).toBe('明天 15:25')

@@ -1,14 +1,14 @@
 import { useState, type FormEvent } from 'react'
-import { Bell, Check, ChevronRight, CircleAlert, Clock, NotebookPen, Repeat2, ShieldCheck, Trash2 } from 'lucide-react'
+import { Bell, Check, ChevronRight, CircleAlert, Clock, ListChecks, NotebookPen, Repeat2, ShieldCheck, Trash2 } from 'lucide-react'
 import { useLanguage } from '../i18n'
 import { createReminder, entryLabel, localInput, nextHour, relativeTime, type DayEntry } from './daybook'
 
 type Request = Record<string, unknown>
 export type Persist = (request: Request, receipt: string) => Promise<void>
-type Repeat = 'once' | 'daily' | 'weekly'
+type Repeat = 'once' | 'daily' | 'weekly' | 'todo'
 
-export function ReminderForm({ submit, status, busy, initial, notify, defaultTitle = '', defaultTime, defaultRepeat = 'once' }: {
-  submit: Persist; status?: string; busy: boolean; initial?: DayEntry; notify: () => void
+export function ReminderForm({ submit, status, busy, initial, notify, allowTodo = false, defaultTitle = '', defaultTime, defaultRepeat = 'once' }: {
+  submit: Persist; status?: string; busy: boolean; initial?: DayEntry; notify?: () => void; allowTodo?: boolean
   defaultTitle?: string; defaultTime?: number; defaultRepeat?: Repeat
 }) {
   const en = useLanguage() === 'en'
@@ -26,8 +26,14 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
     [en ? 'Tomorrow 9 am' : '明早 9 点', () => nextHour(Date.now(), 9, 1)],
   ]
   const showTime = repeat === 'once'
+  const todo = repeat === 'todo'
   const request = (event: FormEvent) => {
     event.preventDefault()
+    if (repeat === 'todo') {
+      if (!text.trim() || text.trim().length > 140 || busy) return
+      void submit({ operation: 'taskAdd', text: text.trim() }, en ? 'Added to your to-dos.' : '已添加到待办。')
+      return
+    }
     const plan = createReminder(text, at, repeat, Date.now(), originalTime)
     if (!plan) { setInvalid(true); return }
     let data: Request = plan
@@ -40,13 +46,19 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
       : (repeat === 'daily' ? (en ? 'Daily' : '每天') : (en ? 'Weekly' : '每周')) + ' ' + at.slice(-5)
     void submit(data, (en ? 'Saved · ' : '已记下 · ') + when + (status === 'READY' ? '' : (en ? ' · Check notifications' : ' · 请检查通知权限')))
   }
-  const schedule = (repeat: Repeat) => repeat === 'once' ? (en ? 'Once' : '单次') : repeat === 'daily' ? (en ? 'Daily' : '每天') : (en ? 'Weekly' : '每周')
-  const options: Repeat[] = initial ? (initial.kind === 'routines' ? ['daily', 'weekly'] : ['once']) : ['once', 'daily', 'weekly']
+  const schedule = (repeat: Repeat) => repeat === 'todo' ? (en ? 'To-do' : '待办') : repeat === 'once' ? (en ? 'Once' : '单次') : repeat === 'daily' ? (en ? 'Daily' : '每天') : (en ? 'Weekly' : '每周')
+  const options: Repeat[] = initial ? (initial.kind === 'routines' ? ['daily', 'weekly'] : ['once'])
+    : allowTodo ? ['todo', 'once', 'daily', 'weekly'] : todo ? ['todo'] : ['once', 'daily', 'weekly']
   return <form onSubmit={request} className="tide-form tide-reminder-form">
-    <label>{en ? 'Remind me about' : '提醒我做什么'}<input type="text" required maxLength={200} data-focus={initial || defaultTitle.trim() ? undefined : true} value={text}
+    <label>{todo ? (en ? 'What needs doing?' : '要做什么') : (en ? 'Remind me about' : '提醒我做什么')}<input type="text" required maxLength={todo ? 140 : 200} data-focus={initial || defaultTitle.trim() ? undefined : true} value={text}
       onChange={e => setText(e.target.value)} placeholder={en ? 'Pick up my parcel' : '比如，下楼取快递'} readOnly={initial?.kind === 'tasks'}/></label>
     {options.length > 1 && <div className="tide-segments">{options.map(value =>
       <button type="button" key={value} aria-pressed={repeat === value} onClick={() => { setRepeat(value); setInvalid(false) }}>{schedule(value)}</button>)}</div>}
+    {todo ? <>
+      {text.trim().length > 140 && <p role="alert">{en ? 'Shorten the title to 140 characters.' : '待办标题最多 140 字。'}</p>}
+      <button className="tide-cta" disabled={!text.trim() || text.trim().length > 140 || busy}><ListChecks size={18}/>
+        {busy ? (en ? 'Saving…' : '保存中…') : (en ? 'Save to-do' : '保存待办')}</button>
+    </> : <>
     {showTime ? <>
       <label>{en ? 'Date and time' : '哪天、几点'}<input type="datetime-local" required value={at} onChange={e => update(e.target.value)}/></label>
       <div className="tide-chips">{presets.map(([label, resolveTime]) => <button type="button" key={label} onClick={() => {
@@ -67,6 +79,7 @@ export function ReminderForm({ submit, status, busy, initial, notify, defaultTit
     {status && status !== 'READY' && status !== 'PREVIEW' && <button type="button" className="tide-note warning" onClick={notify}><CircleAlert size={17}/>
       <span>{en ? 'Notifications may be muted. Check now.' : '通知可能无法送达，点此检查权限'}</span><ChevronRight size={16}/></button>}
     <button className="tide-cta" disabled={!text.trim() || busy}><Bell size={18}/>{busy ? (en ? 'Saving…' : '保存中…') : (en ? 'Save reminder' : '保存提醒')}</button>
+    </>}
   </form>
 }
 

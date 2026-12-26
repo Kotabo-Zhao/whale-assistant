@@ -1,8 +1,8 @@
-import { BellRing, ChevronRight, Repeat2 } from 'lucide-react'
+import { BellRing, ChevronRight, ListChecks, Repeat2 } from 'lucide-react'
 import { useLanguage } from '../i18n'
 import type { AgendaTarget } from './PlanPage'
 
-const reference = /^(reminder|recurring):([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):(\d{10,13})$/
+const reference = /^(reminder|recurring|todo-reminder):([a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}):(\d{10,13})$/
 
 export function ReminderNotice({ id, itemKey, text, open }: {
   id: string
@@ -14,9 +14,13 @@ export function ReminderNotice({ id, itemKey, text, open }: {
   const parts = reference.exec(itemKey)
   const recurring = parts?.[1] === 'recurring'
   const time = parts && new Date(Number(parts[3]))
-  const Icon = recurring ? Repeat2 : BellRing
-  const title = recurring ? (en ? 'Recurring reminder' : '重复提醒') : (en ? 'Reminder' : '提醒')
-  const target: AgendaTarget | undefined = parts ? { kind: recurring ? 'routines' : 'reminders', id: parts[2] } : undefined
+  const task = parts?.[1] === 'todo-reminder'
+  const Icon = task ? ListChecks : recurring ? Repeat2 : BellRing
+  const title = task ? (en ? 'To-do reminder' : '待办提醒')
+    : recurring ? (en ? 'Recurring reminder' : '重复提醒') : (en ? 'Reminder' : '提醒')
+  const target: AgendaTarget | undefined = parts ? {
+    kind: task ? 'tasks' : recurring ? 'routines' : 'reminders', id: parts[2],
+  } : undefined
   return <article tabIndex={-1} id={'chat-' + id} className="whale-msg whale-msg-assistant reminder-notice">
     <button type="button" onClick={() => open(target)}>
       <span className="tide-dot"><Icon size={19}/></span>

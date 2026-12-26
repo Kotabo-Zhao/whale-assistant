@@ -17,6 +17,7 @@ type Options = {
 }
 
 function describe(draft: LocalDraft, en: boolean) {
+  if (draft.panel === 'todo') return en ? 'Add to my to-dos' : '添加到待办'
   if (draft.panel === 'note') return en ? 'Save to library' : '存入资料库'
   if (draft.repeat === 'weekly') {
     const day = new Date(draft.at).toLocaleDateString(en ? 'en-US' : 'zh-CN', { weekday: en ? 'long' : 'short' })
@@ -94,6 +95,9 @@ export function useComposerAction({ bridge, session, source, enabled, en, review
         if (!reminder) { review(current); return }
         request = reminder
         text = (en ? 'Saved · ' : '已保存 · ') + describe(current, en)
+      } else if (draft.panel === 'todo') {
+        request = { operation: 'taskAdd', text: draft.title }
+        text = en ? 'Added to your to-dos.' : '已添加到待办。'
       } else {
         request = { operation: 'knowledgeAdd', text: draft.title }
         text = en ? 'Saved to your library.' : '已存入资料库。'
@@ -111,9 +115,12 @@ export function useComposerAction({ bridge, session, source, enabled, en, review
     inFlight.current = true
     setBusy(true)
     try {
-      const result = await saveLocal(bridge, receipt.undo, en ? 'Reminder undone.' : '已撤销提醒。', en)
-      publish(result.ok ? { ok: true, text: en ? 'Reminder undone.' : '已撤销提醒。' }
-        : { ok: false, text: en ? 'Check the latest reminder before removing it.' : '未能撤销，请查看最新提醒。' })
+      const task = receipt.undo.operation === 'taskDelete'
+      const text = task ? (en ? 'To-do removed.' : '已撤销待办。') : (en ? 'Reminder undone.' : '已撤销提醒。')
+      const result = await saveLocal(bridge, receipt.undo, text, en)
+      const error = task ? (en ? 'Check your to-do list before removing this item.' : '未能撤销，请查看最新待办。')
+        : (en ? 'Check the latest reminder before removing it.' : '未能撤销，请查看最新提醒。')
+      publish(result.ok ? { ok: true, text } : { ok: false, text: error })
     } finally {
       inFlight.current = false
       setBusy(false)

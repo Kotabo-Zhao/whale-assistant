@@ -8,7 +8,7 @@ import { useLanguage } from '../i18n'
 import type { AppView } from '../ui/appNavigation'
 import type { RuntimeBridge } from '../platform/types'
 import {
-  dayStart, entryLabel, needsDecision, nextHour, organize, relativeTime, resolved, type DayBook,
+  dayStart, entryLabel, needsDecision, nextHour, organize, parseDayBook, relativeTime, resolved, type DayBook,
   type DayEntry, type ChatRequest,
 } from './daybook'
 import { saveLocal } from './localSave'
@@ -16,7 +16,7 @@ import { readDayBook, useDayBook } from './useDayBook'
 import { Details, ReminderForm, type Persist } from './DayActions'
 import { Sheet } from './Sheet'
 
-export type AgendaTarget = { id: string; kind: 'reminders' | 'routines' }
+export type AgendaTarget = { id: string; kind: 'reminders' | 'routines' | 'tasks' }
 
 type Props = {
   target?: AgendaTarget
@@ -52,7 +52,7 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
   const [selected, select] = useState<DayEntry | null>(null)
   const [error, setError] = useState('')
   const [receipt, setReceipt] = useState('')
-  const [missing, setMissing] = useState(false)
+  const [missing, setMissing] = useState<AgendaTarget['kind']>()
   const [query, setQuery] = useState('')
   const [filter, setFilter] = useState<'all' | 'today' | 'tomorrow' | 'decide' | 'past'>(initialFilter)
   const [busy, setBusy] = useState(false)
@@ -72,14 +72,22 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
     const finish = (day?: DayBook) => {
       if (stale) return
       const row = day?.entries.find(item => item.kind === target.kind && item.id === target.id)
-      setMissing(!row)
+      setMissing(row ? undefined : target.kind)
       if (row) {
         select(row)
         setPanel('detail')
       }
       onConsumed?.()
     }
-    void readDayBook(bridge).then(snapshot => finish(snapshot.book), () => finish())
+    void readDayBook(bridge).then(async ({ book }) => {
+      // A notification may refer to an older open item beyond the first page.
+      if (!stale && target.kind === 'tasks' && book.moreTasks &&
+          !book.entries.some(item => item.kind === 'tasks' && item.id === target.id)) {
+        const result = await bridge.companionDashboard({ operation: 'personalOverview', taskId: target.id })
+        return parseDayBook(result)
+      }
+      return book
+    }).then(finish, () => finish())
     return () => { stale = true }
   }, [bridge, busy, onConsumed, panel, target])
   const persist: Persist = async (request, text) => {
@@ -151,15 +159,17 @@ export function PlanPage({ back, bridge, onNavigate, chat, notifications, initia
       {(filter !== 'all' || options.slice(1).some(([, , rows]) => rows.length && (rows.length !== all.length || rows.some(resolved)))) && <div className="tide-tabs">{options.filter(([key, , rows]) => key === 'all' || rows.length || key === filter).map(([key, label, rows]) =>
         <button key={key} aria-pressed={filter === key} onClick={() => setFilter(key)}>{label}{key === 'decide' && !!rows.length && ' ' + rows.length}</button>)}</div>}
       {issue}
-      {missing && <button type="button" className="tide-note" onClick={() => { setMissing(false); void refresh() }}>
-        <RefreshCw size={16}/>{en ? 'Cannot find the reminder. Refresh schedule' : '暂时找不到这条提醒，点此刷新安排'}
+      {missing && <button type="button" className="tide-note" onClick={() => { setMissing(undefined); void refresh() }}>
+        <RefreshCw size={16}/>{missing === 'tasks'
+          ? (en ? 'No active to-do found. Refresh schedule' : '这项待办已结束或找不到了，点此刷新安排')
+          : (en ? 'Cannot find the reminder. Refresh schedule' : '暂时找不到这条提醒，点此刷新安排')}
       </button>}
       {visible.length ? rowList(visible) : !loading && !shortfall && (filter === 'all' && !query ? fresh
         : <p className="tide-blank">{query ? (en ? 'No matches.' : '没找到匹配的安排。') : (en ? 'Nothing here yet.' : '这里暂时没有事项。')}</p>)}
       {book?.moreTasks && <button className="tide-heading-link" onClick={() => onNavigate('assistant-todos')}>{en ? 'More tasks' : '查看其他待办'}<ChevronRight size={16}/></button>}
     </div>
-    {panel && <Sheet title={captions[panel]} onClose={close} busy={busy}>
-      {panel === 'remind' && <ReminderForm busy={busy} status={book?.notifications} submit={persist} initial={selected ?? undefined}
+    {panel && <Sheet title={panel === 'remind' && !selected && !preset ? (en ? 'Add to schedule' : '添加安排') : captions[panel]} onClose={close} busy={busy}>
+      {panel === 'remind' && <ReminderForm busy={busy} status={book?.notifications} submit={persist} initial={selected ?? undefined} allowTodo={!preset && !selected}
         defaultTitle={preset?.title} defaultTime={preset?.at} defaultRepeat={preset?.repeat}
         notify={() => notifications(book?.notifications === 'PERMISSION_DENIED')}/>}
       {panel === 'detail' && selected && <Details row={selected} now={now} busy={busy} more={() => onNavigate('assistant-todos')}

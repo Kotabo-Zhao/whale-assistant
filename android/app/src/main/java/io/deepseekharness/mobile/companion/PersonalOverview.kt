@@ -22,12 +22,15 @@ internal object PersonalOverview {
         readPart("routines") { reminders(CompanionRecurringReminder(context).list(), true) }
         readPart("tasks") {
             UnifiedUnderstandingStore.open(context).use { data ->
-                val page = data.queue.listItems(100, 0)
-                result.put("moreTasks", page.size == 100)
+                val requested = request.optString("taskId")
+                val page = if (requested.isEmpty()) data.queue.listActionableItems(101) else {
+                    listOfNotNull(data.queue.item(requested)?.takeIf { it.state in setOf("open", "candidate") })
+                }
+                result.put("moreTasks", page.size > 100)
                 JSONArray().also { array ->
-                    page.filter { it.state in setOf("candidate", "open") }.forEach {
+                    page.take(100).forEach {
                         array.put(JSONObject().put("id", it.id).put("title", it.title.take(240))
-                            .put("state", it.state).put("at", it.reminderAtMs ?: 0L)
+                            .put("state", it.state).put("at", if (it.reminderStatus == 1) it.reminderAtMs ?: 0L else 0L)
                             .put("revision", CompanionTaskModel.revision(it)))
                     }
                 }

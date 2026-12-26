@@ -36,12 +36,15 @@ export function ChatLocalReview({ draft, onClose, saved, notifications, bridge, 
     onBusy(false)
     setBusy(false)
   }
-  const title = draft.panel === 'remind' ? (en ? 'Reminder' : '提醒我') : (en ? 'Quick note' : '随手记')
+  const title = draft.panel === 'todo' ? (en ? 'New to-do' : '添加待办')
+    : draft.panel === 'remind' ? (en ? 'Reminder' : '提醒我') : (en ? 'Quick note' : '随手记')
   return <Sheet title={title} onClose={onClose} busy={busy} manageBack={false}>
     {draft.panel === 'remind'
       ? <ReminderForm defaultTitle={draft.title} defaultTime={draft.at} defaultRepeat={draft.repeat}
           busy={busy} status={health} notify={() => notifications(health === 'PERMISSION_DENIED')} submit={submit}/>
-      : <NoteForm initial={draft.title} busy={busy} submit={submit}/>}
+      : draft.panel === 'todo'
+        ? <ReminderForm defaultTitle={draft.title} defaultRepeat="todo" busy={busy} submit={submit}/>
+        : <NoteForm initial={draft.title} busy={busy} submit={submit}/>}
     {error && <p className="tide-note warning" role="alert">{error}</p>}
   </Sheet>
 }

@@ -2,7 +2,7 @@ import type { AppView } from '../ui/appNavigation'
 import { studyRequest } from './studyRequest'
 import { guideRequest, type GuideRequest } from './guideRequest'
 
-export type QuickPanel = 'remind' | 'note' | 'guide' | 'study' | 'routine' | 'task'
+export type QuickPanel = 'remind' | 'note' | 'todo' | 'guide' | 'study' | 'routine' | 'task'
 type Destination = { view: AppView; title: string } | { panel: QuickPanel; title: string; lookup?: GuideRequest }
 
 /** Only a complete request to open a local page or editor is a shortcut.
@@ -35,7 +35,10 @@ export function quickAction(raw: string, en: boolean): Destination | undefined {
   if (/^(?:打开|查看|看看)(?:我的|全部)?(?:安排|日程|提醒列表)$/.test(zh) || /^(?:open|show) (?:my )?schedule$/.test(q)) {
     return { view: 'agenda', title: en ? 'Schedule' : '全部安排' }
   }
-  if (/^(?:打开|查看|看看)(?:我的|全部)?待办(?:清单|事项)?$/.test(zh) || /^(?:show|open) (?:my )?to[- ]?do(?: list)?$/.test(q)) {
+  if (/^(?:新建|添加|新增|加|记)(?:一?[个条项])?待办(?:事项)?$/.test(zh) || /^(?:new|add) (?:a )?to[- ]?do$/.test(q)) {
+    return { panel: 'todo', title: en ? 'New to-do' : '添加待办' }
+  }
+  if (/^(?:打开|查看|看看)?(?:我的|全部)?待办(?:清单|事项|列表)?$/.test(zh) || /^(?:(?:show|open) )?(?:my )?to[- ]?dos?(?: list)?$/.test(q)) {
     return { view: 'assistant-todos', title: en ? 'To do' : '我的待办' }
   }
   if (/^(?:新建|添加|发起)(?:一个|一项)?后台任务$/.test(zh) || /^(?:new|start|create) (?:a )?background task$/.test(q)) {

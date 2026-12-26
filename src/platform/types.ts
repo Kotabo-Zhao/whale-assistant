@@ -1666,7 +1666,7 @@ export interface CompanionQuickSettings {
 
 export interface WhaleShortcut {
   destination: string
-  kind?: 'reminders' | 'routines'
+  kind?: 'reminders' | 'routines' | 'tasks'
   id?: string
 }
 

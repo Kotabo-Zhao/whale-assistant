@@ -47,6 +47,7 @@ import {
   MessagesSquare,
   Compass,
   NotebookPen,
+  ListChecks,
   Mic,
   Pencil,
   RotateCcw,
@@ -1790,8 +1791,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     } else if (panel === 'task') {
       openTask(source)
     } else {
-      const title = source.length <= (panel === 'note' ? 4000 : 200) ? source : ''
-      const draft: LocalDraft = panel === 'note' ? { panel, title }
+      const title = source.length <= (panel === 'note' ? 4000 : panel === 'todo' ? 140 : 200) ? source : ''
+      const draft: LocalDraft = panel === 'note' || panel === 'todo' ? { panel, title }
         : { panel: 'remind', title, at: Date.now() + 1_800_000, repeat: panel === 'routine' ? 'daily' : undefined }
       setReview({ draft, source: title, session: currentSession.id })
     }
@@ -1881,11 +1882,22 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     else void sendText(input, undefined, { composer: true })
   }
   const openLabel = local.shortcut && 'view' in local.shortcut ? (en ? 'View' : '查看') : (en ? 'Open' : '打开')
-  const saveLabel = local.draft?.panel === 'note' ? (en ? 'Save note' : '保存笔记') : (en ? 'Save reminder' : '保存提醒')
-  const recentChat = useMemo(() => greeting ? sessions.reduce<WhaleChatSession | undefined>((latest, session) => {
-    if (session.trashed || session.archived || !session.messages.length || !session.title.trim()) return latest
-    return !latest || latest.updatedAt < session.updatedAt ? session : latest
-  }, undefined) : undefined, [greeting, sessions])
+  const saveLabel = local.draft?.panel === 'todo' ? (en ? 'Save to-do' : '保存待办')
+    : local.draft?.panel === 'note' ? (en ? 'Save note' : '保存笔记') : (en ? 'Save reminder' : '保存提醒')
+  const recentChat = useMemo(() => {
+    if (!greeting) return
+    let recent: { id: string; title: string; updatedAt: number } | undefined
+    for (const session of sessions) {
+      if (session.trashed || session.archived || (recent && recent.updatedAt >= session.updatedAt)) continue
+      const first = session.messages.find(item => item.role === 'user')
+      if (!first) continue // A reminder can arrive in an otherwise empty conversation.
+      const title = session.title.trim()
+      const generic = !title || ['新对话', 'New chat', 'New conversation'].includes(title)
+      const label = generic ? first.text.trim().replace(/\s+/g, ' ').slice(0, 80) : title
+      if (label) recent = { id: session.id, title: label, updatedAt: session.updatedAt }
+    }
+    return recent
+  }, [greeting, sessions])
   const resumeFromHome = useCallback((session: string, errand?: string) => {
     if (locked) return
     if (!sessions.some(item => item.id === session && !item.trashed)) {
@@ -2831,7 +2843,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
             inputRef.current?.blur()
             setReview({ draft: local.draft, source: input.trim(), session: currentSession.id })
           }}>
-            {local.draft.panel === 'remind' ? <BellRing size={17}/> : <NotebookPen size={17}/>}
+            {local.draft.panel === 'remind' ? <BellRing size={17}/> : local.draft.panel === 'todo' ? <ListChecks size={17}/> : <NotebookPen size={17}/>}
             <span><strong>{local.label}</strong><small dir="auto">{local.draft.title}</small></span>
             <Pencil size={14} aria-hidden="true"/>
           </button>

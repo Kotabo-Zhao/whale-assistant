@@ -53,6 +53,59 @@ class PersonalOverviewDeviceTest {
         }
     }
 
+    @Test fun manualTodoHasOneIdentityAcrossTheHomePageAndExistingLedger() {
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val dashboard = CompanionDashboard(context)
+        val suffix = java.util.UUID.randomUUID().toString().filter { it in 'a'..'f' }.take(10)
+        val title = "给猫换水 $suffix"
+        fun add(value: String) = dashboard.execute(JSONObject().put("operation", "taskAdd").put("text", value))
+        assertEquals("INVALID_TITLE", add(" ").getString("code"))
+        assertEquals("INVALID_TITLE", add("一".repeat(141)).getString("code"))
+        assertEquals("SENSITIVE_TITLE", add("验证码 231456").getString("code"))
+        val saved = add("  $title  ")
+        val id = saved.getString("id")
+        val revision = saved.getString("revision")
+        fun row(operation: String, key: String): JSONObject? {
+            val rows = dashboard.execute(JSONObject().put("operation", operation)).getJSONArray(key)
+            return (0 until rows.length()).map(rows::getJSONObject).singleOrNull { it.getString("id") == id }
+        }
+        fun delete(rev: String, state: String) = dashboard.execute(JSONObject().put("operation", "taskDelete")
+            .put("id", id).put("expectedState", state).put("expectedRevision", rev))
+        try {
+            assertEquals("TASK_EXISTS", add(title).getString("code"))
+            fun matches(state: String, query: String): Boolean {
+                val rows = dashboard.execute(JSONObject().put("operation", "taskList")
+                    .put("state", state).put("query", query)).getJSONArray("items")
+                return (0 until rows.length()).any { rows.getJSONObject(it).getString("id") == id }
+            }
+            assertTrue(matches("open", "给猫换水"))
+            assertFalse(matches("done", title))
+            assertFalse(matches("all", "%"))
+            assertFalse(matches("open", "_"))
+            val home = checkNotNull(row("personalOverview", "tasks"))
+            assertEquals(title, home.getString("title"))
+            assertEquals(revision, home.getString("revision"))
+            assertEquals(0L, home.getLong("at"))
+            val item = checkNotNull(row("taskList", "items"))
+            assertEquals("conversation", item.getString("sourceKind"))
+            assertTrue(item.getString("sourcePreview").isEmpty())
+            assertEquals(revision, item.getString("revision"))
+            val change = JSONObject().put("operation", "taskUpdate").put("id", id)
+                .put("expectedState", "open").put("expectedRevision", revision).put("state", "done")
+            val result = dashboard.execute(change)
+            assertTrue(result.getBoolean("ok"))
+            assertTrue(row("personalOverview", "tasks") == null)
+            assertTrue(matches("done", title))
+            assertFalse(matches("open", title))
+            assertTrue(runCatching { dashboard.execute(change) }.isFailure)
+            assertTrue(runCatching { delete(revision, "open") }.isFailure)
+            assertTrue(delete(result.getString("revision"), "done").getBoolean("ok"))
+            assertTrue(row("taskList", "items") == null)
+        } finally {
+            row("taskList", "items")?.let { delete(it.getString("revision"), it.getString("state")) }
+        }
+    }
+
     @Test fun receiptsCanOnlyUndoTheOriginalReminder() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
         val dashboard = CompanionDashboard(context)
@@ -196,6 +249,7 @@ class PersonalOverviewDeviceTest {
             val intent = WhaleShortcuts.reminder(context, id, false)
             assertEquals("agenda/reminders/$id", WhaleShortcuts.destination(context, intent))
             assertEquals("agenda/routines/$id", WhaleShortcuts.destination(context, WhaleShortcuts.reminder(context, id, true)))
+            assertEquals("agenda/tasks/$id", WhaleShortcuts.destination(context, WhaleShortcuts.reminder(context, id, false, linked = true)))
             assertEquals("agenda", WhaleShortcuts.destination(context, WhaleShortcuts.reminder(context, "../../invalid", true)))
             assertEquals(null, WhaleShortcuts.destination(context, Intent(intent).addFlags(Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY)))
             once.editReviewed(id, original.toString(), "Moved notification", scheduled + 60_000)

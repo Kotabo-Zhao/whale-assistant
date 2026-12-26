@@ -105,7 +105,9 @@ internal class CompanionReminder(private val context: Context) {
         if (row?.optBoolean("linkedItem", false) == true) remove(id)
     }
 
-    private fun personal(row: JSONObject) = !row.optBoolean("linkedItem") && !row.optBoolean("entrust")
+    // Standalone reminders and to-dos are both shown in the day book. Linked rows
+    // still validate their task and revision at delivery, including after a restart.
+    private fun personal(row: JSONObject) = !row.optBoolean("entrust")
 
     /** Also re-arm after process recreation, without resubmitting the durable alarms. */
     fun resumePersonal(now: Long = System.currentTimeMillis()) = synchronized(lock) {
@@ -175,11 +177,12 @@ internal class CompanionReminder(private val context: Context) {
                 body = row.getString("text"),
             ),
         ) { gate ->
-            notification.post(gate.notificationId, id.takeIf { personal(row) }, row.getString("text"))
+            notification.post(gate.notificationId, id.takeIf { personal(row) }, row.getString("text"), linked)
         }
         try {
             if (decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
-                WhaleSuperagentRelay.enqueueRelay(context, "reminder:$id:${row.getLong("at")}", "reminder", notification.title, row.getString("text"))
+                val prefix = if (linked) "todo-reminder" else "reminder"
+                WhaleSuperagentRelay.enqueueRelay(context, "$prefix:$id:${row.getLong("at")}", "reminder", notification.title, row.getString("text"))
             }
             if (decision.kind == InterruptionPolicy.Kind.NOTIFY || decision.kind == InterruptionPolicy.Kind.IN_APP_ONLY) {
                 row.put("state", "delivered"); save(rows)

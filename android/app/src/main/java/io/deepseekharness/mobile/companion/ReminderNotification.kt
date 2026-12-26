@@ -16,9 +16,9 @@ internal class ReminderNotification private constructor(
     private val recurring: Boolean,
     val title: String,
 ) {
-    fun post(notificationId: Int, id: String?, body: String) {
+    fun post(notificationId: Int, id: String?, body: String, linked: Boolean = false) {
         val open = PendingIntent.getActivity(
-            context, notificationId, WhaleShortcuts.reminder(context, id, recurring),
+            context, notificationId, WhaleShortcuts.reminder(context, id, recurring, linked),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
         val message = NotificationCompat.Builder(context, CompanionReminderHealth.CHANNEL)

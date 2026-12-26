@@ -2,6 +2,7 @@ import { dayStart } from './daybook'
 
 export type LocalDraft =
   | { panel: 'note'; title: string }
+  | { panel: 'todo'; title: string }
   | { panel: 'remind'; title: string; at: number; repeat?: 'daily' | 'weekly'; offsetMs?: number }
 
 const cn = ['零','一','二','三','四','五','六','七','八','九']
@@ -25,6 +26,17 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     return { panel: 'note', title: note[1].trim() }
   }
   if (source.length > 256 || /[?？\r\n]|然后|并且|再帮|如果|是否|取消|改为|改成|不要/.test(source)) return null
+  // Only a complete command creates a preview. Asking about a list or requesting a
+  // reminder must not silently turn into an untimed item.
+  const command = source.replace(/^(?:请)?(?:帮我)?/, '')
+  const todo = command.match(/^(?:待办[：:\s]+|(?:添加|新增|新建|记|加)(?:一?[个条项])?待办(?:事项)?[：:，,\s]*|(?:add (?:a )?)?to-?do[:\s]+)(.+)$/i)
+    ?? command.match(/^把(.+?)(?:加入|加到|记到|放到)(?:我的)?待办(?:事项|清单)?[。！!]?$/)
+    ?? command.match(/^add (.+) to (?:my |the )?to[- ]?do list$/i)
+  if (todo) {
+    const title = todo[1].trim()
+    if (!title || title.length > 140 || /^(?:清单|列表|事项|[：:，,]+)$|提醒我|再提醒|并提醒|之后帮|顺便|怎么办|有哪些|怎么做|如何|\b(?:then|remind me)\b|^list\b/i.test(title)) return null
+    return { panel: 'todo', title }
+  }
   const english = source.match(/^remind me in (\d{1,3}) (minutes?|hours?) (?:to )?(.+)$/i)
   if (english) {
     const [, amount, unit, body] = english

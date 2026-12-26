@@ -3877,7 +3877,7 @@ export function App() {
       void runtimeBridge.consumeWhaleShortcut?.().then(({ destination, kind, id }) => {
         if (disposed) return
         if (destination === 'agenda') {
-          openAgenda(id && (kind === 'reminders' || kind === 'routines') ? { id, kind } : undefined)
+          openAgenda(id && (kind === 'reminders' || kind === 'routines' || kind === 'tasks') ? { id, kind } : undefined)
         } else if (destination === 'note' || destination === 'remind' || destination === 'guide') openChat({ panel: destination })
       }).catch(() => undefined)
     }
@@ -5448,6 +5448,7 @@ export function App() {
       case 'assistant-workers':
       case 'assistant-todos':
         return <Suspense fallback={null}><AssistantTasks key={activeView} back={returnToPrevious} showWorkers={activeView === 'assistant-workers'}
+          notifications={manageNotifications}
           startWorker={draft => openChat({ panel: 'task', draft })}
           onOpenSession={activeView === 'assistant-todos' ? undefined : session => openChat({session})} /></Suspense>
       case 'assistant-persona':

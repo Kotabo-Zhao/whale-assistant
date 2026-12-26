@@ -58,6 +58,18 @@ describe('WhaleChatScreen', () => {
     })
   })
 
+  it('routes a linked to-do notification to the correct record and skips notification-only chats on home', async () => {
+    const openAgenda = vi.fn()
+    const id = 'b06c8735-35e0-47e0-a46d-eaf445712d95'
+    const detail = { outboxKey: 'todo-reminder:' + id + ':1782503112000', source: 'reminder', reply: '给猫换水' }
+    render(<WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} openAgenda={openAgenda}/>)
+    act(() => { window.dispatchEvent(new CustomEvent('whale:assistant-push', { detail })) })
+    fireEvent.click(await screen.findByRole('button', { name: /待办提醒.*给猫换水/ }))
+    expect(openAgenda).toHaveBeenCalledWith({ kind: 'tasks', id })
+    fireEvent.click(screen.getByRole('button', { name: '新对话' }))
+    expect(screen.queryByRole('button', { name: /继续聊.*新对话/ })).toBeNull()
+  })
+
   it('shows a local reminder as a single literal card and opens the original agenda item', () => {
     const openAgenda = vi.fn()
     const id = 'b06c8735-35e0-47e0-a46d-eaf445712d95'

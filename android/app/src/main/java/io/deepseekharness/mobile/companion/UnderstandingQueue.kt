@@ -350,22 +350,64 @@ internal class UnderstandingQueue(path: File) : AutoCloseable {
         "SELECT record_id FROM knowledge_source_events WHERE event_id=? LIMIT 1", arrayOf(eventId)
     ).use { c -> if (c.moveToFirst()) c.getString(0) else null }
     fun listItems(limit: Int, offset: Int = 0): List<Item> {
-        require(limit in 1..100 && offset >= 0)
-        return db.rawQuery("SELECT i.id,i.title,i.state,i.event_id,COALESCE(r.enabled,0),COALESCE(r.revision,0),r.due_at,(SELECT body FROM understanding_results WHERE job_id=i.job_id),(SELECT body FROM secretary_items WHERE item_id=i.id) FROM understanding_items i LEFT JOIN understanding_item_reminders r ON r.item_id=i.id ORDER BY i.rowid DESC LIMIT ? OFFSET ?", arrayOf(limit.toString(), offset.toString())).use { cursor ->
+        require(limit in 1..100)
+        return itemPage(limit, offset)
+    }
+
+    /** Select active items before limiting so completed history cannot hide an open task. */
+    fun listActionableItems(limit: Int) = itemPage(limit, filter = "active")
+
+    fun todoPage(offset: Int, filter: String, query: String) =
+        itemPage(101, offset, filter, query, activeFirst = true)
+
+    private fun itemPage(limit: Int, offset: Int = 0, filter: String = "all", query: String = "", activeFirst: Boolean = false): List<Item> {
+        require(limit in 1..101 && offset >= 0 && query.length <= 140)
+        val args = mutableListOf<String>()
+        val conditions = mutableListOf<String>()
+        when (filter) {
+            "active" -> conditions.add("i.state IN ('candidate','open')")
+            "open", "candidate", "done", "cancelled" -> {
+                conditions.add("i.state=?")
+                args.add(filter)
+            }
+            else -> require(filter == "all")
+        }
+        if (query.isNotBlank()) {
+            conditions.add("instr(lower(i.title),lower(?))>0")
+            args.add(query.trim())
+        }
+        val where = if (conditions.isEmpty()) "" else conditions.joinToString(" AND ", prefix = "WHERE ")
+        val order = if (activeFirst && filter == "all") "CASE WHEN i.state IN ('open','candidate') THEN 0 ELSE 1 END," else ""
+        val sql = """
+            SELECT i.id,i.title,i.state,i.event_id,COALESCE(r.enabled,0),COALESCE(r.revision,0),r.due_at,
+                (SELECT body FROM understanding_results WHERE job_id=i.job_id),
+                (SELECT body FROM secretary_items WHERE item_id=i.id)
+            FROM understanding_items i LEFT JOIN understanding_item_reminders r ON r.item_id=i.id
+            $where ORDER BY $order i.rowid DESC LIMIT ? OFFSET ?
+        """.trimIndent()
+        args.add(limit.toString())
+        args.add(offset.toString())
+        return db.rawQuery(sql, args.toTypedArray()).use { cursor ->
             val items = mutableListOf<Item>()
-            while (cursor.moveToNext()) items.add(Item(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getInt(4), cursor.getInt(5), if (cursor.isNull(6)) null else cursor.getLong(6), assessment(cursor.getString(7), cursor.getString(1)),cursor.getString(8)))
+            while (cursor.moveToNext()) items.add(Item(
+                cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3),
+                cursor.getInt(4), cursor.getInt(5), if (cursor.isNull(6)) null else cursor.getLong(6),
+                assessment(cursor.getString(7), cursor.getString(1)), cursor.getString(8)
+            ))
             items
         }
     }
-    /** The home summary deliberately excludes terminal rows instead of treating history as current work. */
-    fun listActionableItems(limit: Int): List<Item> {
-        require(limit in 1..20)
-        return db.rawQuery("SELECT i.id,i.title,i.state,i.event_id,COALESCE(r.enabled,0),COALESCE(r.revision,0),r.due_at,(SELECT body FROM understanding_results WHERE job_id=i.job_id),(SELECT body FROM secretary_items WHERE item_id=i.id) FROM understanding_items i LEFT JOIN understanding_item_reminders r ON r.item_id=i.id WHERE i.state IN ('candidate','open') ORDER BY i.rowid DESC LIMIT ?", arrayOf(limit.toString())).use { cursor ->
-            val items = mutableListOf<Item>()
-            while (cursor.moveToNext()) items.add(Item(cursor.getString(0), cursor.getString(1), cursor.getString(2), cursor.getString(3), cursor.getInt(4), cursor.getInt(5), if (cursor.isNull(6)) null else cursor.getLong(6), assessment(cursor.getString(7), cursor.getString(1)),cursor.getString(8)))
-            items
-        }
+
+    /** Check the displayed revision and apply the change in the same database transaction. */
+    fun changeReviewedItem(id: String, state: String, revision: String, next: String?, reminderAt: Long?): Item? = transaction {
+        require((next != null) xor (reminderAt != null))
+        val row = item(id) ?: return@transaction null
+        if (state != row.state || revision != CompanionTaskModel.revision(row)) return@transaction null
+        val applied = if (reminderAt == null) updateItem(id, state, checkNotNull(next))
+            else setItemReminder(id, state, reminderAt, System.currentTimeMillis())
+        if (applied) item(id) else null
     }
+
     fun updateItem(id: String, expected: String, next: String): Boolean = transaction {
         require(expected in setOf("candidate", "open", "done", "cancelled") && next in setOf("open", "done", "cancelled"))
         val values = ContentValues().apply { put("state", next) }

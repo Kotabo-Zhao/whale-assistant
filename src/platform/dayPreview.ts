@@ -37,6 +37,9 @@ export function previewControls(): Pick<RuntimeBridge, 'getCompanionQuickSetting
 /** Tab-local design preview, no credentials, native access, background jobs, or device notifications. */
 export function dayPreview(): RuntimeBridge['companionDashboard'] {
   type PreviewRow = {id: string; text: string; at: number; hour?: number; minute?: number; weekday?: number}
+  type Todo = { id: string; text: string; state: string; revision: string; reminderAtMs?: number; reminderStatus: number }
+  const todos: Todo[] = []
+  const revision = () => (crypto.randomUUID() + crypto.randomUUID()).replaceAll('-', '')
   const reminders: PreviewRow[] = []
   const notes: PreviewRow[] = []
   let quietStart = 1320, quietEnd = 480
@@ -57,11 +60,53 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
       quietEnd = request.end
       return { ok: true }
     }
+    if (op === 'taskAdd') {
+      if (!text || text.length > 140 || /[\n\r]/.test(text)) return { ok: false, code: 'INVALID_TITLE' }
+      if (todos.some(row => row.state === 'open' && row.text.toLowerCase() === text.toLowerCase())) {
+        return { ok: false, code: 'TASK_EXISTS' }
+      }
+      const row = { id: crypto.randomUUID(), text, state: 'open', revision: revision(), reminderStatus: 0 }
+      todos.unshift(row)
+      return { ok: true, id: row.id, revision: row.revision }
+    }
+    if (op === 'taskList') {
+      const offset = Number(request.offset) || 0
+      const matches = todos.filter(row => (!request.state || request.state === 'all' || row.state === request.state) &&
+        row.text.toLowerCase().includes(query.trim().toLowerCase()))
+        .sort((a, b) => Number(b.state === 'open') - Number(a.state === 'open'))
+      return {
+        items: matches.slice(offset, offset + 100).map(row => ({ ...row, sourceKind: 'conversation' })),
+        nextOffset: matches.length > offset + 100 ? offset + 100 : null,
+      }
+    }
+    if (op === 'taskUpdate' || op === 'taskDelete') {
+      const index = todos.findIndex(row => row.id === request.id && row.state === request.expectedState &&
+        row.revision === request.expectedRevision)
+      if (index < 0) return { ok: false }
+      if (op === 'taskDelete') {
+        todos.splice(index, 1)
+        return { ok: true }
+      }
+      const row = todos[index]
+      if (typeof request.reminderAtMs === 'number' && request.reminderAtMs > Date.now() && row.state === 'open') {
+        row.reminderAtMs = request.reminderAtMs
+        row.reminderStatus = 1
+      } else if (request.state === 'open' || request.state === 'done' || request.state === 'cancelled') {
+        row.state = request.state
+        row.reminderAtMs = undefined
+        row.reminderStatus = 0
+      } else return { ok: false }
+      row.revision = revision()
+      return { ok: true, revision: row.revision }
+    }
     if (op === 'personalOverview' || op === 'reminderList') {
       const once = reminders.filter(row => row.hour === undefined).map(item)
       const routines = reminders.filter(row => row.hour !== undefined).map(item)
       if (op === 'reminderList') return { items: once, recurring: routines, quietStart, quietEnd, notificationStatus: 'PREVIEW' }
-      return { notifications: 'PREVIEW', quietStart, quietEnd, reminders: once, routines, errands: [], tasks: [], updates: [], issues: [] }
+      const tasks = todos.filter(row => row.state === 'open').map(row => ({
+        id: row.id, title: row.text, state: row.state, revision: row.revision, at: row.reminderAtMs ?? 0,
+      }))
+      return { notifications: 'PREVIEW', quietStart, quietEnd, reminders: once, routines, errands: [], tasks, updates: [], issues: [] }
     }
     if (op === 'knowledgeAdd' && text) {
       if (notes.some(note => note.text === text)) return { ok: false }
@@ -91,7 +136,7 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
       else reminders.push(row)
       return { ok: true, id: row.id, review: JSON.stringify(row), notificationStatus: 'PREVIEW' }
     }
-    if (['entrustDesk', 'assistantBriefings', 'taskList', 'memoryList'].includes(String(op))) return { items: [] }
+    if (['entrustDesk', 'assistantBriefings', 'memoryList'].includes(String(op))) return { items: [] }
     if (op === 'quietOverview') return { metrics: {}, activity: [] }
     if (op === 'guideStatus') return { status: 'unavailable' }
     if (op === 'featureTools') return { items: [], drafts: [], preview: true }

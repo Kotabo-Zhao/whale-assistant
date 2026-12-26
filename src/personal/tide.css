@@ -125,6 +125,8 @@ dialog.tide-sheet::backdrop { background:rgb(9 25 50 / 36%); }
 .tide-form-row label,.tide-sheet .tide-segments button { flex:1; text-align:center; }
 .tide-sheet .tide-segments { background:var(--t-paper); border-radius:15px; padding:3px; }
 .tide-sheet .tide-segments button[aria-pressed=true] { background:var(--t-card); box-shadow:var(--t-shadow); }
+.tide-sheet .tide-segments:has(button:nth-child(4)) { gap:3px; }
+.tide-sheet .tide-segments:has(button:nth-child(4)) button { padding-inline:3px; min-width:0; }
 .tide-sheet .tide-chips button { font-size:13px; padding:6px 12px; background:var(--t-dew); color:var(--t-accent); }
 .tide-sheet :is(.tide-cta,.tide-secondary,.tide-danger) {
   background:var(--t-cta); border-radius:16px; display:inline-flex; align-items:center; justify-content:center; color:white; min-height:50px;

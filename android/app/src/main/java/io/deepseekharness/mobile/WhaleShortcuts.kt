@@ -21,10 +21,14 @@ internal object WhaleShortcuts {
         Entry("agenda", R.string.quick_agenda, R.drawable.shortcut_agenda),
     )
 
-    private val reminderRoute = Regex("whale-reminder-view://local/(reminders|routines)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
+    private val reminderRoute = Regex("whale-reminder-view://local/(reminders|routines|tasks)/([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})")
 
-    fun reminder(context: Context, id: String?, recurring: Boolean): Intent {
-        val section = if (recurring) "routines" else "reminders"
+    fun reminder(context: Context, id: String?, recurring: Boolean, linked: Boolean = false): Intent {
+        val section = when {
+            linked -> "tasks"
+            recurring -> "routines"
+            else -> "reminders"
+        }
         val uri = "whale-reminder-view://local/$section/$id"
         return Intent(context, MainActivity::class.java)
             .setAction("${context.packageName}.open.agenda")

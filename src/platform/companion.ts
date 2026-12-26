@@ -23,9 +23,11 @@ export type CompanionRequest =
   | { operation: 'personaEmotionGet' | 'personaEmotionReset'; id: string; name?: string }
   | { operation: 'personaEmotionNote'; id: string; name?: string; note: string }
   | { operation: 'personaSave'; card: { id: string; name: string; description: string; personality: string; scenario: string; examples: string; greeting: string; systemPrompt: string; postHistory: string; worldBook: string } }
-  | { operation: 'memoryList' | 'reminderList' | 'taskList' | 'executionList'; query?: string; offset?: number }
+  | { operation: 'memoryList' | 'reminderList' | 'executionList'; query?: string; offset?: number }
+  | { operation: 'taskList'; query?: string; offset?: number; state?: 'all' | 'open' | 'candidate' | 'done' | 'cancelled' }
   | { operation: 'taskUpdate'; id: string; expectedState: 'candidate' | 'open' | 'done' | 'cancelled'; expectedRevision: string; state: 'open' | 'done' | 'cancelled' }
   | { operation: 'taskUpdate'; id: string; expectedState: 'candidate' | 'open' | 'done' | 'cancelled'; expectedRevision: string; reminderAtMs: number }
+  | { operation: 'taskAdd'; text: string }
   | { operation: 'taskDelete'; id: string; expectedState: 'candidate' | 'open' | 'done' | 'cancelled'; expectedRevision: string }
   | { operation: 'memoryPage'; before: number; revision: number }
   | { operation: 'knowledgeRecentCaptures' }

@@ -1,6 +1,7 @@
 package io.deepseekharness.mobile.companion
 
 import android.content.Context
+import io.deepseekharness.mobile.runtime.RuntimeFailure
 import org.json.JSONArray
 import org.json.JSONObject
 import java.util.UUID
@@ -725,14 +726,38 @@ internal class CompanionDashboard(private val context: Context) {
             "screenWatchSet" -> { ScreenWatchAccess(context).enabled(request.getBoolean("enabled")); ScreenWatchAccess(context).status() }
             "screenWatchStop" -> { ScreenWatchAccess(context).stop(); ScreenWatchAccess(context).status() }
             "executionList" -> PetExecutionStore(context).page(request.optInt("offset", 0))
+            "taskAdd" -> {
+                val title = (request.opt("text") as? String)?.trim().orEmpty()
+                if (title.isBlank() || title.length > 140 || title.any { it.isISOControl() }) {
+                    return JSONObject().put("ok", false).put("code", "INVALID_TITLE")
+                }
+                if (CompanionStore.sensitive(title)) {
+                    return JSONObject().put("ok", false).put("code", "SENSITIVE_TITLE")
+                }
+                val change = JSONObject().put("action", "create").put("title", title)
+                    .put("operationId", UUID.randomUUID().toString())
+                val saved = try {
+                    UnifiedUnderstandingStore.open(context).use { it.queue.secretary.execute(change, "whale-main") }
+                } catch (error: RuntimeFailure) {
+                    if (error.code != "TASK_EXISTS") throw error
+                    return JSONObject().put("ok", false).put("code", error.code)
+                }
+                val item = saved.getJSONObject("item")
+                success(true).put("id", item.getString("id")).put("revision", item.getString("revision"))
+            }
             "taskList" -> UnifiedUnderstandingStore.open(context).use { data ->
                 val offset = request.optInt("offset", 0).also { require(it >= 0) }
-                val page = data.queue.listItems(100, offset)
+                val page = data.queue.todoPage(offset, request.optString("state", "all"), request.optString("query"))
                 JSONObject().put("items", JSONArray().apply {
-                    page.forEach { item ->
+                    page.take(100).forEach { item ->
                         // The ledger exposes only a stable reference and a current text revision, never the
                         // material itself.  A later Agent read still has to pass its conversation authorization.
-                        val sourceRecordId = data.queue.sharedRecordId(item.eventId)
+                        val source = when {
+                            item.secretary != null -> "conversation"
+                            item.eventId.startsWith("share:") -> "shared_material"
+                            else -> "notification"
+                        }
+                        val sourceRecordId = if (source == "shared_material") data.queue.sharedRecordId(item.eventId) else null
                         val sourceRevision = sourceRecordId?.let { recordId ->
                             knowledge.findById(recordId)?.optString("text")?.takeIf { it.isNotBlank() }
                                 ?.let(CompanionMemorySuppression::digest)
@@ -740,14 +765,14 @@ internal class CompanionDashboard(private val context: Context) {
                         put(JSONObject()
                         .put("id", item.id).put("text", item.title).put("state", item.state)
                         .put("assessment", item.assessment?.let { JSONObject(it) } ?: JSONObject.NULL)
-                        .put("sourceKind", if (item.eventId.startsWith("share:")) "shared_material" else "notification")
-                        .put("sourcePreview", data.queue.sourceEvent(item.eventId)?.second?.take(500) ?: "")
+                        .put("sourceKind", source)
+                        .put("sourcePreview", if (source == "conversation") "" else data.queue.sourceEvent(item.eventId)?.second?.take(500) ?: "")
                         .put("sourceRecordId", sourceRecordId ?: JSONObject.NULL)
                         .put("sourceRevision", sourceRevision ?: JSONObject.NULL)
                         .put("reminderStatus", item.reminderStatus).put("reminderAtMs", item.reminderAtMs ?: JSONObject.NULL)
                         .put("revision", CompanionTaskModel.revision(item)))
                     }
-                }).put("nextOffset", if (page.size == 100) offset + page.size else JSONObject.NULL)
+                }).put("nextOffset", if (page.size > 100) offset + 100 else JSONObject.NULL)
             }
             "taskDelete" -> {
                 val id = text("id")
@@ -775,11 +800,7 @@ internal class CompanionDashboard(private val context: Context) {
                 require(next == null || next in setOf("open", "done", "cancelled")) { "事项状态无效" }
                 require(!hasReminder || reminderAtMs != null) { "提醒时间无效" }
                 val changed = UnifiedUnderstandingStore.open(context).use { data ->
-                    val current = data.queue.item(id) ?: return@use null
-                    require(current.state == expectedState && CompanionTaskModel.revision(current) == expectedRevision) { "事项已变化，请刷新后重试" }
-                    val updated = if (reminderAtMs != null) data.queue.setItemReminder(id, expectedState, reminderAtMs, System.currentTimeMillis())
-                    else data.queue.updateItem(id, expectedState, checkNotNull(next))
-                    if (updated) data.queue.item(id) else null
+                    data.queue.changeReviewedItem(id, expectedState, expectedRevision, next, reminderAtMs)
                 } ?: throw IllegalStateException("事项已变化，请刷新后重试")
                 try {
                     if (reminderAtMs != null) CompanionReminder(context).upsertLinked(changed.id, changed.title, reminderAtMs, changed.reminderRevision)

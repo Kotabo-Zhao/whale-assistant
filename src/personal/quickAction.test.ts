@@ -4,6 +4,7 @@ import { quickAction } from './quickAction'
 describe('local destinations', () => {
   it.each([
     ['明天有什么安排？', 'agenda-tomorrow'], ['今天要做什么', 'agenda-today'],
+    ['待办清单', 'assistant-todos'], ['my todos', 'assistant-todos'],
     ['打开我的日程', 'agenda'], ['帮我看看我的待办', 'assistant-todos'],
     ['有哪些事需要我确认', 'agenda-review'], ['哪些事需要我确认', 'agenda-review'],
     ['打开后台任务', 'assistant-workers'], ['查看任务进度', 'assistant-progress'],
@@ -17,6 +18,7 @@ describe('local destinations', () => {
   it.each([
     ['帮我打开随行控屏', 'guide'], ['打开提醒', 'remind'], ['新建一条笔记', 'note'],
     ['百词斩自动学习', 'study'], ['Open screen control', 'guide'],
+    ['添加待办', 'todo'], ['帮我记个待办', 'todo'], ['new to-do', 'todo'],
     ['新建一项后台任务', 'task'], ['Start a background task', 'task'],
   ])('prepares an editor or setup for %s', (text, panel) => {
     expect(quickAction(text, false)).toMatchObject({ panel })

@@ -8,6 +8,19 @@ const now = new Date(2026, 11, 31, 10, 25).getTime()
 const tomorrow = (hour: number, minute: number) => new Date(2027, 0, 1, hour, minute).getTime()
 
 describe('local assistant drafts', () => {
+  it.each([
+    '待办：买牛奶', '待办 买牛奶', '帮我加个待办买牛奶', '添加一条待办 买牛奶', '请把买牛奶加到我的待办清单。',
+    '把买牛奶加入待办', 'todo 买牛奶', 'add a to-do: 买牛奶', 'Add 买牛奶 to my to-do list',
+  ])('previews an untimed local to-do for %s', request => {
+    expect(localDraft(request, now)).toEqual({ panel: 'todo', title: '买牛奶' })
+  })
+
+  it.each([
+    '添加待办', '打开待办清单', '把牛奶加入待办然后告诉我', '我可以添加待办吗？', '待办 有哪些',
+    '新增待办 买牛奶并提醒我', '添加待办清单', 'todo list', 'to-do how does this work?',
+    'Add eggs to my to-do list and remind me at 6', '待办：' + '买'.repeat(141),
+  ])('never turns %s into a one-tap save', request => expect(localDraft(request, now)).toBeNull())
+
   it('recognizes spaces around the time unit without editing the reminder body', () => {
     const title = '复习百词斩里今天的 15 个错词'
     for (const duration of ['15分钟后', '15 分钟后', '15　分钟 后']) {
