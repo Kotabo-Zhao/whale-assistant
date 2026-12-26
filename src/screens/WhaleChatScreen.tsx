@@ -510,12 +510,13 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   const workers = useWorkers(bridge, isVisible)
   const activeWorkers = workerHighlights(workers.items ?? [])
   const [waitElapsedSec, setWaitElapsedSec] = useState(0)
-  const petSyncCursorRef = useRef<number>((() => {
+  const petSyncCursorRef = useRef(0)
+  useEffect(() => {
     try {
       const saved = Number(window.localStorage.getItem('whale.petSyncCursor.v1') || '0')
-      return Number.isFinite(saved) && saved > 0 ? saved : 0
-    } catch { return 0 }
-  })())
+      if (Number.isFinite(saved) && saved > 0) petSyncCursorRef.current = saved
+    } catch { /* Storage can be unavailable. */ }
+  }, [])
   const [copiedId, setCopiedId] = useState<string | null>(null)
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
@@ -539,7 +540,10 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
       inputRef.current?.blur()
     }
   }, [review])
-  useEffect(() => {
+  useLayoutEffect(() => {
+    // Let the engine wrap and shrink the composer, including after rotation.
+    // Only older WebViews need a synchronous scrollHeight measurement.
+    if (typeof CSS !== 'undefined' && CSS.supports?.('field-sizing', 'content')) return
     const el = inputRef.current
     if (!el) return
     if (!input) {
@@ -1882,7 +1886,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     if (session.trashed || session.archived || !session.messages.length || !session.title.trim()) return latest
     return !latest || latest.updatedAt < session.updatedAt ? session : latest
   }, undefined) : undefined, [greeting, sessions])
-  const resumeFromHome = (session: string, errand?: string) => {
+  const resumeFromHome = useCallback((session: string, errand?: string) => {
     if (locked) return
     if (!sessions.some(item => item.id === session && !item.trashed)) {
       onNavigate('assistant-progress')
@@ -1891,8 +1895,14 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     focusOnErrand(errand)
     setActiveId(session)
     setSlashOpen(false)
-  }
-  const prepareLocal = (panel: 'remind' | 'note' | 'routine') => openPanel(panel, input.trim())
+  }, [locked, sessions, onNavigate])
+  const prepareLocal = useCallback((panel: 'remind' | 'note' | 'routine') =>
+    openPanel(panel, inputRef.current?.value.trim()), [openPanel])
+  const prepareGuide = useCallback(() => openPanel('guide'), [openPanel])
+  const openNotifications = useCallback((permission: boolean) => {
+    if (notifications) notifications(permission)
+    else onNavigate('reminders')
+  }, [notifications, onNavigate])
 
   return (
     <section className="whale-chat-screen" data-greeting={greeting} aria-label={t('鲸鱼助手对话')}>
@@ -2137,8 +2147,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           isVisible && greeting && <ChatWelcome activeAvatar={activeAvatar} name={nickname} bridge={bridge}
             onNavigate={onNavigate} onLocal={prepareLocal} onResume={resumeFromHome} locked={locked}
             shortcutsOpen={slashOpen} recent={sessionsOpen ? undefined : recentChat}
-            notify={notifications ?? (() => onNavigate('reminders'))}
-            onGuide={() => { setSlashOpen(false); inputRef.current?.blur(); setGuideOpen(true) }}/>
+            notify={openNotifications} onGuide={prepareGuide}/>
         ) : (
           settledMessages.map(msg => {
             if (msg.local && msg.role === 'assistant' && typeof msg.reminderKey === 'string') {

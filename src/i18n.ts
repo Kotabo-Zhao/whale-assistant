@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { english } from './locales/en'
+import { observedPreference } from './observedPreference'
 
 export type Language = 'zh-CN' | 'en'
 export const LANGUAGE_STORAGE_KEY = 'dsh-mobile-language-v1'
@@ -24,7 +25,7 @@ export function defaultLanguage(languages: readonly string[]): Language {
   return 'zh-CN'
 }
 
-function currentLanguage(): Language {
+function resolveLanguage(): Language {
   return readLanguage() ?? defaultLanguage(navigator.languages?.length ? navigator.languages : [navigator.language])
 }
 
@@ -40,7 +41,7 @@ export function saveLanguage(value: string): boolean {
   return true
 }
 
-function subscribe(listener: () => void): () => void {
+const { subscribe, current: currentLanguage } = observedPreference(resolveLanguage, listener => {
   window.addEventListener(LANGUAGE_EVENT, listener)
   window.addEventListener('languagechange', listener)
   window.addEventListener('storage', listener)
@@ -49,7 +50,7 @@ function subscribe(listener: () => void): () => void {
     window.removeEventListener('languagechange', listener)
     window.removeEventListener('storage', listener)
   }
-}
+})
 
 export function useLanguage(): Language {
   return useSyncExternalStore(subscribe, currentLanguage, () => 'zh-CN')

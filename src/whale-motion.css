@@ -373,9 +373,9 @@ body,
   animation: whale-halo-breathe 3.4s ease-in-out 2;
 }
 
-/* Let the welcome settle. Hidden decorations should never keep a modal redrawing. */
-.whale-chat-screen:has(dialog[open]) :is(.whale-chat-hero-mark, .whale-chat-brand-avatar, .tide-bubble),
-.whale-chat-screen:has(dialog[open]) .whale-hero-stage::before {
+/* Avoid redrawing decorations during keyboard transitions, typing and modal use. */
+.whale-chat-screen:has(dialog[open], .whale-chat-composer textarea:focus) :is(.whale-chat-hero-mark, .whale-chat-brand-avatar, .tide-bubble),
+.whale-chat-screen:has(dialog[open], .whale-chat-composer textarea:focus) .whale-hero-stage::before {
   animation-play-state: paused !important;
 }
 

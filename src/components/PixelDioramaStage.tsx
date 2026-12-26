@@ -100,7 +100,7 @@ export function PixelDioramaStage() {
     let tick = 0
     let rafId = 0
     let active = true
-    let inFrame = false
+    let wakeId = 0
 
     const renderFrame = () => {
       const w = canvas.width
@@ -233,18 +233,26 @@ export function PixelDioramaStage() {
       })
     }
 
-    let lastDraw = 0
+    const screen = canvas.closest('.whale-chat-screen')
     let visible = true
-    const step = (now: number) => {
-      if (!active || !visible || inFrame) return
-      inFrame = true
-      if (!document.hidden && (lastDraw === 0 || now - lastDraw >= 115)) {
-        lastDraw = now
-        tick += 4
-        renderFrame()
-      }
-      inFrame = false
-      if (active && !reduced && typeof window.requestAnimationFrame === 'function') {
+    const canDraw = () => active && visible && !reduced && !document.hidden &&
+      !screen?.querySelector('dialog[open], .whale-chat-composer textarea:focus')
+    const pause = () => {
+      window.clearTimeout(wakeId)
+      if (rafId) window.cancelAnimationFrame?.(rafId)
+      wakeId = rafId = 0
+    }
+    const step = () => {
+      rafId = 0
+      if (!canDraw()) return
+      tick += 4
+      renderFrame()
+      // The sprite needs about eight updates per second, not one callback per display frame.
+      wakeId = window.setTimeout(resume, 110)
+    }
+    function resume() {
+      pause()
+      if (canDraw() && typeof window.requestAnimationFrame === 'function') {
         rafId = window.requestAnimationFrame(step)
       }
     }
@@ -255,25 +263,30 @@ export function PixelDioramaStage() {
 
     renderRef.current = renderFrame
     renderFrame()
-    if (!reduced && typeof window.requestAnimationFrame === 'function') {
-      rafId = window.requestAnimationFrame(step)
+    if (!reduced) {
+      document.addEventListener('visibilitychange', resume)
+      screen?.addEventListener('focusin', resume)
+      screen?.addEventListener('focusout', resume)
+      screen?.addEventListener('close', resume, true)
+      resume()
     }
 
     const observer = !reduced && typeof IntersectionObserver !== 'undefined'
       ? new IntersectionObserver(([entry]) => {
         if (!active || entry.isIntersecting === visible) return
         visible = entry.isIntersecting
-        if (visible) rafId = window.requestAnimationFrame(step)
-        else window.cancelAnimationFrame(rafId)
+        resume()
       }) : null
     observer?.observe(canvas)
     return () => {
       observer?.disconnect()
       active = false
       renderRef.current = null
-      if (rafId && typeof window.cancelAnimationFrame === 'function') {
-        window.cancelAnimationFrame(rafId)
-      }
+      document.removeEventListener('visibilitychange', resume)
+      screen?.removeEventListener('focusin', resume)
+      screen?.removeEventListener('focusout', resume)
+      screen?.removeEventListener('close', resume, true)
+      pause()
     }
   }, [still])
 

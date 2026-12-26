@@ -835,6 +835,13 @@
   overflow-y: auto;
 }
 
+@supports (field-sizing: content) {
+  .whale-chat-composer textarea {
+    field-sizing: content;
+    flex-basis: 0;
+  }
+}
+
 .whale-chat-composer input:focus,
 .whale-chat-composer textarea:focus {
   border: 0;

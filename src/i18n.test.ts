@@ -1,4 +1,5 @@
-import { defaultLanguage } from './i18n'
+import { act, renderHook } from '@testing-library/react'
+import { defaultLanguage, useLanguage } from './i18n'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { LANGUAGE_STORAGE_KEY, readLanguage, saveLanguage, t } from './i18n'
 
@@ -11,6 +12,30 @@ describe('语言设置校验', () => {
       window.localStorage.setItem(LANGUAGE_STORAGE_KEY, value)
       expect(readLanguage()).toBeNull()
     }
+  })
+
+  it('输入重绘共享语言快照，应用内、系统和其他页面的语言修改立即生效', () => {
+    saveLanguage('en')
+    const hook = renderHook(() => [useLanguage(), t('运行时 {0}', 'v1')])
+    const read = vi.spyOn(window.Storage.prototype, 'getItem')
+    try {
+      for (let i = 0; i < 20; i++) hook.rerender()
+      expect(read).not.toHaveBeenCalledWith(LANGUAGE_STORAGE_KEY)
+      expect(hook.result.current).toEqual(['en', 'Runtime v1'])
+      act(() => { saveLanguage('zh-CN') })
+      expect(hook.result.current).toEqual(['zh-CN', '运行时 v1'])
+      window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'en')
+      act(() => { window.dispatchEvent(new Event('storage')) })
+      expect(hook.result.current).toEqual(['en', 'Runtime v1'])
+      window.localStorage.removeItem(LANGUAGE_STORAGE_KEY)
+      act(() => { window.dispatchEvent(new Event('languagechange')) })
+      expect(hook.result.current[0]).toBe(defaultLanguage(navigator.languages))
+    } finally {
+      read.mockRestore()
+      hook.unmount()
+    }
+    window.localStorage.setItem(LANGUAGE_STORAGE_KEY, 'zh-CN')
+    expect(t('运行时 {0}', 'v1')).toBe('运行时 v1')
   })
 
   it('存储不可用时返回保存失败', () => {

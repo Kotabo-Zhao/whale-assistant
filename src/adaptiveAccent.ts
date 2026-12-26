@@ -209,8 +209,12 @@ function storage(): Storage | null {
   try { return window.localStorage } catch { return null }
 }
 
+function storedValue(key: string) {
+  try { return storage()?.getItem(key) ?? null } catch { return null }
+}
+
 export function readAccentSource(): AccentSource {
-  const value = storage()?.getItem(ACCENT_SOURCE_KEY) ?? null
+  const value = storedValue(ACCENT_SOURCE_KEY)
   return isAccentSource(value) ? value : 'default'
 }
 
@@ -242,7 +246,7 @@ function validateAdaptive(value: unknown): AdaptiveAccent {
 }
 
 export function readAdaptiveAccent(): AdaptiveAccent | null {
-  const raw = storage()?.getItem(ADAPTIVE_ACCENT_KEY) ?? null
+  const raw = storedValue(ADAPTIVE_ACCENT_KEY)
   if (!raw) return null
   try { return validateAdaptive(JSON.parse(raw)) } catch { return null }
 }

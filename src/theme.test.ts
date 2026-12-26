@@ -27,6 +27,8 @@ import {
   saveThemeMode,
   systemPrefersDark,
   useResolvedTheme,
+  useInterfaceStyle,
+  saveInterfaceStyle,
 } from './theme'
 
 type MediaListener = (event: { matches: boolean }) => void
@@ -132,6 +134,9 @@ describe('主题解析', () => {
     const get = vi.spyOn(window.Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('存储不可用') })
     try {
       expect(readThemeMode()).toBe(DEFAULT_THEME_MODE)
+      const hook = renderHook(() => useInterfaceStyle())
+      expect(hook.result.current).toBe('simple')
+      hook.unmount()
     } finally {
       get.mockRestore()
     }
@@ -210,6 +215,31 @@ describe('主题解析', () => {
     act(() => { saveThemeMode('dark') })
     expect(hook.result.current).toBe('dark')
     expect(document.documentElement.dataset.theme).toBe('dark')
+  })
+
+  it('shares one listener across repeated renders and refreshes style after settings change', () => {
+    const one = renderHook(() => useInterfaceStyle())
+    const two = renderHook(() => [useInterfaceStyle(), useResolvedTheme()])
+    expect(media.listenerCount()).toBe(1)
+    const reads = vi.spyOn(window.Storage.prototype, 'getItem')
+    try {
+      for (let i = 0; i < 15; i++) two.rerender()
+      expect(reads).not.toHaveBeenCalledWith('whale-interface-style')
+      act(() => { saveInterfaceStyle('pixel') })
+      expect(one.result.current).toBe('pixel')
+      expect(two.result.current).toEqual(['pixel', 'light'])
+      window.localStorage.setItem('whale-interface-style', 'phantom')
+      act(() => { window.dispatchEvent(new Event('storage')) })
+      expect(one.result.current).toBe('phantom')
+      expect(document.documentElement.dataset.style).toBe('phantom')
+    } finally {
+      reads.mockRestore()
+      one.unmount()
+      two.unmount()
+    }
+    expect(media.listenerCount()).toBe(0)
+    window.localStorage.setItem('whale-interface-style', 'simple')
+    expect(renderHook(() => useInterfaceStyle()).result.current).toBe('simple')
   })
 
   it('其它文档改过存储后（storage 事件）补落一次主题', () => {

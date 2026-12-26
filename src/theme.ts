@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from 'react'
 import { runtimeBridge } from './platform/native'
+import { observedPreference } from './observedPreference'
 import { readAccentSource, readAdaptiveAccent, saveAccentSource as persistAccentSource } from './adaptiveAccent'
 import type { AccentSource } from './adaptiveAccent'
 
@@ -280,14 +281,15 @@ export function applyTheme(mode: ThemeMode, sync = true): ResolvedTheme {
   const theme = resolveTheme(mode, systemPrefersDark())
   const root = document.documentElement
   root.dataset.theme = theme
-  root.dataset.style = readInterfaceStyle()
+  const style = readInterfaceStyle()
+  root.dataset.style = style
   applyAccent(readAccentMode())
   applyTextColor()
   root.style.setProperty('color-scheme', theme)
   syncThemeColorMeta(theme)
   // 失败只影响状态栏配色，主题本身已经落地：因此不让它抛出、也不弹错——
   // 在这里把异常冒出去会让「切换主题」看起来失败了，而实际界面已经切好了。
-  if (sync) void runtimeBridge.setAppTheme(mode, readInterfaceStyle()).catch(() => undefined)
+  if (sync) void runtimeBridge.setAppTheme(mode, style).catch(() => undefined)
   return theme
 }
 
@@ -317,7 +319,7 @@ export function saveAccentMode(value: string): boolean {
   return true
 }
 
-function subscribe(listener: () => void): () => void {
+function watchAppearance(listener: () => void): () => void {
   const media = darkMediaQuery()
   const onMediaChange = () => {
     // 只有「跟随系统」需要重画；显式选过 light/dark 的用户不跟随系统。
@@ -339,17 +341,25 @@ function subscribe(listener: () => void): () => void {
   }
 }
 
+const { subscribe, current: appearance } = observedPreference(() => {
+  const mode = readThemeMode()
+  return {
+    mode, resolved: resolveTheme(mode, systemPrefersDark()), style: readInterfaceStyle(),
+    accent: readAccentMode(), source: readAccentSource(),
+  }
+}, watchAppearance)
+
 export function useThemeMode(): ThemeMode {
-  return useSyncExternalStore(subscribe, readThemeMode, () => DEFAULT_THEME_MODE)
+  return useSyncExternalStore(subscribe, () => appearance().mode, () => DEFAULT_THEME_MODE)
 }
 
 export function useAccentMode(): AccentMode {
-  return useSyncExternalStore(subscribe, readAccentMode, () => DEFAULT_ACCENT_MODE)
+  return useSyncExternalStore(subscribe, () => appearance().accent, () => DEFAULT_ACCENT_MODE)
 }
 
 /** 强调色来源三态：预置 / 用户指定 / 自适应。 */
 export function useAccentSource(): AccentSource {
-  return useSyncExternalStore(subscribe, readAccentSource, () => 'default')
+  return useSyncExternalStore(subscribe, () => appearance().source, () => 'default')
 }
 
 /**
@@ -358,9 +368,9 @@ export function useAccentSource(): AccentSource {
  * 「当前显示」会停留在旧值。
  */
 export function useResolvedTheme(): ResolvedTheme {
-  return useSyncExternalStore(subscribe, () => resolveTheme(readThemeMode(), systemPrefersDark()), () => 'light')
+  return useSyncExternalStore(subscribe, () => appearance().resolved, () => 'light')
 }
 
 export function useInterfaceStyle(): InterfaceStyle {
-  return useSyncExternalStore(subscribe, readInterfaceStyle, () => DEFAULT_STYLE)
+  return useSyncExternalStore(subscribe, () => appearance().style, () => DEFAULT_STYLE)
 }
