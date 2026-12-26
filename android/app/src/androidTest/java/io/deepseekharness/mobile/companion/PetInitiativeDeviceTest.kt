@@ -69,6 +69,8 @@ class PetInitiativeDeviceTest {
     @Test fun contextRequiresBothGrantsAndEvidenceAndRechecksBeforeDelivery() = isolated { ctx ->
         val settings = CompanionStore(ctx)
         settings.contextFollowup = true
+        // Exercise revocation explicitly. Existing profiles and fresh installs may have different defaults.
+        settings.knowledgeModelAccess = false
         val knowledge = CompanionKnowledgeStore(ctx)
         val text = "白鲸桌游的样卡已到店，周六可以领取。"
         val id = knowledge.saveText(text, "text_file", null).recordIds.single()
@@ -104,6 +106,46 @@ class PetInitiativeDeviceTest {
         settings.knowledgeModelAccess = true
         petTurn(ctx, "厨房水龙头漏水，要找师傅。", "先关阀门。")
         assertNull(PetContextFollowup.find(ctx))
+    }
+
+    @Test fun aRelevantPreferenceCanGuideTheNextStepButMustStillBeCurrentAtDelivery() = isolated { ctx ->
+        val settings = CompanionStore(ctx)
+        settings.contextFollowup = true
+        settings.knowledgeModelAccess = true
+        settings.bubbleMemoryAccess = true
+        settings.quietHoursEnabled = false
+        val memory = CompanionMemoryStore(ctx)
+        val fact = "我出差坐高铁喜欢靠过道。"
+        memory.addForUser(fact, "user_edit")
+        memory.addForUser("家里阳台种了兰花。", "user_edit")
+        petTurn(ctx, "青芜出差的高铁还没开售，到时我得选一班车。", "等车票开售再选吧。")
+        CompanionKnowledgeStore(ctx).saveText("青芜出差的高铁票已开售，周三有靠过道的座位。", "text_file", null)
+        val evidence = requireNotNull(PetContextFollowup.find(ctx))
+        val goal = "青芜出差高铁票选座"
+        val answer = """{"speak":true,"matter":"$goal","chatQuote":"青芜出差","noteQuote":"周三有靠过道的座位","question":"周三的高铁有靠过道的座位，要我整理车次吗？"}"""
+        val client = object : CompanionJsonModel {
+            override fun complete(prompt: UnderstandingPrompt.Value, tokenLimit: Int): String {
+                assertTrue(prompt.user, prompt.user.contains(fact))
+                assertFalse(prompt.user.contains("兰花"))
+                return answer
+            }
+        }
+        val proposal = requireNotNull(ContextFollowupEvents.decide(ctx, evidence, client) { true })
+        val ref = proposal.getJSONObject("context")
+        assertFalse(ref.toString().contains(fact))
+        ContextFollowupEvents.shown(ctx, proposal)
+        assertNotNull(PetInitiative.pendingOpening(ctx))
+        settings.bubbleMemoryAccess = false
+        assertFalse(PetContextFollowup.current(ctx, ref))
+        assertNull(PetInitiative.pendingOpening(ctx))
+        assertEquals(0, FollowupBackground.read(ctx, evidence).prompt.length())
+        settings.bubbleMemoryAccess = true
+        assertTrue(PetContextFollowup.current(ctx, ref))
+        val facts = memory.listForUser()
+        val row = (0 until facts.length()).map(facts::getJSONObject).single { it.optString("text") == fact }
+        assertTrue(memory.deleteForUser(row.getString("id"), row.toString()))
+        assertFalse(PetContextFollowup.current(ctx, ref))
+        assertNull(PetInitiative.pendingOpening(ctx))
     }
 
     @Test fun overlappingEventsAndQueuedDistinctMattersSurviveSeparateHandles() = isolated { ctx ->

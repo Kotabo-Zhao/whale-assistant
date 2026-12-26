@@ -39,7 +39,7 @@ internal object PersonalSources {
         val allowed = CompanionMemoryConfirmation.isConfirmed(row) && row.optString("text").isNotBlank() &&
             !WhaleMemoryTaxonomy.isExpiredOrSuperseded(row, 0L)
         fun end(key: String) = row.optLong(key).takeIf { it > 0 } ?: Long.MAX_VALUE
-        return Window(allowed, row.optLong("validFrom"), minOf(end("validUntil"), end("expiresAt"), end("expiresAtMs")))
+        return Window(allowed, row.optLong("validFrom"), minOf(end("validUntil"), end("validUntilMs"), end("expiresAt"), end("expiresAtMs")))
     }
 
     fun usableMemory(row: JSONObject, now: Long = System.currentTimeMillis()): Boolean {

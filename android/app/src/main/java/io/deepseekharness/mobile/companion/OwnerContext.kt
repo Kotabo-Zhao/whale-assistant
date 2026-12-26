@@ -6,7 +6,7 @@ import org.json.JSONObject
 /** Fresh, bounded context shared by the main App, pet dialogue and supervision. No model search step. */
 internal class OwnerContext(context: Context, private val session: String? = null) {
     private val app=context.applicationContext
-    fun read(): JSONObject {
+    fun read(includeBriefings: Boolean = true): JSONObject {
         val memory=CompanionMemoryStore(app); val settings=CompanionStore(app)
         val caps=session?.let { JSONObject(CompanionAgentAccess(app,JSONObject().put("callerSession",it)).capabilities()) }
         val memoryAllowed=caps?.getJSONObject("memory")?.getBoolean("allowed") ?: (memory.enabled && settings.bubbleMemoryAccess)
@@ -16,13 +16,13 @@ internal class OwnerContext(context: Context, private val session: String? = nul
         if(tasksAllowed) result.put("secretary",runCatching {
             UnifiedUnderstandingStore.open(app).use { it.queue.secretary.list(activeOnly=true,limit=8).put("closedMatters",it.queue.secretary.closedMatters()) }
         }.getOrElse { JSONObject().put("status","unavailable") })
-        result.put("briefings", org.json.JSONArray(WorkerReportInbox(app).briefings().takeLast(3).map {
+        if (includeBriefings) result.put("briefings", org.json.JSONArray(WorkerReportInbox(app).briefings().takeLast(3).map {
             JSONObject().put("text",it.optString("text").take(2000)).put("owner",it.optString("owner"))
         }))
         return result.put("clock",JSONObject().put("nowMs",System.currentTimeMillis()).put("timezone",java.time.ZoneId.systemDefault().id))
     }
     fun isCurrent(snapshot: JSONObject): Boolean = runCatching {
-        val current=read().apply { remove("clock"); remove("briefings") }
+        val current=read(includeBriefings = false).apply { remove("clock") }
         val previous=JSONObject(snapshot.toString()).apply { remove("clock"); remove("briefings") }
         current.toString()==previous.toString()
     }.getOrDefault(false)

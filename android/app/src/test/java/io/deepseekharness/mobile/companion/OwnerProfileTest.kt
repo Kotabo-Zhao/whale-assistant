@@ -48,4 +48,14 @@ class OwnerProfileTest {
         assertThrows(Exception::class.java) { apply(rows,request(rows,"一\n二")) }
         assertEquals(0,rows.length())
     }
+
+    @Test fun supersededExpiredOrFutureDatedPersonalInformationIsNotActive() {
+        for ((name, value) in listOf("expiresAtMs" to 999L, "validFrom" to 5000L, "validUntilMs" to 1000L,
+            "supersededBy" to "another", "verification" to "refuted")) {
+            val rows = JSONArray()
+            apply(rows, request(rows), user = true)
+            rows.getJSONObject(0).put(name, value)
+            assertFalse(name, field(rows).has("value"))
+        }
+    }
 }

@@ -28,7 +28,7 @@ internal object OwnerProfile {
                 found.isEmpty() -> "empty"
                 found.size > 1 -> "conflict"
                 !CompanionMemoryConfirmation.isConfirmed(found.single()) -> "pending"
-                found.single().optLong("validUntil",Long.MAX_VALUE) <= now -> "expired"
+                !PersonalSources.usableMemory(found.single(), now) -> "expired"
                 else -> "confirmed"
             }
             values.put(JSONObject().put("field",key).put("label",label).put("state",state).put("revision",revision(rows,key)).apply {

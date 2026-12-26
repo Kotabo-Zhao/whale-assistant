@@ -951,7 +951,12 @@ class OverlayBallService : Service() {
                     nextTopicScanAt = SystemClock.elapsedRealtime() + 30 * 60_000L
                     return@post
                 }
-                if (opening == null || !initiativeScreenReady() || settings.contextFollowup ||
+                if (opening == null) {
+                    // Back off failed model requests and avoid rescanning an unchanged topic every tick.
+                    nextTopicScanAt = SystemClock.elapsedRealtime() + 5 * 60_000L
+                    return@post
+                }
+                if (!initiativeScreenReady() || settings.contextFollowup ||
                     settings.proactiveMemoryFrequency != frequency) return@post
                 val permission = if (modeled) settings.modelInitiative && (topic == PetInitiative.firstMeeting ||
                     (settings.bubbleMemoryAccess && CompanionMemoryStore(this).enabled))

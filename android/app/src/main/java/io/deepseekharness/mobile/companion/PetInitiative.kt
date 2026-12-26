@@ -28,7 +28,7 @@ internal object PetInitiative {
     }
 
     fun topic(row: JSONObject): Topic? {
-        if (!CompanionMemoryConfirmation.isConfirmed(row)) return null
+        if (!PersonalSources.usableMemory(row)) return null
         val id = row.optString("id")
         val text = row.optString("text").trim()
         if (id.isEmpty() || text.length !in 2..100 || text.any(Char::isISOControl) || CompanionStore.sensitive(text)) return null
@@ -37,7 +37,7 @@ internal object PetInitiative {
 
     data class Opening(val text: String, val usesMemory: Boolean, val contextual: Boolean = false) {
         fun allowed(context: Context): Boolean {
-            if (contextual) return PetContextFollowup.enabled(context)
+            if (contextual) return PetContextFollowup.enabled(context) && (!usesMemory || RecallAccess.read(context, "whale-pet").memory)
             val settings = CompanionStore(context)
             return settings.modelInitiative && (!usesMemory || (settings.bubbleMemoryAccess && CompanionMemoryStore(context).enabled))
         }
@@ -58,7 +58,7 @@ internal object PetInitiative {
         if (System.currentTimeMillis() - value.getLong("time") !in 0L..86_400_000L) return null
         value.optJSONObject("context")?.let { ref ->
             if (CompanionStore(context).inQuietHours() || !PetContextFollowup.current(context, ref)) return null
-            return Opening(value.getString("text"), usesMemory = false, contextual = true)
+            return Opening(value.getString("text"), usesMemory = ref.has("background"), contextual = true)
         }
         val id = value.getString("id")
         val topic = if (id.isEmpty()) firstMeeting else {
@@ -96,12 +96,16 @@ internal object PetInitiative {
     fun think(context: Context, topic: Topic, frequency: String, now: Calendar,
               model: () -> CompanionJsonModel, available: () -> Boolean): String? {
         if (!available() || !stillAllowed(context, topic)) return null
+        val digest = CompanionBubbleChatPolicy.memoryDigest(topic.text)
+        val prefs = context.getSharedPreferences("companion_proactive_chat_v1", Context.MODE_PRIVATE)
+        val period = CompanionProactiveChatPolicy.key(frequency, now)
+        if (prefs.getString("attempt_$frequency", null) == period ||
+            prefs.getString("quiet_period", null) == period &&
+                digest in prefs.getStringSet("quiet_topics", emptySet()).orEmpty()) return null
         val client = try { model() } catch (error: Exception) {
             status(context, "请检查后台模型和凭据")
             throw error
         }
-        val digest = CompanionBubbleChatPolicy.memoryDigest(topic.text)
-        val prefs = context.getSharedPreferences("companion_proactive_chat_v1", Context.MODE_PRIVATE)
         if (!available() || !stillAllowed(context, topic) || !CompanionProactiveChatPolicy.due(frequency, prefs.getString("attempt_" + frequency, null), now)) return null
         val opening = try {
             question(client.complete(prompt(topic, now), 300))
@@ -110,10 +114,15 @@ internal object PetInitiative {
             throw error
         }
         val current = available() && stillAllowed(context, topic)
-        val valid = opening?.takeIf { current }
-        if (valid != null) {
-            reserve(context, frequency, now, digest)
+        // A silent judgment should not consume another topic's opportunity. Persist only
+        // its digest to avoid asking the same question on every screen tick or after restart.
+        if (opening == null && current) synchronized(this) {
+            val old = if (prefs.getString("quiet_period", null) == period)
+                prefs.getStringSet("quiet_topics", emptySet()).orEmpty() else emptySet()
+            prefs.edit().putString("quiet_period", period)
+                .putStringSet("quiet_topics", (old + digest).toList().takeLast(32).toSet()).apply()
         }
+        val valid = opening?.takeIf { current && reserve(context, frequency, now, digest) }
         status(context, when {
             !current -> "状态已改变，本次提问已丢弃"
             valid == null -> "本轮保持安静，不消耗主动次数"
@@ -135,7 +144,7 @@ internal object PetInitiative {
             .format(java.util.Date(prefs.getLong("status_at", 0))) + " · " + text
     }
 
-    /** Commit the attempt before I/O. A silent, failed or interrupted request consumes the slot. */
+    /** Reserve the shared delivery slot once, even when another entry point has just used it. */
     @Synchronized fun reserve(context: Context, frequency: String, now: Calendar, digest: String): Boolean {
         val prefs = context.getSharedPreferences("companion_proactive_chat_v1", Context.MODE_PRIVATE)
         val key = CompanionProactiveChatPolicy.key(frequency, now)

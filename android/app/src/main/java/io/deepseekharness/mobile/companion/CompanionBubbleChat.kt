@@ -18,7 +18,7 @@ internal object CompanionBubbleChatPolicy {
     fun proactiveMemory(rows: JSONArray, lastDigest: String? = null): String? {
         for (i in rows.length() - 1 downTo 0) {
             val row = rows.optJSONObject(i) ?: continue
-            if (row.optString("status") == "pending" || row.optString("source") == "auto_understanding" ||
+            if (!PersonalSources.usableMemory(row) || row.optString("source") == "auto_understanding" ||
                 (row.optString("source") == "shared_understanding" && row.optLong("confirmedAt") <= 0)) continue
             val value = row.optString("text").trim().replace(Regex("[\\p{Cc}\\s]+"), " ")
             if (value.isNotBlank() && value.length <= 100 && !CompanionStore.sensitive(value) && memoryDigest(value) != lastDigest) return value
