@@ -566,12 +566,7 @@ const HARNESS_START_TIMEOUT_MS = 6 * 60_000
  */
 const INSTALL_WATCHDOG_MS = 15 * 60_000
 
-/**
- * 启动链状态读取的超时。
- *
- * 门屏是否结束只取决于 `getState()` 是否返回。它若卡死，`booting` 永远为真，
- * 用户面对的是一个没有任何按钮的加载页——连「重试」都点不到。
- */
+/** 只限制运行环境的等待时间。对话、本地记录与安排页面可以独立启动。 */
 const BOOT_STATE_TIMEOUT_MS = 15_000
 
 /**
@@ -3409,8 +3404,6 @@ export function App() {
   ), [])
   const lastSettingsGroup = useRef<SettingsHomeGroup | null>('daily')
   const { activeView, activeViewRef, setActiveView, replaceActiveView, backToView, selectTab } = useNavigation()
-  // Chat is the landing surface. Start downloading its local code while the native shell boots.
-  useEffect(() => { void loadChat().catch(() => undefined) }, [])
   const [chatRequest, setChatRequest] = useState<ChatRequest | null>(null)
   const [requestedPreset, setRequestedPreset] = useState<AutonomyPresetId>()
   useEffect(() => {
@@ -3424,6 +3417,7 @@ export function App() {
   }, [activeView])
   const [runtime, setRuntime] = useState<RuntimeState>(EMPTY_RUNTIME)
   const [settings, setSettings] = useState<RuntimeSettings | null>(null)
+  const [initialSettingsPending, setInitialSettingsPending] = useState(true)
   /**
    * 主题页的「字号」管整个应用壳子：设置页、对话页与应用内终端一起缩放。
    * dsh 自己界面的字号仍由 dsh 自己设置，这里不碰它。
@@ -4074,7 +4068,7 @@ export function App() {
     void (async () => {
       const revisionBeforeSnapshot = progressRevision
       try {
-        // 门屏的唯一出口就是这一读：卡住就等于把用户锁在一个没有按钮的加载页上。
+        // Only the optional runtime pages depend on this snapshot.
         const nextRuntime = await withBridgeTimeout(runtimeBridge.getState(), BOOT_STATE_TIMEOUT_MS)
         if (cancelled) return
         const initialRuntime = progressRevision === revisionBeforeSnapshot || latestProgress === undefined
@@ -4092,9 +4086,10 @@ export function App() {
     })()
 
     const initialSettingsRevision = settingsReadRevision.current
-    void runtimeBridge.getSettings()
+    void withBridgeTimeout(runtimeBridge.getSettings(), BOOT_STATE_TIMEOUT_MS)
       .then(next => { if (!cancelled && initialSettingsRevision === settingsReadRevision.current) setSettings(next) })
-      .catch(error => { if (!cancelled) notify(errorMessage(error), 'error') })
+      .catch(error => { if (!cancelled && initialSettingsRevision === settingsReadRevision.current) notify(errorMessage(error), 'error') })
+      .finally(() => { if (!cancelled) setInitialSettingsPending(false) })
 
     void runtimeBridge.getShizukuState()
       .then(next => { if (!cancelled) setShizuku(next) })
@@ -5398,12 +5393,18 @@ export function App() {
   }, [runStorageDirAction])
 
   const returnToPrevious = useCallback(() => backToView('whale-chat'), [backToView])
-  const connectChat = useCallback(() => setOnboardingOpen(true), [])
+  const connectChat = useCallback(() => {
+    if (settings) setOnboardingOpen(true)
+    else if (!initialSettingsPending) openSettings('models')
+  }, [settings, initialSettingsPending, openSettings])
   const manageNotifications = useCallback((permission: boolean) => {
     if (permission) void requestNotificationPermission()
     else void openNotificationSettings()
   }, [requestNotificationPermission, openNotificationSettings])
   const screen = (() => {
+    if (booting && (activeView === 'conversation' || activeView === 'harness' || activeView === 'versions')) {
+      return <div className="terminal-loading" role="status">{t("正在连接本机环境")}</div>
+    }
     switch (activeView) {
       case 'harness':
         return <ConversationScreen mode={canEnterConversation(runtime, settings) ? 'session' : 'gate'} busy={busy} keepAlive={keepAlive} runtime={runtime} onInstall={installRuntime} onLaunch={() => { conversationEntrySuppressed.current = false; setActiveView('harness') }} onStop={stopRuntime} onOpenTasks={() => setActiveView('assistant-tasks')} onNavigate={setActiveView} onUpdate={requestRuntimeUpdate} />
@@ -5508,16 +5509,6 @@ export function App() {
   useBackLayer(pendingInstall !== null, () => setPendingInstall(null), busy === 'install')
   useBackLayer(appUpdateReminder.available !== null, appUpdateReminder.dismiss)
   useHarnessViewport(activeView, booting || resetOpen || permissionGuide !== null || pendingInstall !== null || onboardingOpen || appUpdateReminder.available !== null)
-  if (booting) {
-    return (
-      <div className="boot-screen">
-        <Brand />
-        <Loader2 className="spin" size={23} />
-        <span>{t("正在连接本机环境")}</span>
-      </div>
-    )
-  }
-
   return (
     <div className="app-shell management-shell classic-shell" data-page={activeView}>
       <AppBackground />
@@ -5550,6 +5541,7 @@ export function App() {
               notifications={manageNotifications}
               request={chatRequest} onRequestConsumed={consumeChatRequest} onActivity={setChatActivity}
               connected={!!(settings?.configuredModelProviders?.length || settings?.configuredCustomModelProviders?.length)}
+              checkingModel={settings === null && initialSettingsPending}
               connect={connectChat}/>
           </Suspense>
         </main>

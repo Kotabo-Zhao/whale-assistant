@@ -1,6 +1,6 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { arriveAtShell, beforeEachAppTest, bridge } from './__tests__/appTestHarness'
+import { arriveAtShell, beforeEachAppTest, bridge, readyState, settings } from './__tests__/appTestHarness'
 import { App } from './App'
 
 vi.mock('./platform/native', () => ({ runtimeBridge: bridge }))
@@ -8,6 +8,33 @@ vi.mock('./platform/native', () => ({ runtimeBridge: bridge }))
 describe('经典主导航', () => {
   beforeEach(beforeEachAppTest)
   afterEach(() => { vi.restoreAllMocks() })
+
+  it('lets me type and use local actions while the runtime and model configuration are still loading', async () => {
+    let ready!: (value: typeof readyState) => void
+    let configured!: (value: typeof settings) => void
+    const runtimeReady = new Promise<typeof readyState>(resolve => { ready = resolve })
+    const modelReady = new Promise<typeof settings>(resolve => { configured = resolve })
+    bridge.getState.mockReturnValue(runtimeReady)
+    bridge.getSettings.mockReturnValue(modelReady)
+    render(<App />)
+    const composer = await screen.findByRole('textbox', { name: '输入消息' }, { timeout: 5000 })
+    fireEvent.change(composer, { target: { value: '帮我记一下：地铁口见' } })
+    expect(await screen.findByRole('button', { name: '保存笔记' })).toBeEnabled()
+    fireEvent.change(composer, { target: { value: '解释一下潮汐' } })
+    expect(screen.getByRole('button', { name: '正在读取模型配置' })).toBeDisabled()
+    fireEvent.keyDown(composer, { key: 'Enter' })
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(composer).toHaveValue('解释一下潮汐')
+    await act(async () => { configured(settings); await modelReady })
+    expect(await screen.findByRole('button', { name: '发送' })).toBeEnabled()
+    const tab = within(screen.getByRole('navigation', { name: '底部导航' }))
+    fireEvent.click(tab.getByRole('button', { name: '安排' }))
+    expect(await screen.findByRole('button', { name: '新建提醒' })).toBeEnabled()
+    await act(async () => { ready(readyState); await runtimeReady })
+    expect(tab.getByRole('button', { name: '安排' })).toHaveAttribute('aria-current', 'page')
+    fireEvent.click(tab.getByRole('button', { name: '对话' }))
+    expect(await screen.findByRole('textbox', { name: '输入消息' })).toHaveValue('解释一下潮汐')
+  })
 
   it('打开就能聊，四个入口位置固定，切换后继续同一份草稿', async () => {
     render(<App />)

@@ -49,6 +49,7 @@ import {
   Plus,
   CircleCheckBig,
   Ellipsis,
+  Loader2,
   Square,
   Trash2,
   X,
@@ -374,6 +375,7 @@ export interface WhaleChatScreenProps {
   onNavigate: (view: AppView) => void
   isVisible?: boolean
   connected?: boolean
+  checkingModel?: boolean
   connect?: () => void
   notifications?: (permission: boolean) => void
   request?: ChatRequest | null
@@ -414,7 +416,7 @@ export function WhaleChatScreen(props: WhaleChatScreenProps) {
   return <ChatView {...props} archive={archive ?? undefined} />
 }
 
-function ChatView({ bridge, onNavigate, isVisible = true, connected = true, connect, notifications, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
+function ChatView({ bridge, onNavigate, isVisible = true, connected = true, checkingModel = false, connect, notifications, request, onRequestConsumed, onActivity, archive }: WhaleChatScreenProps & { archive?: Archive }) {
   const en = useLanguage() === 'en'
   const [focusErrand, focusOnErrand] = useState<string>()
   const consumedRequest = useRef<ChatRequest | null>(null)
@@ -1824,8 +1826,9 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
   }
 
   const greeting = messages.length === 0 && !sending && !projectRunning
+  const checking = checkingModel && !local.shortcut && !local.draft && !sending
   const submitComposer = () => {
-    if (local.busy || savingLocal) return
+    if (local.busy || savingLocal || checking) return
     if (local.shortcut) {
       inputRef.current?.blur()
       if ('lookup' in local.shortcut && local.shortcut.lookup) {
@@ -2861,11 +2864,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
           <button
             type="submit"
             className={`whale-send-btn${sending ? ' is-steer' : ''}${local.draft || local.shortcut ? ' is-save' : ''}`}
-            disabled={local.busy || startingVoice || recording || transcribing || uploading || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)}
-            aria-label={local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
-            title={local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
+            disabled={checking || local.busy || startingVoice || recording || transcribing || uploading || (input.trim() === '' && pendingImages.length === 0 && pendingFiles.length === 0)}
+            aria-label={checking ? (en ? 'Checking model' : '正在读取模型配置') : local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
+            title={checking ? undefined : local.shortcut ? openLabel : local.draft ? saveLabel : t('发送')}
           >
-            {local.shortcut ? openLabel : local.draft ? (local.busy ? '…' : en ? 'Save' : '保存') : <ArrowUp size={18} />}
+            {checking ? <Loader2 className="spin" size={18}/> : local.shortcut ? openLabel : local.draft ? (local.busy ? '…' : en ? 'Save' : '保存') : <ArrowUp size={18} />}
           </button>
         )}
       </form></div>
@@ -2906,7 +2909,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
           connect()
         })}
         hasAttachments={pendingImages.length > 0 || pendingFiles.length > 0}
-        sending={sending || projectRunning}
+        sending={sending || projectRunning || checkingModel}
         onBusy={setStartingTask}
         onClose={() => setTaskSheetOpen(false)}
         onSubmit={(command, taskDisplay) => {
