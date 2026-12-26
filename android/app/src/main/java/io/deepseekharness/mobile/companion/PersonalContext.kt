@@ -53,6 +53,11 @@ internal class PersonalContext private constructor(internal val entries: List<En
 
     /** Version stamps stay on the phone. Only the excerpts and reusable short IDs go to the model. */
     fun toolResult(tool: String, output: String): String {
+        if (tool == "whale_secretary_list") return PersonalTasks.toolResult(output) { opened.add(it) }
+        if (tool == "whale_secretary_add") return PersonalTasks.saved(output)
+        if (tool == "whale_reminder_set") return runCatching {
+            JSONObject(output).apply { remove("id"); remove("ref") }.toString()
+        }.getOrDefault("{}")
         if (tool == "whale_reminder_list") {
             val data = runCatching { JSONObject(output) }.getOrNull() ?: return output
             val rows = data.optJSONArray("items") ?: return output
@@ -123,6 +128,7 @@ internal class PersonalContext private constructor(internal val entries: List<En
             val source = when (entry.ref.kind) {
                 "memory" -> "已确认偏好或事实"
                 "knowledge" -> "本地资料"
+                "tasks" -> "未完成的待办"
                 else -> "已存在的安排"
             }
             val row = JSONObject().put("来源", source).put("标题", entry.label).put("内容", entry.text)
@@ -191,17 +197,26 @@ internal class PersonalContext private constructor(internal val entries: List<En
             }.getOrDefault(emptyList()) else emptyList()
             val search = (appointments.map { it.title } + query).distinct().joinToString(" ").take(240)
             if (PersonalQuery.terms(search).isEmpty()) return PersonalContext(emptyList())
+            val tasks = runCatching { PersonalTasks.load(context, session, search) }.getOrDefault(emptyList())
             val result = runCatching {
                 UnifiedRecallEngine.recall(context, search, session = session, limit = 5, timeoutMs = 650)
             }.getOrElse { JSONObject() }
-            return select(search, appointments, result)
+            return select(search, appointments, result,
+                if (tasks.isNotEmpty() && RecallAccess.read(context, session).memory) tasks else emptyList())
         }
 
-        internal fun select(query: String, appointments: List<PersonalQuery.Appointment>, response: JSONObject): PersonalContext {
+        internal fun select(query: String, appointments: List<PersonalQuery.Appointment>, response: JSONObject,
+                            tasks: List<Entry> = emptyList()): PersonalContext {
             val entries = mutableListOf<Entry>()
             val hints = PersonalQuery.terms(query)
             val focus = PersonalQuery.focus(query)
             appointments.take(3).forEach { entries.add(Entry(it.ref, it.time, it.title)) }
+            // Reserve space for both a preference and a library result even on busy days.
+            val selected = tasks.take(minOf(2, 4 - entries.size))
+            if (selected.isNotEmpty()) {
+                val allowance = (740 - entries.sumOf { it.text.length + it.label.length }) / selected.size
+                selected.forEach { item -> entries.add(item.copy(text = item.text.take((allowance - item.label.length).coerceAtLeast(64)))) }
+            }
             val seen = mutableSetOf<String>()
             var remaining = 1180 - entries.sumOf { it.text.length + it.label.length }
             fun add(key: String, kind: String, limit: Int, max: Int) {
@@ -228,8 +243,16 @@ internal class PersonalContext private constructor(internal val entries: List<En
                         hits.none { it.length >= 5 } && entries.any { e ->
                             PersonalQuery.matched(focus, e.label + " " + e.text).isNotEmpty()
                         }) continue
-                    if (!memory && hits.size == 1 && hits.single().length < 4 &&
-                        !label.contains(hits.single(), ignoreCase = true) && !raw.contains(query, ignoreCase = true)) continue
+                    if (!memory && hits.size == 1 && hits.single().length < 4) {
+                        val word = hits.single()
+                        if (!label.contains(word, ignoreCase = true) && !raw.contains(query, ignoreCase = true)) continue
+                        // A preference can fully answer "which seat do I prefer?". Don't also
+                        // upload a travel report just because it shares one word with the question.
+                        if ((label.isEmpty() || !query.contains(label, ignoreCase = true)) && entries.any { e ->
+                                e.ref.kind == "memory" && e.text.contains(word, ignoreCase = true) &&
+                                    PersonalQuery.matched(hints, e.text).size >= 2
+                            }) continue
+                    }
                     val cap = minOf(max, remaining - label.length)
                     if (cap < 20) continue
                     val text = if (raw.length <= cap) raw else UnifiedRecallEngine.buildBestSnippet(raw, query, hits.toList(), cap - 2)

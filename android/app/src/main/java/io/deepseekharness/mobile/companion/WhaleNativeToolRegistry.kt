@@ -1142,6 +1142,7 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
             // The native tool directory and the companion use the same user-facing switches.
             when (name) {
                 "whale_memory_search", "whale_memory_save", "whale_memory_digest", "whale_memory_thin_index",
+                "whale_secretary_list", "whale_secretary_add", "whale_secretary_complete", "whale_secretary_delete",
                 "whale_owner_profile" -> require(RecallAccess.read(app, callerSessionId).memory) { "当前对话的记忆访问已关闭" }
                 "whale_knowledge_search", "whale_knowledge_list", "whale_knowledge_read" ->
                     require(CompanionStore(app).knowledgeModelAccess) { "当前对话的资料访问已关闭" }

@@ -2461,7 +2461,7 @@ export interface WhaleNativeChatStreamEvent {
 
 /** Opaque local pointers only. Source text is read on demand and version checked. */
 export interface WhaleSource {
-  kind: 'memory' | 'knowledge' | 'reminders' | 'routines'
+  kind: 'memory' | 'knowledge' | 'reminders' | 'routines' | 'tasks'
   id: string
   revision: string
 }

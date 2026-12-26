@@ -25,6 +25,22 @@ describe('message sources', () => {
     expect(sourceLinks('not an array')).toEqual([])
   })
 
+  it('looks up an open to-do by revision without taking its details from chat history', async () => {
+    const todo: WhaleSource = { id: 'todo-a', kind: 'tasks', revision: 'a'.repeat(64) }
+    const refs = sourceLinks([{ ...todo, title: 'fake', note: 'should never be shown' }])
+    expect(refs).toEqual([todo])
+    const request = mount(refs)
+    request.mockResolvedValueOnce({ items: [
+      { ...todo, state: 'current', title: '资料交接', text: '周三九点到南门，带上行程单。' },
+    ] })
+    fireEvent.click(screen.getByRole('button', { name: /查看依据/ }))
+    expect(await screen.findByText('未完成待办')).toBeVisible()
+    expect(screen.getByText('资料交接')).toBeVisible()
+    expect(screen.getByText(/周三九点到南门/)).toBeVisible()
+    expect(screen.queryByText(/should never/)).toBeNull()
+    expect(request).toHaveBeenCalledWith({ operation: 'personalSources', sources: [todo] })
+  })
+
   it('reads the correct originals only when tapped and renders their contents as literal text', async () => {
     const dashboard = mount()
     dashboard.mockResolvedValueOnce({ items: [

@@ -171,6 +171,27 @@ class PersonalRecallDeviceTest {
             assertEquals(note, item("taskList").getString("note"))
             assertEquals(note, item("personalOverview").getString("note"))
             assertFalse(item("personalOverview").has("sourcePreview"))
+            val packet = PersonalContext.collect(app, "whale-main", "帮我准备「$topic」，该带什么？", JSONArray(), System.currentTimeMillis())
+            val ref = packet.sources.single { it.kind == "tasks" && it.id == id }
+            assertTrue(packet.evidence().contains(note))
+            assertEquals(note, read(ref).getString("text"))
+            val settings = CompanionStore(app)
+            val previousBubble = settings.bubbleMemoryAccess
+            try {
+                settings.bubbleMemoryAccess = false
+                assertTrue(PersonalTasks.load(app, "whale-pet", topic).isEmpty())
+                assertFalse(tools.execute("whale_secretary_list", JSONObject().put("query", topic).toString(), "whale-pet").ok)
+            } finally {
+                settings.bubbleMemoryAccess = previousBubble
+            }
+            UnifiedUnderstandingStore.open(app).use { data ->
+                data.queue.secretary.execute(JSONObject().put("action", "update").put("id", id)
+                    .put("expectedRevision", ref.revision).put("operationId", UUID.randomUUID().toString())
+                    .put("note", "改成电子行程单。"), "whale-main")
+            }
+            val changed = read(ref)
+            assertEquals("changed", changed.getString("state"))
+            assertFalse(changed.has("text"))
         } finally {
             val saved = UnifiedUnderstandingStore.open(app).use { it.queue.secretary.public(id) }
             if (saved.optString("title") == topic) dashboard.execute(JSONObject().put("operation", "taskDelete")

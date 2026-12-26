@@ -1,6 +1,6 @@
 import type { WhaleSource } from '../platform/types'
 
-const kinds = new Set(['reminders', 'routines', 'knowledge', 'memory'])
+const kinds = new Set(['reminders', 'routines', 'knowledge', 'memory', 'tasks'])
 
 /** Never accept a title, excerpt or URL from the model or a saved transcript. */
 export function sourceLinks(input: unknown): WhaleSource[] {

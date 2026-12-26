@@ -18,6 +18,25 @@ internal class SecretaryLedger(private val db: SQLiteDatabase, private val queue
         val more=rows.length()>limit; if (more) rows.remove(limit)
         return JSONObject().put("items",rows).put("nextOffset",if (more) offset+limit else JSONObject.NULL)
     }
+    /** Keep matching local and bounded. Only titles of open, user-facing to-dos participate.
+     * Never try to match serialized metadata (operation ids, sessions or timestamps). */
+    fun contextCandidates(terms: Set<String>): List<JSONObject> {
+        val words = terms.filter { it.length in 2..80 }.take(20)
+        if (words.isEmpty()) return emptyList()
+        val score = words.joinToString("+") { "(instr(lower(i.title),?)>0)" }
+        val sql = "SELECT i.id,($score) AS relevance FROM understanding_items i " +
+            "JOIN secretary_items s ON s.item_id=i.id WHERE i.state='open' " +
+            "ORDER BY relevance DESC, i.rowid DESC LIMIT 8"
+        return db.rawQuery(sql, words.toTypedArray()).use { cursor ->
+            buildList {
+                while (cursor.moveToNext() && cursor.getInt(1) > 0) {
+                    val id = cursor.getString(0)
+                    runCatching { public(id) }.getOrNull()?.let { add(it) }
+                }
+            }
+        }
+    }
+
     fun public(id: String): JSONObject {
         val item=queue.item(id) ?: throw RuntimeFailure("TASK_NOT_FOUND","事项已删除")
         val body=item.secretary ?: throw RuntimeFailure("TASK_NOT_FOUND","该事项不属于秘书台账")

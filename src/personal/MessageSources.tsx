@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react'
-import { BookOpen, Bookmark, CalendarDays, ChevronRight, Files } from 'lucide-react'
+import { BookOpen, Bookmark, CalendarDays, ChevronRight, Files, ListChecks } from 'lucide-react'
 import { useLanguage } from '../i18n'
 import type { RuntimeBridge, WhaleSource } from '../platform/types'
 import { Sheet } from './Sheet'
@@ -23,14 +23,17 @@ function SourceItem({ row }: { row: SourceRow }) {
   const [full, expand] = useState(false)
   const schedule = row.kind === 'routines' || row.kind === 'reminders'
   const memory = row.kind === 'memory'
-  const Icon = schedule ? CalendarDays : memory ? Bookmark : BookOpen
-  const label = schedule ? (en ? 'Schedule' : '安排') : memory ? (en ? 'Memory' : '已确认记忆') : (en ? 'Library' : '本地资料')
+  const task = row.kind === 'tasks'
+  const Icon = schedule ? CalendarDays : task ? ListChecks : memory ? Bookmark : BookOpen
+  const label = schedule ? (en ? 'Schedule' : '安排')
+    : task ? (en ? 'Open to-do' : '未完成待办')
+    : memory ? (en ? 'Memory' : '已确认记忆') : (en ? 'Library' : '本地资料')
   const title = typeof row.title === 'string' ? row.title : ''
   const ts = schedule ? row.at : row.updatedAt
   const when = typeof ts === 'number' && ts > 0 && Number.isFinite(new Date(ts).getTime()) ? new Date(ts).toLocaleString(en ? 'en-US' : 'zh-CN', {
     year: 'numeric', month: 'short', day: 'numeric', ...(schedule ? { hour: '2-digit', minute: '2-digit', hour12: false } : {}),
   }) : ''
-  const body = row.text || ''
+  const body = row.state === 'current' ? (row.text || '') : ''
   const long = body.length > 330
   return <section className="source-original">
     <div><Icon size={15} aria-hidden="true"/><strong>{label}</strong>{when && <time>{when}</time>}</div>

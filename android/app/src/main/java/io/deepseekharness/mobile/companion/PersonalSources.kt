@@ -24,7 +24,7 @@ internal data class SourceRef(val kind: String, val id: String, val revision: St
         private val idPattern = Regex("[a-zA-Z0-9_.:-]{1,160}")
         private val revisionPattern = Regex("[a-f0-9]{64}")
         fun from(kind: String, row: JSONObject): SourceRef? {
-            if (kind !in setOf("memory", "knowledge", "reminders", "routines")) return null
+            if (kind !in setOf("memory", "knowledge", "reminders", "routines", "tasks")) return null
             val id = row.optString("id").takeIf(idPattern::matches) ?: return null
             val revision = row.optString("revision").takeIf(revisionPattern::matches) ?: return null
             return SourceRef(kind, id, revision)
@@ -68,6 +68,9 @@ internal object PersonalSources {
                 ref.kind == "memory" && allowed.memory -> (0 until memory.length()).asSequence()
                     .mapNotNull(memory::optJSONObject).firstOrNull { it.optString("id") == ref.id && usableMemory(it) }
                 ref.kind == "knowledge" && allowed.knowledge -> library.findById(ref.id)?.takeIf(::usableNote)
+                ref.kind == "tasks" && allowed.memory -> runCatching {
+                    UnifiedUnderstandingStore.open(context).use { it.queue.secretary.public(ref.id) }
+                }.getOrNull()
                 ref.kind == "reminders" || ref.kind == "routines" -> {
                     val schedule = if (ref.kind == "reminders") reminders else routines
                     (0 until schedule.length()).asSequence().mapNotNull(schedule::optJSONObject)
@@ -82,6 +85,13 @@ internal object PersonalSources {
 
     internal fun describe(ref: SourceRef, row: JSONObject): JSONObject {
         val result = ref.json()
+        if (ref.kind == "tasks") {
+            if (!PersonalTasks.usable(row) || row.optString("id") != ref.id) return result.put("state", "unavailable")
+            if (row.optString("revision") != ref.revision) return result.put("state", "changed")
+            val title = row.getString("title")
+            return result.put("state", "current").put("title", title)
+                .put("text", PersonalTasks.details(row).ifBlank { title }).put("updatedAt", row.optLong("updatedAt"))
+        }
         if (ref.kind == "reminders" || ref.kind == "routines") {
             if (!PersonalQuery.usable(row) || row.optString("id") != ref.id) return result.put("state", "unavailable")
             if (PersonalQuery.revision(row) != ref.revision) return result.put("state", "changed")
