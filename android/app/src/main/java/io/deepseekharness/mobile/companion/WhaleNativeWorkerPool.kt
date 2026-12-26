@@ -77,6 +77,7 @@ internal object WhaleNativeWorkerPool {
         val role: String = "general",
         val handoffKey: String = "",
         @Volatile var state: String,
+        val runId: String = UUID.randomUUID().toString(),
         @Volatile var reportState: String = "",
         @Volatile var summary: String = "",
         @Volatile var currentStep: String = "准备执行",
@@ -96,6 +97,24 @@ internal object WhaleNativeWorkerPool {
         @Volatile var verificationSummary: String = "",
         @Volatile var acceptanceCriteria: List<String> = emptyList(),
     ) {
+        /** Call under this entry's monitor so a stop and a late model result cannot both win. */
+        fun finish(next: String, output: String) {
+            val now = System.currentTimeMillis()
+            summary = output.take(24_000)
+            attention = if (next == "paused") output.take(160) else ""
+            currentStep = when (next) {
+                "completed" -> if (verificationState == "passed") "已验收通过" else "已完成"
+                "failed" -> "执行失败"
+                "paused" -> "等你确认"
+                "cancelled" -> "已取消"
+                else -> error("Unsupported worker state")
+            }
+            reportState = if (next == "completed") "ready" else next
+            finishedAtMs = now
+            updatedAtMs = now
+            state = next
+        }
+
         fun stage(): WhaleSuperagentCore.TicketStage = WhaleSuperagentCore.computeStage(
             deliveryFailed = deliveryFailed,
             hasAttention = attention.isNotBlank(),
@@ -127,6 +146,7 @@ internal object WhaleNativeWorkerPool {
             val resolvedRole = AgentRole.resolve(role, title = title)
             return JSONObject()
                 .put("id", id)
+                .put("runId", runId)
                 .put("title", title)
                 .put("role", resolvedRole.code)
                 .put("roleLabel", resolvedRole.label)
@@ -187,6 +207,7 @@ internal object WhaleNativeWorkerPool {
         handoffKey: String = "",
         acceptanceCriteria: List<String> = emptyList(),
         dependsOn: List<String> = emptyList(),
+        runId: String = UUID.randomUUID().toString(),
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
@@ -202,6 +223,7 @@ internal object WhaleNativeWorkerPool {
         val resolvedRole = AgentRole.resolve(role, title = title)
         val entry = WorkerEntry(
             id = id,
+            runId = runId,
             title = title.take(120),
             role = resolvedRole.code,
             handoffKey = handoffKey.trim().take(80),
@@ -225,35 +247,20 @@ internal object WhaleNativeWorkerPool {
                     val result = runCatching(block)
                     synchronized(entry) {
                         entry.control = null
-                        val doneAt = System.currentTimeMillis()
-                        entry.finishedAtMs = doneAt
-                        entry.updatedAtMs = doneAt
                         if (entry.state != "running" && entry.state != "verifying") return@worker
                         val error = result.exceptionOrNull()
                         val text = result.getOrNull().orEmpty()
                         when {
-                            error != null -> {
-                                entry.reportState = "failed"
-                                entry.currentStep = "执行失败"
-                                entry.summary = (error.message ?: error.javaClass.simpleName).take(2000)
-                                entry.state = "failed"
-                            }
+                            error != null -> entry.finish("failed", (error.message ?: error.javaClass.simpleName).take(2000))
                             text.isBlank() -> {
-                                entry.reportState = "failed"
+                                entry.finish("failed", "任务没有返回可用的内容。")
                                 entry.currentStep = "空产出已拦截"
-                                entry.summary = "执行异常：Worker 未产生有效输出，已拦截防假完成"
-                                entry.state = "failed"
                             }
-                            else -> {
-                                entry.reportState = "ready"
-                                entry.currentStep = if (entry.verificationState == "passed") "已验收通过" else "已完成"
-                                entry.summary = text.take(24_000)
-                                entry.state = "completed"
-                            }
+                            else -> entry.finish("completed", text)
                         }
                     }
                 } finally {
-                    slots.free(id)
+                    if (entries[id]?.let { it === entry } != false) slots.free(id)
                 }
             }
         }
@@ -304,33 +311,35 @@ internal object WhaleNativeWorkerPool {
 
     fun attachControl(id: String, control: WhaleNativeAgentEngine.RunControl?) {
         val entry = entries[id] ?: return
-        entry.control = control
-        if (control != null) {
-            val pending = synchronized(entry.deliveredInputs) {
+        val pending = synchronized(entry) {
+            if (entry.state == "cancelled" || entries[id] !== entry) {
+                control?.cancel()
+                return
+            }
+            if (entry.control === control) return
+            entry.control = control
+            synchronized(entry.deliveredInputs) {
                 entry.deliveredInputs.filter { it.first !in entry.readInputIds }.map { it.second }
             }
-            pending.forEach { msg -> control.steer(msg) }
         }
+        pending.forEach { msg -> control?.steer(msg) }
     }
 
-    /** 检查目标 Worker 当前是否仍处于可接收实时插话的运行状态。 */
-    fun markPaused(id: String, reason: String) {
-        val entry = entries[id] ?: return
-        synchronized(entry) {
-            if (entry.state == "cancelled") return
-            entry.reportState = "paused"
-            entry.attention = reason.take(160)
-            entry.currentStep = "已达阶段上限，暂停待确认"
-            entry.summary = reason.take(2000)
-            entry.updatedAtMs = System.currentTimeMillis()
-            entry.state = "paused"
+    /** Claim a final state before emitting receipts or notifying the conversation. */
+    fun settle(id: String, state: String, output: String, expectedRun: String? = null): Boolean {
+        val entry = entries[id] ?: return false
+        return synchronized(entry) {
+            if (entries[id] !== entry || (expectedRun != null && entry.runId != expectedRun) ||
+                (entry.state != "running" && entry.state != "verifying")) return false
+            entry.finish(state, if (state == "cancelled") entry.summary.ifBlank { entry.livePreview } else output)
+            true
         }
     }
 
     fun markVerifying(id: String, step: String = "圣骑正在独立验收产物…") {
         val entry = entries[id] ?: return
         synchronized(entry) {
-            if (entry.state == "cancelled") return
+            if (entry.state != "running") return
             entry.reportState = "verifying"
             entry.verificationState = "verifying"
             entry.currentStep = step.take(120)
@@ -342,21 +351,10 @@ internal object WhaleNativeWorkerPool {
     fun markVerificationResult(id: String, passed: Boolean, summary: String) {
         val entry = entries[id] ?: return
         synchronized(entry) {
+            if (entry.state != "verifying") return
             entry.verificationState = if (passed) "passed" else "failed"
             entry.verificationSummary = summary.take(400)
             entry.updatedAtMs = System.currentTimeMillis()
-        }
-    }
-
-    fun markFailed(id: String, reason: String) {
-        val entry = entries[id] ?: return
-        synchronized(entry) {
-            if (entry.state == "cancelled") return
-            entry.reportState = "failed"
-            entry.currentStep = "执行失败"
-            entry.summary = reason.take(2000)
-            entry.updatedAtMs = System.currentTimeMillis()
-            entry.state = "failed"
         }
     }
 
@@ -366,23 +364,24 @@ internal object WhaleNativeWorkerPool {
     }
 
     /** 追问透传（Pass-through）：直接将用户追加指令送达目标 Worker，绕过主对话重读上下文。 */
-    fun deliverFollowup(id: String, message: String): Pair<Boolean, String> {
+    fun deliverFollowup(id: String, message: String, expectedRun: String? = null): Pair<Boolean, String> {
         val entry = entries[id] ?: return false to "未找到对应的后台任务（id=$id）"
         val clean = message.trim()
         if (clean.isEmpty()) return false to "追问内容不能为空"
         val inputId = "in-${UUID.randomUUID().toString().take(8)}"
-        synchronized(entry.deliveredInputs) {
-            entry.deliveredInputs.add(inputId to clean)
+        val ctrl = synchronized(entry) {
+            if (entries[id] !== entry || (expectedRun != null && entry.runId != expectedRun) ||
+                (entry.state != "running" && entry.state != "queued")) {
+                return false to "任务状态已变化，请刷新后再试"
+            }
+            synchronized(entry.deliveredInputs) { entry.deliveredInputs.add(inputId to clean) }
             entry.hasHumanSinceReport = true
             entry.attention = ""
             entry.deliveryFailed = false
             entry.updatedAtMs = System.currentTimeMillis()
+            entry.control
         }
-        val ctrl = entry.control
-        if (entry.state == "running" && ctrl != null) {
-            ctrl.steer(clean)
-            return true to inputId
-        }
+        ctrl?.steer(clean)
         return true to inputId
     }
 
@@ -403,9 +402,15 @@ internal object WhaleNativeWorkerPool {
         }
     }
 
+    fun readFollowupIds(id: String): Set<String> {
+        val entry = entries[id] ?: return emptySet()
+        return synchronized(entry.deliveredInputs) { entry.readInputIds.toSet() }
+    }
+
     fun setAttention(id: String, question: String, reportState: String = "blocked") {
         val entry = entries[id] ?: return
         synchronized(entry) {
+            if (entry.state != "running" && entry.state != "verifying") return
             entry.attention = question.trim().take(600)
             entry.reportState = reportState
             entry.hasHumanSinceReport = false
@@ -434,29 +439,28 @@ internal object WhaleNativeWorkerPool {
 
     fun get(id: String): JSONObject? = entries[id]?.json()
 
+    fun detail(id: String): JSONObject? = entries[id]?.let { entry ->
+        synchronized(entry) {
+            entry.json().put("output", entry.summary.ifBlank { entry.livePreview })
+        }
+    }
+
     fun readFullResult(id: String): String? = entries[id]?.let { it.summary.ifBlank { it.livePreview } }
 
     fun activeIds(): Set<String> = entries.values
         .filter { it.state == "running" || it.state == "verifying" }
         .mapTo(mutableSetOf()) { it.id }
 
-    fun cancelAllRunning(): List<String> {
-        val ids = entries.values
-            .filter { it.state == "running" || it.state == "queued" || it.state == "verifying" }
-            .map { it.id }
-        ids.forEach { cancel(it) }
-        return ids
-    }
+    fun runningJobs(): Map<String, String> = entries.values
+        .filter { it.state == "running" || it.state == "queued" || it.state == "verifying" }
+        .associate { it.id to it.runId }
 
-    fun cancel(id: String): Boolean {
+    fun cancel(id: String, expectedRun: String? = null): Boolean {
         val entry = entries[id] ?: return false
         val control = synchronized(entry) {
-            entry.currentStep = "已取消"
-            entry.summary = "已由用户取消"
-            val now = System.currentTimeMillis()
-            entry.finishedAtMs = now
-            entry.updatedAtMs = now
-            entry.state = "cancelled"
+            if (entries[id] !== entry || (expectedRun != null && entry.runId != expectedRun) ||
+                entry.state !in setOf("queued", "running", "verifying")) return false
+            entry.finish("cancelled", entry.summary.ifBlank { entry.livePreview })
             entry.control
         }
         control?.cancel()

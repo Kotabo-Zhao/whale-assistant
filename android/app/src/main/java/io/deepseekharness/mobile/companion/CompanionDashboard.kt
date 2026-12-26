@@ -646,7 +646,7 @@ internal class CompanionDashboard(private val context: Context) {
                 request.optInt("offset",0),request.optInt("limit",20), withCounts = false)
             "workerGroups" -> JSONObject().put("groups",WorkerDashboardStore(context).groups())
             "workerGroupAnalysisDraft" -> JSONObject().put("draft",WorkerDashboardStore(context).analysisDraft(text("group")))
-            "workerDetail" -> WorkerDashboardStore(context).detail(text("id"),request.optInt("offset",0))
+            "workerDetail" -> WorkerDesk.detail(context, text("id"), request.optInt("offset", 0))
             "resolveToolApproval" -> {
                 val id = text("id")
                 val accept = request.optBoolean("accept", true)
@@ -710,41 +710,17 @@ internal class CompanionDashboard(private val context: Context) {
                 )
                 JSONObject(result).put("ok", true)
             }
-            "workerList" -> {
-                val base = WorkerDashboardStore(context).list()
-                val items = base.optJSONArray("items") ?: JSONArray()
-                val byId = LinkedHashMap<String, JSONObject>()
-                for (i in 0 until items.length()) {
-                    val row = items.optJSONObject(i) ?: continue
-                    val id = row.optString("id", "").trim()
-                    if (id.isNotEmpty()) {
-                        if (!row.has("status") && row.has("state")) row.put("status", row.optString("state"))
-                        byId[id] = row
-                    }
-                }
-                val live = WhaleNativeWorkerPool.snapshot()
-                for (i in 0 until live.length()) {
-                    val row = live.optJSONObject(i) ?: continue
-                    val id = row.optString("id", "").trim()
-                    if (id.isNotEmpty()) {
-                        val statusVal = when {
-                            row.optString("attention").isNotBlank() || row.optString("stage") == "person/answer" -> "attention"
-                            else -> row.optString("state", "running")
-                        }
-                        row.put("status", statusVal)
-                        byId[id] = row
-                    }
-                }
-                val merged = JSONArray()
-                byId.values.forEach { merged.put(it) }
-                base.put("items", merged).put("workers", merged)
-            }
+            "workerList" -> WorkerDesk.list(context)
             "workerPreviewDraft" -> {
                 WorkerDashboardStore(context).previewDraft(text("id"), text("revision"))
                 JSONObject().put("ok", true)
             }
-            "workerSubmit" -> WorkerRuntimeWake.submit(context, text("task"), text("mode"))
-            "workerControl" -> WorkerDashboardStore(context).command(request)
+            "workerSubmit" -> {
+                val task = text("task").trim()
+                require(task.length in 1..2000)
+                WorkerRuntimeWake.submit(context, task, text("mode"))
+            }
+            "workerControl" -> WorkerDesk.control(context, request)
             "workerPermission" -> WorkerDashboardStore(context).heldAction(text("id"),text("action"))
             "workerBlockedSettings" -> { WorkerDashboardStore(context).openBlockedSettings(text("id")); JSONObject().put("ok",true) }
             "workerResumeAuthorizedRead" -> WorkerDashboardStore(context).resumeAuthorizedRead(text("id"),request.getLong("writeSeq"))

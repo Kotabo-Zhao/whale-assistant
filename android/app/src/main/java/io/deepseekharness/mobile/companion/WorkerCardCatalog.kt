@@ -246,7 +246,7 @@ internal class WorkerCardCatalog(private val dir: File) {
         private val ATTENTION = setOf("waiting","failed","interrupted","blocked")
         private val DEPENDENCY_ATTENTION = ATTENTION + "cancelled"
         private val OWNER_ACTIVE = setOf("queued","starting","running","waiting","blocked")
-        private val fields = listOf("id","owner","title","sessionId","state","mode","group","source","priority","authorizationRevoked",
+        private val fields = listOf("id","nativeRunId","owner","title","sessionId","state","mode","group","source","priority","authorizationRevoked",
             "authoredDraft","dependsOn","revision","health","reportState","watchdog","recoveryRequired","recovery","goalRecovery","writeSeq","updatedAt","createdAt","requester","goalState","goalOutcome","goalCriteria","goalCoordinator","budget","budgetUsage")
         private val previews = listOf("scope","decisionReason","decisionEvidence","progress","summary","question","uiError","waitReason")
 
@@ -267,7 +267,7 @@ internal class WorkerCardCatalog(private val dir: File) {
 
         fun full(file: File) = AtomicFile(file).openRead().bufferedReader().use { JSONObject(it.readText()).apply { remove(HEADER) } }
         fun markMissing(row: JSONObject) {
-            if (row.optBoolean("recordUnreadable")) return
+            if (row.optBoolean("recordUnreadable") || row.has("nativeRunId")) return
             row.put("missingLedger", true).put("uiError","运行环境中找不到任务执行记录；已保存的会话仍可查看，无法从此卡继续。")
         }
         fun compact(row: JSONObject): JSONObject {

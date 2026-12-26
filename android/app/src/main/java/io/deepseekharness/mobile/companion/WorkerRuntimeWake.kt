@@ -61,14 +61,9 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             consecutiveAutoWakeups.set(0)
         }
 
-        /** 自动回收已结束的后台 Worker（done 保留池中结果供 TTL 与下游 DAG/whale_read_resource 消费，仅清理待办注意力与通知）。 */
+        /** A stop or failure ends notifications. The user can still open the saved card. */
         internal fun reapSettledWorker(app: Context, workerId: String, state: String) {
-            if (state == "done") {
-                runCatching { WhaleNativeWorkerPool.clearAttention(workerId) }
-            } else {
-                runCatching { WhaleNativeWorkerPool.remove(workerId) }
-                runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
-            }
+            runCatching { WhaleNativeWorkerPool.clearAttention(workerId) }
             runCatching { WhaleSuperagentRelay.recordWorkerEnded(app, workerId) }
             val terminal = when (state) {
                 "done" -> "completed"
@@ -240,7 +235,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             }?.also { registry.record(it) }
             val safeTask = task.trim().take(2000)
             val receipt = store.submit(safeTask, mode, commandId, title, needs, safeSourceSession, replaceExisting = replaceExisting)
-            val hasRunningHarness = runCatching { RuntimeHost.controllerOrNull()?.openHarnessAccess() }.isSuccess
+            val hasRunningHarness = runCatching { RuntimeHost.controllerOrNull()?.openHarnessAccess() }.getOrNull() != null
             if (hasRunningHarness) {
                 executor.execute {
                     runCatching {
@@ -262,42 +257,6 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("title", workerTitle)
                             .put("mode", mode)
                             .put("ownerSession", ownerSession),
-                    )
-                }
-                fun publishCallback(state: String, replyText: String) {
-                    publishWorkerCompletion(
-                        app = app,
-                        store = store,
-                        commandId = commandId,
-                        workerTitle = workerTitle,
-                        task = task,
-                        mode = mode,
-                        ownerSession = ownerSession,
-                        resolvedRole = resolvedRole,
-                        handoffKey = cleanHandoffKey,
-                        state = state,
-                        replyText = replyText,
-                    )
-                }
-                runCatching { store.acknowledge(commandId) }
-                runCatching {
-                    val now = System.currentTimeMillis()
-                    store.put(
-                        JSONObject()
-                            .put("id", commandId)
-                            .put("title", workerTitle)
-                            .put("input", task.take(2000))
-                            .put("mode", mode)
-                            .put("state", "running")
-                            .put("summary", "原生后台 Worker 正在执行…")
-                            .put("writeSeq", 1L)
-                            .put("createdAt", now)
-                            .put("updatedAt", now)
-                            .put("owner", ownerSession)
-                            .put("role", resolvedRole.code)
-                            .put("roleLabel", resolvedRole.label)
-                            .put("roleTitle", resolvedRole.jobTitle)
-                            .put("handoffKey", cleanHandoffKey),
                     )
                 }
                 val cleanCriteria = acceptanceCriteria.map { it.trim() }.filter { it.isNotEmpty() }.distinct().take(8)
@@ -334,8 +293,9 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     handoffKey = cleanHandoffKey,
                     acceptanceCriteria = cleanCriteria,
                     verifyCommand = cleanVerifyCmd,
-                    publishCallback = ::publishCallback,
+                    originalRequest = safeTask,
                 )
+                store.acknowledge(commandId)
             }
             return receipt
         }
@@ -354,8 +314,6 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             val (delivered, detail) = WhaleNativeWorkerPool.deliverFollowup(id, cleanMsg)
             if (delivered) {
                 WhaleLongTaskStore.appendDeliveredInput(app, id, detail, cleanMsg)
-            }
-            if (existingState == "running" && WhaleNativeWorkerPool.isLiveRunning(id)) {
                 return JSONObject()
                     .put("id", id)
                     .put("delivered", true)
@@ -363,6 +321,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     .put("mode", "live_steer")
                     .put("inputId", detail)
             }
+            require(cleanMsg.isNotBlank())
+            check(existingState !in setOf("running", "queued", "verifying", "cancelled")) { "任务状态已变化" }
             // Worker 已结束、挂起或不在内存池中：从检查点或磁盘工单原地拉起续跑（走人类 +1 抢占槽）
             val cp = WhaleLongTaskStore.read(app, id)
             val dashRow = runCatching { WorkerDashboardStore(app).detail(id, 0, 4) }.getOrNull()
@@ -405,7 +365,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 .put("delivered", true)
                 .put("resumed", true)
                 .put("mode", "relaunch_person_slot")
-                .put("inputId", if (delivered) detail else "resume-${System.currentTimeMillis()}")
+                .put("inputId", "resume-${System.currentTimeMillis()}")
         }
 
         /** Worker 遇到缺参或需用户拍板时主动挂起提问（进入 person/answer 态并即时通知 Router/桌宠）。 */
@@ -453,57 +413,48 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 if (resumable.isEmpty()) return@execute
                 val store = WorkerDashboardStore(app)
                 for (cp in resumable.take(3)) {
-                    val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(
-                        cp.role,
-                        mode = cp.mode,
-                        title = cp.title,
-                        task = cp.task,
-                    )
-                    val cleanHandoffKey = cp.handoffKey.trim()
-                        .ifBlank { "party/${resolvedRole.code}/${cp.id.take(8)}" }
-                        .take(80)
-                    fun publishCallback(state: String, replyText: String) {
-                        publishWorkerCompletion(
-                            app = app,
-                            store = store,
-                            commandId = cp.id,
-                            workerTitle = cp.title,
-                            task = cp.task,
-                            mode = cp.mode,
-                            ownerSession = cp.ownerSession,
-                            resolvedRole = resolvedRole,
-                            handoffKey = cleanHandoffKey,
-                            state = state,
-                            replyText = replyText,
-                            createdAtMs = cp.updatedAt,
-                            addResumedInboxEntry = true,
-                        )
+                    synchronized(this) {
+                        if (WhaleNativeWorkerPool.get(cp.id) != null || WhaleLongTaskStore.read(app, cp.id) != cp) return@synchronized
+                        restart(app, store, cp, fromRecovery = true)
                     }
-                    launchNativeLongWorker(
-                        app = app,
-                        store = store,
-                        commandId = cp.id,
-                        workerTitle = cp.title,
-                        task = cp.task,
-                        mode = cp.mode,
-                        ownerSession = cp.ownerSession,
-                        initialStage = cp.stage,
-                        initialDigest = cp.progressDigest,
-                        resumeCount = cp.resumeCount + 1,
-                        priorityBy = "wake",
-                        strength = cp.strength,
-                        ruleName = cp.ruleName,
-                        deliveredInputs = cp.deliveredInputs,
-                        readInputIds = cp.readInputIds,
-                        dependsOn = cp.dependsOn,
-                        role = resolvedRole.code,
-                        handoffKey = cleanHandoffKey,
-                        acceptanceCriteria = cp.acceptanceCriteria,
-                        verifyCommand = cp.verifyCommand,
-                        publishCallback = ::publishCallback,
-                    )
                 }
             }
+        }
+
+        /** A reply to a paused card must address this exact run, even across process restarts. */
+        @Synchronized
+        fun resumePaused(context: Context, id: String, runId: String, message: String): Boolean {
+            val app = context.applicationContext
+            val store = WorkerDashboardStore(app)
+            val cp = WhaleLongTaskStore.read(app, id) ?: return false
+            if (cp.state != "paused" || runId.isBlank() || message.isBlank() || message.length > 600) return false
+            val previous = store.detail(id)
+            if (previous.optString("nativeRunId") != runId || previous.optString("state") != "paused") return false
+            val current = WhaleNativeWorkerPool.get(id)
+            if (current != null && (current.optString("state") != "paused" || current.optString("runId") != runId)) return false
+            TaskBudgetLedger.reset("whale-worker-$id")
+            TaskBudgetLedger.reset(id)
+            restart(app, store, cp.copy(
+                deliveredInputs = cp.deliveredInputs + ("in-${java.util.UUID.randomUUID()}" to message),
+            ), fromRecovery = false)
+            return true
+        }
+
+        private fun restart(app: Context, store: WorkerDashboardStore, cp: WhaleLongTaskStore.Checkpoint, fromRecovery: Boolean) {
+            val resolved = WhaleNativeWorkerPool.AgentRole.resolve(cp.role, mode = cp.mode, title = cp.title, task = cp.task)
+            launchNativeLongWorker(
+                app = app, store = store, commandId = cp.id, workerTitle = cp.title, task = cp.task,
+                mode = cp.mode, ownerSession = cp.ownerSession,
+                initialStage = if (fromRecovery) cp.stage else 1,
+                initialDigest = cp.progressDigest,
+                resumeCount = if (fromRecovery) cp.resumeCount + 1 else 0,
+                priorityBy = if (fromRecovery) "wake" else "person",
+                strength = cp.strength, ruleName = cp.ruleName,
+                deliveredInputs = cp.deliveredInputs, readInputIds = cp.readInputIds,
+                dependsOn = cp.dependsOn, role = resolved.code,
+                handoffKey = cp.handoffKey.trim().ifBlank { "party/${resolved.code}/${cp.id.take(8)}" }.take(80),
+                acceptanceCriteria = cp.acceptanceCriteria, verifyCommand = cp.verifyCommand,
+            )
         }
 
         private fun sha256Hex(raw: String): String =
@@ -512,6 +463,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
 
         private fun publishWorkerCompletion(
             app: Context,
+            runId: String,
             store: WorkerDashboardStore,
             commandId: String,
             workerTitle: String,
@@ -526,7 +478,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             addResumedInboxEntry: Boolean = false,
         ) {
             val finishedAt = System.currentTimeMillis()
-            val cleanSummary = replyText.trim().ifBlank { if (state == "done") "任务已执行完成。" else "任务执行失败。" }
+            val cleanSummary = replyText.trim().ifBlank { if (state == "cancelled") "" else "任务没有返回可用的内容。" }
             runCatching {
                 val row = JSONObject()
                     .put("id", commandId)
@@ -534,7 +486,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     .put("input", task.take(2000))
                     .put("mode", mode)
                     .put("state", state)
-                    .put("summary", cleanSummary.take(4000))
+                    .put("summary", cleanSummary.take(24_000))
                     .put("writeSeq", finishedAt)
                     .put("createdAt", createdAtMs)
                     .put("updatedAt", finishedAt)
@@ -543,7 +495,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                     .put("roleLabel", resolvedRole.label)
                     .put("roleTitle", resolvedRole.jobTitle)
                     .put("handoffKey", handoffKey)
-                store.put(row)
+                store.putNative(row, runId)
             }
             val looksLikeFallback = cleanSummary.isBlank() ||
                 cleanSummary.contains("时间或额度到上限") ||
@@ -593,7 +545,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
 
         private fun launchNativeLongWorker(
             app: Context,
-            @Suppress("UNUSED_PARAMETER") store: WorkerDashboardStore,
+            store: WorkerDashboardStore,
             commandId: String,
             workerTitle: String,
             task: String,
@@ -612,7 +564,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
             handoffKey: String = "",
             acceptanceCriteria: List<String> = emptyList(),
             verifyCommand: String = "",
-            publishCallback: (String, String) -> Unit,
+            originalRequest: String? = null,
         ) {
             val maxStages = 6
             val resolvedRole = WhaleNativeWorkerPool.AgentRole.resolve(role, mode = mode, title = workerTitle, task = task)
@@ -638,10 +590,36 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 acceptanceCriteria = acceptanceCriteria,
                 verifyCommand = verifyCommand,
             )
+            val runId = java.util.UUID.randomUUID().toString()
+            val createdAt = System.currentTimeMillis()
+            val displayTask = originalRequest ?: workerTitle
+            store.putNative(
+                JSONObject().put("id", commandId).put("title", workerTitle).put("mode", mode)
+                    .put("state", "queued").put("owner", ownerSession).put("role", resolvedRole.code)
+                    .put("roleLabel", resolvedRole.label).put("roleTitle", resolvedRole.jobTitle)
+                    .put("handoffKey", handoffKey).put("createdAt", createdAt).put("updatedAt", createdAt)
+                    .apply { originalRequest?.let { put("input", it) } },
+                runId, start = true,
+            )
             WhaleLongTaskStore.save(app, cp)
+
+            fun publishCallback(state: String, text: String) {
+                val result = if (state == "done" && text.isBlank()) "failed" else state
+                val poolState = if (result == "done") "completed" else result
+                val output = text.ifBlank { if (result == "cancelled") "" else "任务没有返回可用的内容。" }
+                if (!WhaleNativeWorkerPool.settle(commandId, poolState, output, runId)) return
+                publishWorkerCompletion(
+                    app = app, runId = runId, store = store, commandId = commandId, workerTitle = workerTitle,
+                    task = displayTask, mode = mode, ownerSession = ownerSession, resolvedRole = resolvedRole,
+                    handoffKey = handoffKey, state = result,
+                    replyText = if (result == "cancelled") WhaleNativeWorkerPool.readFullResult(commandId).orEmpty() else output,
+                    createdAtMs = createdAt, addResumedInboxEntry = resumeCount > 0,
+                )
+            }
 
             WhaleNativeWorkerPool.submit(
                 title = workerTitle,
+                runId = runId,
                 id = commandId,
                 priorityBy = priorityBy,
                 role = resolvedRole.code,
@@ -659,7 +637,6 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                 val effects = WhaleSuperagentCore.WhaleEffectsQueue(app)
                 val control = WhaleNativeAgentEngine.RunControl()
                 WhaleNativeWorkerPool.attachControl(commandId, control)
-                val runId = "native-${java.util.UUID.randomUUID().toString().take(8)}"
                 val startedAt = System.currentTimeMillis()
                 var seq = 0L
                 fun emitHealth(stepText: String) {
@@ -676,13 +653,13 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             .put("lastProgressAt", now)
                             .put("retryUntil", 0L)
                             .put("repeated", 0)
-                            .put("task", task.take(1200))
+                            .put("task", displayTask.take(1200))
                             .put("recent", org.json.JSONArray())
-                        store.put(
+                        store.putNative(
                             JSONObject()
                                 .put("id", commandId)
                                 .put("title", workerTitle)
-                                .put("input", task.take(2000))
+                                .put("input", displayTask.take(2000))
                                 .put("mode", mode)
                                 .put("state", "running")
                                 .put("progress", shown.take(80))
@@ -696,6 +673,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 .put("roleTitle", resolvedRole.jobTitle)
                                 .put("handoffKey", handoffKey)
                                 .put("health", health),
+                            runId,
                         )
                         WorkerWatchdog.wake(app)
                     }
@@ -771,22 +749,16 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
 
                     var attemptLoop = 0
                     while (attemptLoop <= 1) {
-                        var runCancelled = false
                         val runStartMs = System.currentTimeMillis()
                         var powRetries = 0
                         while (true) {
                             for (stage in initialStage..maxStages) {
                                 if (Thread.currentThread().isInterrupted || control.cancelled.get()) throw InterruptedException("cancelled")
-                                val diskLatest = WhaleLongTaskStore.read(app, commandId)
-                                if (diskLatest != null) {
-                                    cp = cp.copy(
-                                        deliveredInputs = diskLatest.deliveredInputs,
-                                        readInputIds = diskLatest.readInputIds,
-                                    )
-                                }
+                                // Replies in this run already enter through RunControl. Only replay
+                                // unread inputs carried from a previous process or a paused run.
                                 val unreadBeforeStage = cp.unreadInputs().map { it.first }
                                 cp = cp.copy(stage = stage, updatedAt = System.currentTimeMillis())
-                                WhaleLongTaskStore.save(app, cp)
+                                WhaleLongTaskStore.saveProgress(app, cp)
                                 val rawStagePrompt = WhaleLongTaskStore.buildStagePrompt(cp)
                                 val stagePrompt = buildString {
                                     if (dagPrefix.isNotBlank() && stage == initialStage) append(dagPrefix).append("\n\n")
@@ -810,11 +782,11 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                         emitHealth(stageLabel)
                                         if (round % 4 == 0 && preview.isNotBlank()) {
                                             cp = cp.copy(progressDigest = preview.take(1600), updatedAt = System.currentTimeMillis())
-                                            WhaleLongTaskStore.save(app, cp)
+                                            WhaleLongTaskStore.saveProgress(app, cp)
                                         }
                                     },
                                 )
-                                val newlyReadPool = WhaleNativeWorkerPool.markInputsRead(commandId)
+                                val newlyReadPool = WhaleNativeWorkerPool.readFollowupIds(commandId)
                                 val allRead = (unreadBeforeStage + newlyReadPool).distinct()
                                 if (allRead.isNotEmpty()) {
                                     WhaleLongTaskStore.markInputsRead(app, commandId, allRead)
@@ -824,14 +796,13 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 totalToolCalls += res.steps.size
                                 collectedSteps.addAll(res.steps)
                                 lastElapsedMs = res.elapsedMs.coerceAtLeast(System.currentTimeMillis() - runStartMs)
-                                runCancelled = res.cancelled
+                                if (res.cancelled || control.cancelled.get()) throw InterruptedException("cancelled")
                                 if (res.budgetPaused) {
-                                    WhaleLongTaskStore.save(app, cp.copy(state = "paused", progressDigest = finalReply.take(2400), updatedAt = System.currentTimeMillis()))
-                                    WhaleNativeWorkerPool.markPaused(commandId, finalReply)
+                                    WhaleLongTaskStore.saveProgress(app, cp.copy(state = "paused", progressDigest = finalReply.take(2400), updatedAt = System.currentTimeMillis()))
                                     publishCallback("paused", finalReply)
                                     return@submit finalReply
                                 }
-                                if (!res.hitRoundLimit || stage >= maxStages || res.cancelled) break
+                                if (!res.hitRoundLimit || stage >= maxStages) break
                                 val stepSummary = res.steps.takeLast(8).joinToString("；") { "${it.label}(${if (it.ok) "成功" else "失败"})" }
                                 val digest = buildString {
                                     if (cp.progressDigest.isNotBlank()) append(cp.progressDigest.take(900)).append("\n")
@@ -839,9 +810,8 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                     if (res.reply.isNotBlank()) append("第 $stage 阶段小结：${res.reply.take(1200)}")
                                 }
                                 cp = cp.copy(stage = stage + 1, progressDigest = digest.take(2400), updatedAt = System.currentTimeMillis())
-                                WhaleLongTaskStore.save(app, cp)
+                                WhaleLongTaskStore.saveProgress(app, cp)
                             }
-                            if (runCancelled) break
                             // Proof-of-Work 门禁：拦截 203ms 零产出 / 空回复 / 兜底话术假完成
                             val pow = WhaleSuperagentCore.ProofOfWorkGuard.verify(
                                 reply = finalReply,
@@ -857,12 +827,11 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                                 continue
                             }
                             WhaleLongTaskStore.markTerminal(app, commandId, "failed")
-                            WhaleNativeWorkerPool.markFailed(commandId, pow.reason)
                             publishCallback("failed", pow.reason)
                             return@submit pow.reason
                         }
 
-                        if (runCancelled) break
+                        if (control.cancelled.get()) throw InterruptedException("cancelled")
 
                         // 独立验收门禁（Evaluator-Optimizer）：声明了验收标准或校验指令且当前非圣骑角色时强制进入 verifying
                         val needsVerify = (acceptanceCriteria.isNotEmpty() || verifyCommand.isNotBlank()) &&
@@ -931,7 +900,7 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                             progressDigest = "上次验收未通过：${verdictOutcome.failedItems.joinToString("；")}".take(2400),
                             updatedAt = System.currentTimeMillis(),
                         )
-                        WhaleLongTaskStore.save(app, cp)
+                        WhaleLongTaskStore.saveProgress(app, cp)
                         if (attemptLoop == 0) {
                             reworkFeedback = verdictOutcome.failedItems.joinToString("\n") { "- $it" }
                             WhaleNativeWorkerPool.updateProgress(commandId, step = "验收未通过，带缺陷清单自动返工…")
@@ -942,11 +911,11 @@ internal class WorkerRuntimeWake(private val context: Context) : RuntimeEventSin
                         val failNote = "独立验收未通过（已自动返工 1 次仍缺口）：${verdictOutcome.failedItems.joinToString("；")}"
                         WhaleNativeWorkerPool.markVerificationResult(commandId, passed = false, summary = failNote)
                         WhaleLongTaskStore.markTerminal(app, commandId, "paused")
-                        WhaleNativeWorkerPool.markPaused(commandId, "$failNote\n\n[最新草稿]\n${finalReply.take(1200)}")
-                        publishCallback("paused", "$failNote\n\n$reportText")
+                        publishCallback("paused", "$failNote\n\n$reportText\n\n[最新草稿]\n$finalReply")
                         return@submit failNote
                     }
 
+                    if (control.cancelled.get()) throw InterruptedException("cancelled")
                     WhaleLongTaskStore.markTerminal(app, commandId, "done")
                     runCatching {
                         effects.listDue("launch", limit = 16).firstOrNull { it.key == commandId }?.let { effects.complete(it) }

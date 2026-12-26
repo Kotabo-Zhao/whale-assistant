@@ -2297,17 +2297,13 @@ internal class WhaleNativeToolRegistry(private val context: Context) {
                 "whale_worker_cancel" -> {
                     val id = args.str("id").trim()
                     require(id.isNotEmpty()) { "缺少 Worker ID" }
-                    val poolCancelled = WhaleNativeWorkerPool.cancel(id)
-                    val dashCancelled = runCatching { WorkerDashboardStore(app).forceCancelWorker(id) }.getOrDefault(false)
-                    WhaleLongTaskStore.markTerminal(app, id, "cancelled")
-                    if (WhaleNativeWorkerPool.activeCount() == 0) WhaleNativeLiveNotification.cancel(app)
+                    val ok = WorkerDesk.stop(app, id)
                     WhaleAppControlBus.emit(JSONObject().put("action", "refresh"))
-                    val ok = poolCancelled || dashCancelled
                     ToolOutcome(
                         name,
-                        if (ok) "已停止并回收后台 Worker（$id）" else "未找到对应的后台 Worker（$id）",
+                        if (ok) "已停止后台任务，保留已有进度。" else "任务已结束或未找到，未停止其他任务。",
                         ok,
-                        JSONObject().put("id", id).put("cancelled", ok).put("poolCancelled", poolCancelled).put("dashboardCancelled", dashCancelled).toString(),
+                        JSONObject().put("id", id).put("cancelled", ok).toString(),
                         mutating = true,
                     )
                 }

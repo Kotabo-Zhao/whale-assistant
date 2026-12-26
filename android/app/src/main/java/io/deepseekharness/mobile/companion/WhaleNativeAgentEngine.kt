@@ -760,15 +760,9 @@ ${registry.keys.sorted().joinToString("\n") { name -> name+" "+registry.getValue
                     val replyText = when {
                         execDecision.targetWorker != null -> {
                             val t = execDecision.targetWorker
-                            WhaleNativeWorkerPool.cancel(t.id)
-                            WhaleSuperagentRelay.recordWorkerEnded(app, t.id)
-                            runCatching { WorkerDashboardStore(app).forceCancelWorker(t.id) }
-                            WhaleLongTaskStore.markTerminal(app, t.id, "cancelled")
-                            if (WhaleNativeWorkerPool.activeCount() == 0) {
-                                WhaleNativeLiveNotification.cancel(app)
-                            }
+                            val stopped = WorkerDesk.stop(app, t.id)
                             WhaleAppControlBus.emit(JSONObject().put("action", "refresh"))
-                            "已停止后台任务「${t.title}」（`${t.id}`）。"
+                            if (stopped) "已停止后台任务「${t.title}」。" else "「${t.title}」已结束。"
                         }
                         execDecision.ambiguousWorkers.isNotEmpty() -> {
                             buildString {

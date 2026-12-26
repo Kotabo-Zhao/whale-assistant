@@ -13,6 +13,117 @@ import java.util.concurrent.TimeUnit
 class WhaleNativeWorkerPoolTest {
 
     @Test
+    fun lateReplyOrStopCannotOverwriteAResultOrAReplacementRun() {
+        val id = UUID.randomUUID().toString()
+        val pool = WhaleNativeWorkerPool
+        val active = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val oldRun = UUID.randomUUID().toString()
+        val currentRun = UUID.randomUUID().toString()
+        val full = "一段较长且可以复制的结果".repeat(300)
+        try {
+            pool.submit("写报告", id = id, runId = oldRun) {
+                pool.setAttention(id, "需要确认格式")
+                assertTrue(pool.settle(id, "completed", full, oldRun))
+                active.countDown()
+                full
+            }
+            assertTrue(active.await(4, TimeUnit.SECONDS))
+            assertFalse(pool.cancel(id, oldRun))
+            assertFalse(pool.deliverFollowup(id, "补充", oldRun).first)
+            val done = checkNotNull(pool.detail(id))
+            assertEquals("completed", done.getString("state"))
+            assertEquals("", done.getString("attention"))
+            assertEquals(full, done.getString("output"))
+            assertTrue(done.getString("summary").length < full.length)
+            assertFalse(pool.get(id)!!.has("output"))
+            val next = CountDownLatch(1)
+            pool.submit("继续写报告", id = id, runId = currentRun) {
+                next.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                "最新结果"
+            }
+            assertTrue(next.await(4, TimeUnit.SECONDS))
+            assertFalse(pool.cancel(id, oldRun))
+            assertFalse(pool.deliverFollowup(id, "不要投到新一轮", oldRun).first)
+            assertFalse(pool.settle(id, "completed", "旧一轮返回", oldRun))
+            assertEquals(currentRun, pool.runningJobs()[id])
+            assertTrue(pool.unreadFollowups(id).isEmpty())
+        } finally {
+            release.countDown()
+            pool.cancel(id)
+            pool.remove(id)
+        }
+    }
+
+    @Test
+    fun stopRetainsPartialTextAndRejectsLatePublication() {
+        val pool = WhaleNativeWorkerPool
+        val id = UUID.randomUUID().toString()
+        val active = CountDownLatch(1)
+        val stopped = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val runId = UUID.randomUUID().toString()
+        try {
+            pool.submit("长任务", id = id, runId = runId) {
+                pool.updateProgress(id, preview = "已经整理到第 2 页")
+                pool.setAttention(id, "目标是什么")
+                active.countDown()
+                try { release.await(5, TimeUnit.SECONDS) } catch (_: InterruptedException) {
+                    if (!pool.settle(id, "completed", "迟到的结果", runId)) stopped.countDown()
+                }
+                "迟到的结果"
+            }
+            assertTrue(active.await(4, TimeUnit.SECONDS))
+            assertTrue(pool.cancel(id, runId))
+            assertTrue(stopped.await(3, TimeUnit.SECONDS))
+            assertFalse(pool.cancel(id))
+            assertFalse(pool.deliverFollowup(id, "补充", runId).first)
+            val control = WhaleNativeAgentEngine.RunControl()
+            pool.attachControl(id, control)
+            assertTrue(control.cancelled.get())
+            val state = checkNotNull(pool.detail(id))
+            assertEquals("cancelled", state.getString("state"))
+            assertEquals("", state.getString("attention"))
+            assertEquals("已经整理到第 2 页", state.getString("output"))
+        } finally {
+            release.countDown()
+            pool.cancel(id)
+            pool.remove(id)
+        }
+    }
+
+    @Test
+    fun followupArrivingBeforeControlIsAttachedIsSteeredExactlyOnce() {
+        val pool = WhaleNativeWorkerPool
+        val id = UUID.randomUUID().toString()
+        val active = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        try {
+            pool.submit("演示", id = id) {
+                active.countDown()
+                release.await(5, TimeUnit.SECONDS)
+                "完成"
+            }
+            assertTrue(active.await(4, TimeUnit.SECONDS))
+            val runId = pool.get(id)!!.getString("runId")
+            assertTrue(pool.deliverFollowup(id, "先列提纲", runId).first)
+            val control = WhaleNativeAgentEngine.RunControl()
+            pool.attachControl(id, control)
+            pool.attachControl(id, control)
+            assertTrue(pool.deliverFollowup(id, "再写正文", runId).first)
+            assertEquals(listOf("先列提纲", "再写正文"), control.drainSteers())
+            assertEquals(2, pool.markInputsRead(id).size)
+            assertEquals(2, pool.readFollowupIds(id).size)
+            assertTrue(pool.unreadFollowups(id).isEmpty())
+        } finally {
+            release.countDown()
+            pool.cancel(id)
+            pool.remove(id)
+        }
+    }
+
+    @Test
     fun submitWithUnifiedIdTracksLiveProgressAndCompletion() {
         val id = UUID.randomUUID().toString()
         val started = CountDownLatch(1)

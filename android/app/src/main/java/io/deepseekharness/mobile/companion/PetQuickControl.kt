@@ -40,8 +40,8 @@ internal object PetQuickControl {
             }
             if (matches.size == 1) {
                 val target = matches.single()
-                WhaleNativeWorkerPool.cancel(target.id)
-                return "已停止后台任务「${target.title}」（`${target.id}`）。"
+                return if (WorkerDesk.stop(context, target.id)) "已停止后台任务「${target.title}」。"
+                    else "「${target.title}」已结束。"
             }
             if (matches.size > 1) {
                 return "当前有 ${matches.size} 项活跃后台任务，请告诉我想停哪一件：${matches.joinToString("、") { "「${it.title}」" }}。"

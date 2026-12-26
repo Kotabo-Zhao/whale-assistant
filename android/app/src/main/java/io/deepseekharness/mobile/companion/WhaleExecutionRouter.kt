@@ -308,13 +308,15 @@ internal object WhaleExecutionRouter {
         ok: Boolean,
     ) {
         val app = context.applicationContext
+        val state = if (ok && rawReply.isNotBlank()) "completed" else "failed"
+        if (!WhaleNativeWorkerPool.settle(workerId, state, rawReply)) return
         val orphanedFollowups = WhaleSuperagentRelay.collectOrphanedFollowups(
             WhaleNativeWorkerPool.unreadFollowups(workerId),
         )
         val artifacts = WhaleContextLedger.extractArtifactPaths(listOf("assistant" to rawReply))
         val digest = rawReply.trim().replace(Regex("\\n{3,}"), "\n\n").take(900)
         val coordinatorText = buildString {
-            if (ok) {
+            if (state == "completed") {
                 append("刚才托付给我的「**").append(title).append("**」已经整理好了：\n\n")
                 append(digest.ifBlank { "已完成处理。" })
                 if (artifacts.isNotEmpty()) {
@@ -342,14 +344,12 @@ internal object WhaleExecutionRouter {
         // 2. 静默背景通知写入主会话下轮上下文（不额外唤醒模型）
         WhaleSuperagentRelay.recordNotice(
             "whale-main",
-            if (orphanedFollowups.isNotBlank()) "后台任务「$title」已汇总并自动回收；另有未读追问待续接：$orphanedFollowups"
-            else "后台任务「$title」已汇总并自动回收。",
+            if (orphanedFollowups.isNotBlank()) "后台任务「$title」已结束，还有补充要求未处理：$orphanedFollowups"
+            else "后台任务「$title」已结束。",
         )
-        // 3. 用完即焚自动 GC（内存池 + 磁盘任务台 + 长任务表 + 中断恢复表）
-        WhaleNativeWorkerPool.remove(workerId)
+        // Retain the result until the pool's normal expiry so the card can still be opened.
         WhaleSuperagentRelay.recordWorkerEnded(app, workerId)
-        runCatching { WorkerDashboardStore(app).forceCancelWorker(workerId) }
-        WhaleLongTaskStore.markTerminal(app, workerId, if (ok) "completed" else "failed")
+        WhaleLongTaskStore.markTerminal(app, workerId, if (state == "completed") "done" else "failed")
         if (WhaleNativeWorkerPool.activeCount() == 0) {
             WhaleNativeLiveNotification.cancel(app)
             WhaleBackgroundRecovery.disarm(app)

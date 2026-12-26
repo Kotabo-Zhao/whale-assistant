@@ -95,6 +95,38 @@ internal class WorkerDashboardStore(private val context: Context, private val co
         cleared
     }
 
+    /** Stop only the native run represented by this snapshot. Chat-only jobs have no file. */
+    fun recordStop(stopped: JSONObject) = synchronized(lock) {
+        val id = stopped.getString("id")
+        if (runCatching { UUID.fromString(id).toString() }.getOrNull() != id) return@synchronized
+        val row = try { worker(id) } catch (_: java.io.FileNotFoundException) { return@synchronized }
+        val runId = stopped.getString("runId")
+        if (row.optString("nativeRunId") != runId) return@synchronized
+        row.put("state", "cancelled").put("updatedAt", stopped.getLong("updatedAtMs"))
+            .put("summary", stopped.optString("output")).put("progress", stopped.optString("currentStep"))
+        row.remove("health")
+        row.remove("question")
+        putNative(row, runId)
+    }
+
+    /** A late heartbeat must neither reopen a stopped run nor overwrite a subsequent run. */
+    fun putNative(row: JSONObject, runId: String, start: Boolean = false) = synchronized(lock) {
+        require(runId.isNotBlank())
+        val id = row.getString("id")
+        val current = try { worker(id) } catch (_: java.io.FileNotFoundException) { null }
+        if (start && !row.has("input") && current?.has("input") == true) row.put("input", current.get("input"))
+        if (!start && current != null) {
+            val previousRun = current.optString("nativeRunId")
+            if (previousRun.isNotBlank() && previousRun != runId) return@synchronized
+            if (current.optString("state") in setOf("cancelled", "done", "completed", "failed", "paused")) return@synchronized
+            if (current.has("input")) row.put("input", current.get("input"))
+            if (current.has("createdAt")) row.put("createdAt", current.get("createdAt"))
+        }
+        row.put("nativeRunId", runId)
+            .put("writeSeq", maxOf(row.optLong("updatedAt"), (current?.optLong("writeSeq") ?: 0L) + 1L))
+        put(row)
+    }
+
     fun put(row: JSONObject) = synchronized(lock) {
         val id = row.getString("id"); require(UUID.fromString(id).toString() == id)
         val target = File(dir, "$id.json")
@@ -256,7 +288,7 @@ internal class WorkerDashboardStore(private val context: Context, private val co
         val detail = WorkerCardCatalog.compact(row)
         for (key in listOf("scope","decisionReason","decisionEvidence","summary","question","progress","uiError","modelUsage"))
             if (row.has(key)) detail.put(key,row.get(key))
-        if (guestDir.isDirectory && !File(guestDir,"$id.json").isFile) WorkerCardCatalog.markMissing(detail)
+        if (!row.has("nativeRunId") && guestDir.isDirectory && !File(guestDir,"$id.json").isFile) WorkerCardCatalog.markMissing(detail)
         data class Event(val kind: String, val data: JSONObject, val phase: Int)
         val events = mutableListOf<Event>()
         listOf("inputs" to "input", "progressHistory" to "progress", "reports" to "report").forEachIndexed { phase, (field, kind) ->
@@ -279,12 +311,12 @@ internal class WorkerDashboardStore(private val context: Context, private val co
         }).put("historyCount",events.size).put("historyOffset",offset)
     }
 
-    fun list(): JSONObject = synchronized(lock) {
+    fun list(cardsOnly: Boolean = false): JSONObject = synchronized(lock) {
         val rows = dir.listFiles { f -> f.extension == "json" && f.name != "commands.json" }.orEmpty()
             .sortedByDescending { it.lastModified() }
         JSONObject().put("items", JSONArray().apply { rows.forEach { file ->
-            val row = WorkerCardCatalog.full(file)
-            if (guestDir.isDirectory && !File(guestDir, "${row.getString("id")}.json").isFile) {
+            val row = if (cardsOnly) catalog().snapshot(file) else WorkerCardCatalog.full(file)
+            if (!row.has("nativeRunId") && guestDir.isDirectory && !File(guestDir, "${row.getString("id")}.json").isFile) {
                 WorkerCardCatalog.markMissing(row)
             }
             put(row)
@@ -474,6 +506,11 @@ internal class WorkerDashboardStore(private val context: Context, private val co
             val id = request.getString("id"); require(UUID.fromString(id).toString() == id)
             require(File(dir, "$id.json").isFile)
             require(request.getString("action") in setOf("cancel", "resume", "reply", "add", "priority", "recover"))
+            if (request.has("expectedWriteSeq")) {
+                val current = worker(id)
+                check(!current.has("nativeRunId") && current.getLong("writeSeq") == request.getLong("expectedWriteSeq"))
+                check(current.optString("state") in ACTIVE_STATES)
+            }
             require(request.optString("task").length <= 16000)
             val command=JSONObject(request.toString()).put("commandId", UUID.randomUUID().toString())
             if(request.getString("action")=="recover") {

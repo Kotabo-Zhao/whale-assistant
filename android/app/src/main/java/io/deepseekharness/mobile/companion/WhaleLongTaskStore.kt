@@ -162,6 +162,17 @@ internal object WhaleLongTaskStore {
         Checkpoint.fromJson(JSONObject(f.readText(Charsets.UTF_8)))
     }.getOrNull()
 
+    /** A delayed model callback may hold an older snapshot than a reply or a stop. */
+    @Synchronized
+    fun saveProgress(context: Context, cp: Checkpoint) {
+        val latest = read(context, cp.id) ?: return
+        if (latest.state != "running") return
+        save(context, cp.copy(
+            deliveredInputs = latest.deliveredInputs,
+            readInputIds = latest.readInputIds + cp.readInputIds,
+        ))
+    }
+
     /** 记录一条已投递给该长任务的追加追问（持久化防丢，待模型读入后标记为 readInputIds）。 */
     @Synchronized
     fun appendDeliveredInput(context: Context, id: String, inputId: String, text: String) {
@@ -216,7 +227,7 @@ internal object WhaleLongTaskStore {
                 continue
             }
             if (cp.state != "running" || nowMs - cp.updatedAt > MAX_AGE_MS || cp.resumeCount >= MAX_RESUME_ATTEMPTS) {
-                if (cp.state != "running" || nowMs - cp.updatedAt > MAX_AGE_MS) runCatching { f.delete() }
+                if (cp.state !in setOf("running", "paused", "failed") || nowMs - cp.updatedAt > MAX_AGE_MS) runCatching { f.delete() }
                 continue
             }
             if (cp.id !in activeIds) out.add(cp)
@@ -240,7 +251,7 @@ internal object WhaleLongTaskStore {
             append("[长任务断点续跑 · 第 ${cp.stage}/${cp.maxStages} 阶段")
             if (cp.resumeCount > 0) append(" · 崩溃恢复第 ${cp.resumeCount} 次")
             append("]\n")
-            append("原始任务：${cp.task.take(WhaleSuperagentCore.ASSIGNMENT_PREVIEW_CHARS)}\n")
+            append("原始任务：${cp.task}\n")
             if (cp.progressDigest.isNotBlank()) {
                 val trunc = WhaleSuperagentCore.ResourceTruncator.truncate(
                     cp.progressDigest,

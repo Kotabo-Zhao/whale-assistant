@@ -4954,41 +4954,14 @@ class MobileRuntimePlugin : Plugin() {
         val taskId = call.getString("taskId")?.trim().orEmpty()
         val scope = call.getString("scope")?.trim()?.lowercase().orEmpty()
         val appCtx = context.applicationContext
-        if (taskId.isNotEmpty()) {
-            val cancelled = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancel(taskId)
-            val dashCancelled = runCatching {
-                io.deepseekharness.mobile.companion.WorkerDashboardStore(appCtx).forceCancelWorker(taskId)
-            }.getOrDefault(false)
-            val anyCancelled = cancelled || dashCancelled
-            if (anyCancelled) {
-                io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, taskId)
-                runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, taskId, "cancelled") }
-            }
-            if (io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.activeCount() == 0) {
-                io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.disarm(appCtx)
-                io.deepseekharness.mobile.companion.WhaleNativeLiveNotification.cancel(appCtx)
-            }
-            call.resolve(JSObject().put("ok", anyCancelled).put("taskId", taskId))
+        if (call.getString("taskId") != null) {
+            val stopped = io.deepseekharness.mobile.companion.WorkerDesk.stop(appCtx, taskId)
+            call.resolve(JSObject().put("ok", stopped).put("taskId", taskId))
             return
         }
-        val control = if (requestId.isNotEmpty()) activeNativeChats[requestId] else null
-        control?.cancel()
-        val cancelAllWorkers = scope == "all" || (scope != "foreground" && requestId.isEmpty())
-        if (!cancelAllWorkers) {
-            call.resolve(JSObject().put("ok", true).put("stopped", 0))
-            return
-        }
-        val stopped = io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.cancelAllRunning()
-        stopped.forEach { id ->
-            runCatching { io.deepseekharness.mobile.companion.WorkerDashboardStore(appCtx).forceCancelWorker(id) }
-            io.deepseekharness.mobile.companion.WhaleSuperagentRelay.recordWorkerEnded(appCtx, id)
-            runCatching { io.deepseekharness.mobile.companion.WhaleLongTaskStore.markTerminal(appCtx, id, "cancelled") }
-        }
-        if (io.deepseekharness.mobile.companion.WhaleNativeWorkerPool.activeCount() == 0) {
-            io.deepseekharness.mobile.companion.WhaleBackgroundRecovery.disarm(appCtx)
-            io.deepseekharness.mobile.companion.WhaleNativeLiveNotification.cancel(appCtx)
-        }
-        call.resolve(JSObject().put("ok", true).put("stopped", stopped.size))
+        if (requestId.isNotEmpty()) activeNativeChats[requestId]?.cancel()
+        val stopped = if (scope == "all") io.deepseekharness.mobile.companion.WorkerDesk.stopAll(appCtx) else 0
+        call.resolve(JSObject().put("ok", true).put("stopped", stopped))
     }
 
     @PluginMethod

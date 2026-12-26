@@ -499,7 +499,7 @@ internal class WhaleLiveIslandOverlay(
     private fun handleDangerAction() {
         val wid = currentSnap.workerId
         if (wid.isNotBlank()) {
-            val ok = runCatching { WhaleNativeWorkerPool.cancel(wid) }.getOrDefault(false)
+            val ok = runCatching { WorkerDesk.stop(context, wid) }.getOrDefault(false)
             Toast.makeText(context, if (ok) "已取消后台任务" else "任务已结束", Toast.LENGTH_SHORT).show()
         }
         setExpandedState(false)
