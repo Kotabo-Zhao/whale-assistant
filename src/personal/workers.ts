@@ -26,6 +26,7 @@ export type Worker = {
   step: string
   question: string
   output: string
+  userRequest: string
   updated: number
   canReply: boolean
   canStop: boolean
@@ -67,7 +68,7 @@ export function workerFrom(value: unknown): Worker | null {
   const output = text(row.output) || text(row.livePreview) || text(row.summary)
   return {
     id, runId, writeSeq,
-    title: text(row.title) || text(row.task), status, group, step, question, output,
+    title: text(row.title) || text(row.task), status, group, step, question, output, userRequest: text(row.userRequest),
     updated: number(row.updatedAtMs) || number(row.updatedAt) || number(row.finishedAtMs) || number(row.createdAt) || 0,
     canReply: target && row.canReply === true && group !== 'finished' && status !== 'verifying' && status !== 'paused',
     canStop: target && row.canStop === true && group !== 'finished' && status !== 'paused',
@@ -104,4 +105,15 @@ export function workerSubtitle(row: Worker, en: boolean) {
       .replace(/\n+/g, ' · ').trim() || label
   }
   return row.step && row.step !== label ? row.step : label
+}
+
+export function workerTime(updated: number, en: boolean, now = new Date()) {
+  const date = new Date(updated)
+  if (updated <= 0 || !Number.isFinite(date.getTime())) return ''
+  const time = date.toLocaleTimeString(en ? 'en-US' : 'zh-CN', { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' })
+  if (date.toDateString() === now.toDateString()) return time
+  const day = date.toLocaleDateString(en ? 'en-US' : 'zh-CN', {
+    month: 'short', day: 'numeric', ...(date.getFullYear() !== now.getFullYear() ? { year: 'numeric' } : {}),
+  })
+  return day + ' ' + time
 }

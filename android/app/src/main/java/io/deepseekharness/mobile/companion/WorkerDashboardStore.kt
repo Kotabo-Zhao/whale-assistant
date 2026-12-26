@@ -120,6 +120,7 @@ internal class WorkerDashboardStore(private val context: Context, private val co
             if (previousRun.isNotBlank() && previousRun != runId) return@synchronized
             if (current.optString("state") in setOf("cancelled", "done", "completed", "failed", "paused")) return@synchronized
             if (current.has("input")) row.put("input", current.get("input"))
+            if (current.optBoolean("personalRequest")) row.put("personalRequest", true)
             if (current.has("createdAt")) row.put("createdAt", current.get("createdAt"))
         }
         row.put("nativeRunId", runId)
@@ -286,6 +287,7 @@ internal class WorkerDashboardStore(private val context: Context, private val co
         require(offset >= 0 && limit in 1..40)
         val row = worker(id)
         val detail = WorkerCardCatalog.compact(row)
+        if (row.has("nativeRunId") && row.optBoolean("personalRequest")) detail.put("userRequest", row.optString("input"))
         for (key in listOf("scope","decisionReason","decisionEvidence","summary","question","progress","uiError","modelUsage"))
             if (row.has(key)) detail.put(key,row.get(key))
         if (!row.has("nativeRunId") && guestDir.isDirectory && !File(guestDir,"$id.json").isFile) WorkerCardCatalog.markMissing(detail)
@@ -328,11 +330,16 @@ internal class WorkerDashboardStore(private val context: Context, private val co
             }
         })
     }
-    fun submit(task: String, mode: String, commandId: String = UUID.randomUUID().toString(), title: String? = null, needs: String = "none", sourceSession: String? = null, replaceExisting: Boolean = false): JSONObject {
+    fun validateStart(task: String, mode: String, commandId: String, needs: String, sourceSession: String?) {
         val text = task.trim()
         require(text.isNotEmpty() && text.length <= 2000 && mode in setOf("read", "device", "create"))
         require(UUID.fromString(commandId).toString() == commandId && needs in setOf("none","library","memory","both"))
         require(sourceSession == null || (mode in setOf("read","create") && sourceSession.startsWith("session-") && BubbleSessionRegistry.valid(sourceSession) && BubbleSessionRegistry(context).contains(sourceSession)))
+    }
+
+    fun submit(task: String, mode: String, commandId: String = UUID.randomUUID().toString(), title: String? = null, needs: String = "none", sourceSession: String? = null, replaceExisting: Boolean = false): JSONObject {
+        val text = task.trim()
+        validateStart(text, mode, commandId, needs, sourceSession)
         val command = JSONObject().put("commandId", commandId).put("action", "start")
             .put("task", text).put("mode", mode).put("needs",needs).put("createdAt", System.currentTimeMillis())
             .apply { title?.takeIf(String::isNotBlank)?.let { put("title", it.take(120)) } }

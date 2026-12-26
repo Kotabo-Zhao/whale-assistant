@@ -2498,6 +2498,7 @@ export const english: Readonly<Record<string, string>> = {
   '正在写东西': 'Writing',
   '正在看屏幕': 'Looking at the screen',
   '正在安排后台': 'Working in the background',
+  '准备执行': 'Getting started',
   '用时 {0}s': '{0}s',
   '请确认：{0}': 'Please confirm: {0}',
   '这项操作要等你点头才会执行。': 'This waits until you say yes.',

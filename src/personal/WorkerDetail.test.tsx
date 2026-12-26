@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, waitFor, within } from '@testing-librar
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { RuntimeBridge } from '../platform/types'
 import { WhaleChatScreen } from '../screens/WhaleChatScreen'
-import { workerFrom, workerHighlights, workerList } from './workers'
+import { workerFrom, workerHighlights, workerList, workerTime } from './workers'
 import { WorkerDetail } from './WorkerDetail'
 
 const first = { id: 'task-1', runId: 'version-1', state: 'running', title: '整理周报', canReply: true, canStop: true }
@@ -25,6 +25,12 @@ beforeEach(() => {
 })
 
 describe('background task states', () => {
+  it('adds a date for older tasks, and no fake timestamp for missing data', () => {
+    const day = new Date(2026, 11, 25, 14, 35)
+    expect(workerTime(day.getTime(), false, day)).toBe('14:35')
+    expect(workerTime(day.getTime(), false, new Date(2026, 11, 26))).toContain('12月25日')
+    expect(workerTime(0, true)).toBe('')
+  })
   it('prefers terminal states to old questions and ignores duplicate, missing or malformed IDs', () => {
     const rows = workerList({ items: [
       { ...first, updatedAt: 120, attention: '旧问题', stage: 'person/answer', status: 'attention', state: 'cancelled' },
@@ -99,6 +105,18 @@ describe('task detail', () => {
     expect(screen.getByRole('textbox')).toHaveValue('请先列大纲')
   })
 
+  it('keeps the reply under the real run ID when the first receipt had only a task ID', async () => {
+    const drafts = { current: new Map<string, string>() }
+    const pending = workerFrom({ id: first.id, state: 'queued', pending: true })!
+    api.mockResolvedValue(first)
+    const view = render(<WorkerDetail initial={pending} bridge={bridge} onClose={vi.fn()} changed={vi.fn()} drafts={drafts}/>)
+    fireEvent.change(await screen.findByRole('textbox'), { target: { value: '只要一页' } })
+    view.unmount()
+    render(detail(drafts))
+    await waitFor(() => expect(screen.getByText('停止这项任务')).toBeEnabled())
+    expect(screen.getByRole('textbox')).toHaveValue('只要一页')
+  })
+
   it('never submits a stale reply to a different generation of the same task', async () => {
     api.mockResolvedValue({ ...first, runId: 'next-version' })
     render(detail())
@@ -127,6 +145,22 @@ describe('task detail', () => {
 })
 
 describe('creating a task', () => {
+  it('uses the complete original request for editing a finished task without dispatching it', async () => {
+    const goal = '帮我按顺序整理出差清单，包含会议资料、行李、火车票和目的地的天气。\n用清单形式呈现。'
+    const row = { ...first, title: '整理出差清单', state: 'completed', updatedAtMs: Date.now() }
+    api.mockImplementation(request => Promise.resolve(request.operation === 'workerList'
+      ? { items: [row] } : { ...row, userRequest: goal, output: '结果摘要' }))
+    render(<WhaleChatScreen bridge={bridge} onNavigate={vi.fn()} />)
+    const draft = screen.getByRole('textbox', { name: '输入消息' })
+    fireEvent.change(draft, { target: { value: '另一项草稿' } })
+    fireEvent.click(await screen.findByText('整理出差清单'))
+    fireEvent.click(await screen.findByText('查看原始要求'))
+    expect(screen.getByText(/火车票/)).toBeVisible()
+    fireEvent.click(screen.getByText('编辑为新任务'))
+    expect(screen.getByLabelText('任务目标')).toHaveValue(goal)
+    expect(draft).toHaveValue('另一项草稿')
+    expect(api).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'workerSubmit' }))
+  })
   it('requires a real receipt, forwards the precise goal once, and clears the matching draft only on success', async () => {
     let seen = 0
     const goal = '检查第一段\n第二段保持原样'

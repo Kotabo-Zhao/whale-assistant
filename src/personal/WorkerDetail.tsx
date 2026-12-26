@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState, type MutableRefObject } from 'react'
-import { ArrowUp, Check, ChevronRight, Copy, LoaderCircle, RefreshCw, Square } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Copy, LoaderCircle, Pencil, RefreshCw, Square } from 'lucide-react'
 import { useLanguage } from '../i18n'
 import { ChatMarkdown } from '../chat/ChatMarkdown'
 import { copyTextToClipboard } from '../chat/clipboard'
 import { useVisiblePoll } from '../chat/useVisiblePoll'
 import type { RuntimeBridge } from '../platform/types'
 import { Sheet } from './Sheet'
-import { workerFrom, workerLabel, workerSubtitle, type Worker } from './workers'
+import { workerFrom, workerLabel, workerSubtitle, workerTime, type Worker } from './workers'
 import './workers.css'
 
 export function WorkerRow({ item, onOpen, compact = false }: {
@@ -16,24 +16,27 @@ export function WorkerRow({ item, onOpen, compact = false }: {
   const title = item.title || (en ? 'Background task' : '后台任务')
   const state = workerLabel(item.status, en)
   const subtitle = workerSubtitle(item, en)
+  const time = !compact && workerTime(item.updated, en)
   return <button type="button" className={compact ? 'job-row is-compact' : 'job-row'} onClick={onOpen}>
     <span className="job-row-text">
       <span className="job-row-top"><strong>{title}</strong>
         <span className="job-status" data-state={item.status} data-group={item.group}>{state}</span>
       </span>
       {subtitle !== state && (!compact || item.question) && <small>{subtitle}</small>}
+      {time && <time>{time}</time>}
     </span>
     <ChevronRight size={17} aria-hidden="true"/>
   </button>
 }
 
-export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy }: {
+export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy, onEdit }: {
   bridge: RuntimeBridge; initial: Worker; drafts: MutableRefObject<Map<string, string>>
   onClose: () => void; changed: () => void; onBusy?: (value: boolean) => void
+  onEdit?: (goal: string) => void
 }) {
   const en = useLanguage() === 'en'
   const [item, setItem] = useState(initial)
-  const key = initial.id + '/' + (initial.runId || '')
+  const key = item.id + '/' + (item.runId || '')
   const [reply, setReply] = useState(() => drafts.current.get(key) ?? '')
   const [loaded, setLoaded] = useState(false)
   const [unavailable, setUnavailable] = useState(false)
@@ -61,6 +64,8 @@ export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy
         setChangedRun(true)
         return
       }
+      // A receipt may arrive before the first snapshot has a run ID.
+      if (next.runId && !run.current) setReply(drafts.current.get(next.id + '/' + next.runId) ?? '')
       run.current = next.runId
       setItem(next)
       setLoaded(true)
@@ -68,7 +73,7 @@ export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy
     } catch {
       if (active.current && ticket === version.current) setUnavailable(true)
     }
-  }, [bridge, initial.id])
+  }, [bridge, initial.id, drafts])
   useVisiblePoll(!changedRun && (!loaded || item.group !== 'finished'), 2400, read)
 
   const update = (value: string) => {
@@ -100,7 +105,7 @@ export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy
         return
       }
       setLoaded(false)
-      if (!stop) update('')
+      update('')
       if (result.queued === true) {
         setQueuedAt(item.writeSeq)
         setReceipt(en ? 'Request queued. Waiting for the task.' : '请求已排队，正在等待任务响应。')
@@ -127,12 +132,18 @@ export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy
     setReceipt(ok ? (en ? 'Copied' : '已复制') : (en ? 'Select and hold to copy.' : '请长按正文选择复制。'))
   }
   const output = item.output && item.output !== item.question && item.output !== item.step
+  const updated = workerTime(item.updated, en)
   return <Sheet title={en ? 'Task details' : '任务详情'} onClose={onClose} busy={busy} manageBack={!onBusy}>
     <div className="tide-form job-detail">
       <div className="job-row-top">
         <strong className="tide-detail-title">{item.title || (en ? 'Background task' : '后台任务')}</strong>
         <span className="job-status" data-state={item.status} data-group={item.group}>{workerLabel(item.status, en)}</span>
       </div>
+      {updated && <time>{en ? 'Updated ' : '更新于 '}{updated}</time>}
+      {item.userRequest && item.userRequest !== item.title && <details className="tide-more">
+        <summary>{en ? 'Original request' : '查看原始要求'}</summary>
+        <p className="job-request">{item.userRequest}</p>
+      </details>}
       {item.question && <p className="tide-note">{item.question}</p>}
       {!item.question && item.step && item.group === 'active' && <p>{item.step}</p>}
       {changedRun ? <p role="alert">{en ? 'A new run started. Reopen the task to see it.' : '这项任务已经重新开始，请重新打开查看。'}</p>
@@ -158,6 +169,10 @@ export function WorkerDetail({ bridge, initial, drafts, onClose, changed, onBusy
           item.question ? (en ? 'Reply' : '回复') : (en ? 'Send instructions' : '发送补充')}</button>}
       {item.canStop && <button type="button" className="tide-danger" disabled={disabled} onClick={() => void send(true)}>
         <Square size={14}/>{en ? 'Stop this task' : '停止这项任务'}</button>}
+      {onEdit && item.userRequest && ['completed', 'cancelled', 'failed'].includes(item.status) &&
+        <button className="tide-secondary" type="button" disabled={disabled} onClick={() => onEdit(item.userRequest)}>
+          <Pencil size={16}/>{en ? 'Edit as a new task' : '编辑为新任务'}
+        </button>}
     </div>
   </Sheet>
 }

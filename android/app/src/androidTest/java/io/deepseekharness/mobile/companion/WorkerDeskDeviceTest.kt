@@ -43,8 +43,8 @@ class WorkerDeskDeviceTest {
 
     private fun start() {
         val ready = CountDownLatch(1)
-        desk.putNative(row("running").put("input", "原始要求"), runId, start = true)
-        pool.submit(title, id = id, runId = runId) {
+        desk.putNative(row("running").put("input", "原始要求").put("personalRequest", true), runId, start = true)
+        pool.submit(title, id = id, runId = runId, userRequest = "原始要求") {
             pool.updateProgress(id, preview = "已处理第一部分")
             pool.setAttention(id, "还需要哪部分？")
             ready.countDown()
@@ -66,6 +66,8 @@ class WorkerDeskDeviceTest {
     @Test fun replyAndStopAddressOnlyThisRunAndKeepThePartialOutputOnDisk() {
         start()
         assertEquals("attention", item().getString("status"))
+        assertFalse(item().has("userRequest"))
+        assertEquals("原始要求", detail().getString("userRequest"))
         assertTrue(detail().getBoolean("canReply"))
         assertFalse(control("add", "旧输入", token = "previous"))
         assertFalse(control("cancel", token = "previous"))
@@ -84,6 +86,7 @@ class WorkerDeskDeviceTest {
         val stopped = detail()
         assertEquals("cancelled", stopped.getString("status"))
         assertEquals("已处理第一部分", stopped.getString("output"))
+        assertEquals("原始要求", stopped.getString("userRequest"))
         assertFalse(stopped.getBoolean("canStop"))
         assertEquals("cancelled", item().getString("status"))
     }
@@ -96,6 +99,7 @@ class WorkerDeskDeviceTest {
         assertTrue(preview.getString("summary").length <= 400)
         assertFalse(preview.has("input"))
         assertFalse(preview.has("output"))
+        assertFalse(detail().has("userRequest"))
         assertEquals(result, detail().getString("output"))
         assertFalse(control("cancel"))
         assertFalse(control("add", "不要重复发起"))
@@ -110,11 +114,12 @@ class WorkerDeskDeviceTest {
     @Test fun delayedProgressCannotDropAnAnswerOrRecreateACancelledCheckpoint() {
         val cp = WhaleLongTaskStore.Checkpoint(
             id, title, "原任务", "read", "session-whale-task-desk", 1, 6, "摘要", 0,
-            "running", System.currentTimeMillis(),
+            "running", System.currentTimeMillis(), userRequest = "用户原话",
         )
         WhaleLongTaskStore.save(app, cp)
         WhaleLongTaskStore.appendDeliveredInput(app, id, "ask", "先完成最后一部分")
         WhaleLongTaskStore.saveProgress(app, cp.copy(progressDigest = "已生成部分正文"))
+        assertEquals("用户原话", WhaleLongTaskStore.read(app, id)!!.userRequest)
         assertEquals("先完成最后一部分", WhaleLongTaskStore.read(app, id)!!.unreadInputs().single().second)
         WhaleLongTaskStore.markTerminal(app, id, "paused")
         desk.putNative(row("paused", "需要补充"), runId, start = true)

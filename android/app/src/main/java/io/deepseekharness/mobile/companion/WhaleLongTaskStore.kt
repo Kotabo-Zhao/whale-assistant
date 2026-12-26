@@ -40,6 +40,7 @@ internal object WhaleLongTaskStore {
         val acceptanceCriteria: List<String> = emptyList(),
         val verifyCommand: String = "",
         val verifyAttempts: Int = 0,
+        val userRequest: String = "",
     ) {
         fun unreadInputs(): List<Pair<String, String>> = deliveredInputs.filter { it.first !in readInputIds }
 
@@ -72,6 +73,7 @@ internal object WhaleLongTaskStore {
                 .put("acceptanceCriteria", JSONArray(acceptanceCriteria))
                 .put("verifyCommand", verifyCommand)
                 .put("verifyAttempts", verifyAttempts)
+                .put("userRequest", userRequest)
         }
 
         companion object {
@@ -131,6 +133,7 @@ internal object WhaleLongTaskStore {
                     },
                     verifyCommand = obj.optString("verifyCommand", ""),
                     verifyAttempts = obj.optInt("verifyAttempts", 0).coerceAtLeast(0),
+                    userRequest = obj.optString("userRequest").take(2000),
                 )
             }
         }

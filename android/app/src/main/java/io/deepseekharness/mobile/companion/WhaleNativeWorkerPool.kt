@@ -78,6 +78,7 @@ internal object WhaleNativeWorkerPool {
         val handoffKey: String = "",
         @Volatile var state: String,
         val runId: String = UUID.randomUUID().toString(),
+        val userRequest: String = "",
         @Volatile var reportState: String = "",
         @Volatile var summary: String = "",
         @Volatile var currentStep: String = "准备执行",
@@ -208,6 +209,7 @@ internal object WhaleNativeWorkerPool {
         acceptanceCriteria: List<String> = emptyList(),
         dependsOn: List<String> = emptyList(),
         runId: String = UUID.randomUUID().toString(),
+        userRequest: String = "",
         block: () -> String,
     ): String {
         val now = System.currentTimeMillis()
@@ -224,6 +226,7 @@ internal object WhaleNativeWorkerPool {
         val entry = WorkerEntry(
             id = id,
             runId = runId,
+            userRequest = userRequest,
             title = title.take(120),
             role = resolvedRole.code,
             handoffKey = handoffKey.trim().take(80),
@@ -442,6 +445,7 @@ internal object WhaleNativeWorkerPool {
     fun detail(id: String): JSONObject? = entries[id]?.let { entry ->
         synchronized(entry) {
             entry.json().put("output", entry.summary.ifBlank { entry.livePreview })
+                .apply { if (entry.userRequest.isNotBlank()) put("userRequest", entry.userRequest) }
         }
     }
 

@@ -51,6 +51,10 @@
 .job-retry { justify-content:space-between; }
 .job-retry button { flex:none; }
 .job-detail > .tide-note { overflow-wrap:anywhere; }
+.job-request { white-space:pre-wrap; overflow-wrap:anywhere; }
+.job-row-text time,.tide-sheet .job-detail time { color:var(--t-mid); font-size:12px; font-weight:400; }
+.tide-sheet .job-detail time { margin-top:-7px; }
+.job-detail .tide-more summary { padding:3px 0; }
 @media (max-width:360px) {
   #root .job-toolbar select,#root .job-toolbar button { padding-inline:9px; font-size:13px; }
 }

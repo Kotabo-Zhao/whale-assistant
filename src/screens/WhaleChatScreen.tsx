@@ -1617,6 +1617,11 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     connectingTask.current = null
     setTaskSheetOpen(true)
   }, [currentSession.id])
+  const openWorker = workers.open
+  const editWorker = useCallback((goal: string) => {
+    openWorker(null)
+    openTask('', { mode: 'background', project: DEFAULT_TASK_PROJECT, clockRoute: '', goal })
+  }, [openWorker, openTask])
   useEffect(() => {
     if (connected && isVisible && !anyOverlayOpen && !locked && connectingTask.current?.session === currentSession.id) openTask('')
   }, [connected, isVisible, currentSession.id, anyOverlayOpen, locked, openTask])
@@ -1763,7 +1768,8 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (request.panel) {
       if (anyOverlayOpen || locked) {
         setUploadNotice(en ? 'Finish the current action first.' : '请先完成当前操作。')
-      } else openPanel(request.panel)
+      } else if (request.panel === 'task' && request.draft) editWorker(request.draft)
+      else openPanel(request.panel)
       return
     }
     if (request.session && request.session !== currentSession.id) {
@@ -1786,7 +1792,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
     if (request.draft) setInput(prev => [prev, request.draft].filter(Boolean).join('\n'))
     if (request.focus || request.draft) inputRef.current?.focus()
     if (request.voice && !recording && !transcribing) void voiceAction.current()
-  }, [request, isVisible, currentSession.id, en, sessions, locked, onRequestConsumed, recording, transcribing, sending, setInput, projectRunning, anyOverlayOpen, openPanel])
+  }, [request, isVisible, currentSession.id, en, sessions, locked, onRequestConsumed, recording, transcribing, sending, setInput, projectRunning, anyOverlayOpen, openPanel, editWorker])
   const workStatus = useMemo(() => {
     const approvalPending = liveParts.some(part =>
       part.kind === 'card' && part.card.type === 'approval' && part.card.state !== 'accepted' && part.card.state !== 'declined',
@@ -1919,7 +1925,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, conn
         </button>}
       </div>}
       {isVisible && workers.selected && <WorkerDetail bridge={bridge} initial={workers.selected}
-        drafts={workers.drafts} onClose={() => workers.open(null)} changed={workers.changed} onBusy={setStartingTask}/>}
+        drafts={workers.drafts} onClose={() => workers.open(null)} changed={workers.changed} onBusy={setStartingTask} onEdit={editWorker}/>}
 
       {pickerOpen && (
         <ContextPicker

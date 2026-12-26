@@ -28,7 +28,7 @@ const localDateTime = (at = Date.now() + 60 * 60 * 1000): string => {
 
 /** User-facing task ledger backed by the same rows the Agent reads; it never fabricates tasks. */
 export function AssistantTasks({ onOpenSession, back, showWorkers = false, startWorker }: {
-  startWorker?: () => void
+  startWorker?: (goal?: string) => void
   back?: () => void; onOpenSession?: (id: string) => void; showWorkers?: boolean
 }) {
   const [section, setSection] = useState<'briefings' | 'todo' | 'agents'>(onOpenSession ? (showWorkers ? 'agents' : 'briefings') : 'todo')

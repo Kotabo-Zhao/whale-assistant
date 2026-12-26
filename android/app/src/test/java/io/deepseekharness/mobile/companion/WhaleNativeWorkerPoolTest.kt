@@ -13,6 +13,16 @@ import java.util.concurrent.TimeUnit
 class WhaleNativeWorkerPoolTest {
 
     @Test
+    fun generatedTitleMarksTruncationAndKeepsWordsAndSurrogatesIntact() {
+        assertEquals("周末 读书", WorkerRuntimeWake.defaultTaskTitle(" 周末\n读书 "))
+        assertEquals("Prepare Amber reading plan with short…",
+            WorkerRuntimeWake.defaultTaskTitle("Prepare Amber reading plan with short breaks for a weekend with friends"))
+        val prefix = "鲸".repeat(40)
+        assertEquals(prefix + "…", WorkerRuntimeWake.defaultTaskTitle(prefix + "🐳鲸"))
+        assertEquals(prefix + "🐳", WorkerRuntimeWake.defaultTaskTitle(prefix + "🐳"))
+    }
+
+    @Test
     fun lateReplyOrStopCannotOverwriteAResultOrAReplacementRun() {
         val id = UUID.randomUUID().toString()
         val pool = WhaleNativeWorkerPool

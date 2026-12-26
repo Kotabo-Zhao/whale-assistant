@@ -184,6 +184,10 @@ export function visibleApprovalSummary(summary: string): string {
 
 export function localizeWorkLine(line: string): string {
   switch (line) {
+    case '准备执行':
+      return t('准备执行')
+    case '排队等待槽位':
+      return t('排队中')
     case '正在想':
       return t('正在想')
     case '正在查资料':

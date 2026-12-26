@@ -718,7 +718,7 @@ internal class CompanionDashboard(private val context: Context) {
             "workerSubmit" -> {
                 val task = text("task").trim()
                 require(task.length in 1..2000)
-                WorkerRuntimeWake.submit(context, task, text("mode"))
+                WorkerRuntimeWake.submit(context, task, text("mode"), directResult = true)
             }
             "workerControl" -> WorkerDesk.control(context, request)
             "workerPermission" -> WorkerDashboardStore(context).heldAction(text("id"),text("action"))
