@@ -8,6 +8,7 @@ import { GuideSetup } from '../personal/GuideSetup'
 import { ChatWelcome } from '../personal/ChatWelcome'
 import { useComposerAction } from '../personal/useComposerAction'
 import { ChatLocalReview } from '../personal/ChatLocalReview'
+import { ReminderAccess } from '../personal/ReminderAccess'
 import { localDraft, type LocalDraft } from '../personal/localDraft'
 import { activeSessionKey, sessionKey, type ChatRequest } from '../personal/daybook'
 import { useLanguage } from '../i18n'
@@ -2757,6 +2758,9 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
         </div>
       )}
 
+      {isVisible && (local.draft?.panel === 'remind' || (local.receipt?.notificationStatus && !local.draft && !local.shortcut)) &&
+        <ReminderAccess bridge={bridge} initial={local.draft ? undefined : local.receipt?.notificationStatus}
+          notify={notifications ?? (() => onNavigate('reminders'))}/>}
       {local.receipt && !local.draft && !local.shortcut && <div className="local-commit" role={local.receipt.ok ? 'status' : 'alert'}>
         {local.receipt.ok && <Check size={16} aria-hidden="true"/>}
         <span>{local.receipt.text}</span>

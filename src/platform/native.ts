@@ -230,7 +230,7 @@ interface NativeRuntimePlugin {
   openAccessibilitySettings(): Promise<void>
   getKeepAliveState(): Promise<KeepAliveState>
   requestNotificationPermission(): Promise<NotificationPermissionResult>
-  openNotificationSettings(): Promise<void>
+  openNotificationSettings(options?: { reminders: boolean }): Promise<void>
   openApplicationSettings(): Promise<void>
   overlayBallState(): Promise<unknown>
   openOverlaySettings(): Promise<void>
@@ -577,7 +577,7 @@ function createNativeBridge(): RuntimeBridge {
     openAccessibilitySettings: () => NativeRuntime.openAccessibilitySettings(),
     getKeepAliveState: () => NativeRuntime.getKeepAliveState().then(validateKeepAliveState),
     requestNotificationPermission: () => NativeRuntime.requestNotificationPermission().then(validateNotificationPermissionResult),
-    openNotificationSettings: () => NativeRuntime.openNotificationSettings(),
+    openNotificationSettings: options => NativeRuntime.openNotificationSettings(options),
     openApplicationSettings: () => NativeRuntime.openApplicationSettings(),
     getOverlayBallState: () => NativeRuntime.overlayBallState().then(validateOverlayBallState),
     openOverlaySettings: () => NativeRuntime.openOverlaySettings(),

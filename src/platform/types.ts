@@ -1942,7 +1942,7 @@ export interface RuntimeBridge {
   /** 申请前台服务通知权限；Android 13 以下直接返回已授予。 */
   requestNotificationPermission: () => Promise<NotificationPermissionResult>
   /** 跳转到本应用的系统通知设置页；通知权限被拒后由用户手动开启。 */
-  openNotificationSettings: () => Promise<void>
+  openNotificationSettings: (options?: { reminders: boolean }) => Promise<void>
   /** 跳转到本应用的系统详情页；厂商 ROM 的省电策略 / 自启动指引从这里进入。 */
   openApplicationSettings: () => Promise<void>
   /** 悬浮球状态；不含任何用户数据。 */

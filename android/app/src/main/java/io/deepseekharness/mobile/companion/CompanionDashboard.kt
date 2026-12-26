@@ -48,6 +48,7 @@ internal class CompanionDashboard(private val context: Context) {
         // Capture the exact creation revision. Undo must not cancel a later edit or delivery.
         fun createdReminder(row: JSONObject) = JSONObject().put("ok", true)
             .put("id", row.getString("id")).put("review", row.toString())
+            .put("notificationStatus", CompanionReminderHealth.read(context).name)
         fun success(ok: Boolean): JSONObject { require(ok) { "内容已变化，请刷新后重试" }; return JSONObject().put("ok", true) }
         fun withCurrentKnowledge(action: (String, String, String) -> Boolean): JSONObject {
             val id = text("id")

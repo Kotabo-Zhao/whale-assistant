@@ -135,6 +135,40 @@ describe('WhaleChatScreen', () => {
     expect(mockChat).not.toHaveBeenCalled()
   })
 
+  it('shows muted reminders, saves without a second dialog and only asks for notifications on demand', async () => {
+    let status = 'PERMISSION_DENIED'
+    const notifications = vi.fn()
+    const companionDashboard = vi.fn<RuntimeBridge['companionDashboard']>().mockImplementation(request => {
+      if (request.operation === 'reminderHealth') return Promise.resolve({ notificationStatus: status })
+      if (request.operation === 'reminderAdd') return Promise.resolve({ ok: true, id: 'one', review: 'original', notificationStatus: status })
+      return Promise.resolve({ ok: true, items: [] })
+    })
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()} connected={false}
+      notifications={notifications} connect={vi.fn()}/>)
+    const field = screen.getByRole('textbox', { name: '输入消息' })
+    fireEvent.change(field, { target: { value: '明天上午九点提醒我给猫换水' } })
+    expect(await screen.findByRole('button', { name: /通知未开启/ })).toBeVisible()
+    fireEvent.click(screen.getByRole('button', { name: '保存提醒' }))
+    expect(await screen.findByRole('button', { name: '撤销' })).toBeVisible()
+    expect(callsFor('reminderAdd')).toHaveLength(1)
+    expect(field).toHaveValue('')
+    expect(screen.queryByRole('dialog')).toBeNull()
+    expect(notifications).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: /开启通知/ }))
+    expect(notifications).toHaveBeenCalledWith(true)
+    status = 'READY'
+    window.dispatchEvent(new Event('whale:notifications-changed'))
+    await waitFor(() => expect(screen.queryByText(/通知未开启/)).toBeNull())
+    fireEvent.click(screen.getByRole('button', { name: '撤销' }))
+    await waitFor(() => expect(screen.queryByRole('button', { name: '撤销' })).toBeNull())
+    expect(callsFor('reminderDelete')).toEqual([[{ operation: 'reminderDelete', expected: 'original', id: 'one' }]])
+    expect(mockChat).not.toHaveBeenCalled()
+
+    function callsFor(operation: string) {
+      return companionDashboard.mock.calls.filter(([request]) => request.operation === operation)
+    }
+  })
+
   it('opens the session drawer from the header button', () => {
     render(
       <WhaleChatScreen bridge={mockBridge} onNavigate={vi.fn()} />,

@@ -33,7 +33,7 @@
 .guide-modes strong,.guide-modes small { display:block; }
 .guide-modes small { font-size:13px; margin-top:3px; color:var(--t-mid); }
 #root .local-commit {
-  display:flex; gap:8px; align-items:center; width:100%; max-width:870px; box-sizing:border-box;
+  display:flex; gap:8px; align-items:center; width:calc(100% - 24px); max-width:870px; box-sizing:border-box;
   min-width:0; min-height:44px; margin:0 auto 6px; padding:2px 9px; border-radius:16px;
   background:var(--t-card); border:1px solid var(--t-line); box-shadow:var(--t-shadow);
   color:var(--t-ink); font:500 14px/1.4 var(--t-font);
@@ -47,6 +47,16 @@
 }
 #root .local-commit button:active { background:var(--t-dew); }
 #root .local-commit .local-edit { flex:1; text-align:start; min-width:0; padding-block:7px; }
+#root .local-access {
+  display:flex; align-items:center; width:calc(100% - 24px); max-width:870px; min-height:42px; gap:6px;
+  margin:0 auto; padding:5px 12px; box-sizing:border-box; border:0; border-radius:16px 16px 0 0;
+  background:var(--t-wash); color:var(--t-warn); box-shadow:none; text-align:start;
+  font:500 13px/1.35 var(--t-font);
+}
+#root .local-access span { flex:1; min-width:0; }
+#root .local-access strong, #root .local-access svg { flex:none; }
+#root .local-access:active { background:var(--t-dew); }
+#root .local-access + .local-commit { border-top-left-radius:0; border-top-right-radius:0; }
 #root .local-commit svg { flex:none; }
 #root .local-commit small { display:block; text-overflow:ellipsis; overflow:hidden; white-space:nowrap; color:var(--t-ink); font:450 14px/1.5 var(--t-font); }
 #root .whale-chat-composer .whale-send-btn.is-save {

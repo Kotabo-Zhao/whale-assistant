@@ -89,7 +89,7 @@ export function dayPreview(): RuntimeBridge['companionDashboard'] {
       if (!text || !Number.isFinite(row.at) || row.at <= Date.now()) throw new Error('Invalid entry')
       if (existing >= 0) reminders[existing] = row
       else reminders.push(row)
-      return { ok: true, id: row.id, review: JSON.stringify(row) }
+      return { ok: true, id: row.id, review: JSON.stringify(row), notificationStatus: 'PREVIEW' }
     }
     if (['entrustDesk', 'assistantBriefings', 'taskList', 'memoryList'].includes(String(op))) return { items: [] }
     if (op === 'quietOverview') return { metrics: {}, activity: [] }

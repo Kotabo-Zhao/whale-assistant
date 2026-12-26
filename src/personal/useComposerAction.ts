@@ -77,24 +77,23 @@ export function useComposerAction({ bridge, session, source, enabled, en, review
   }
   const save = async () => {
     if (!draft || inFlight.current) return
+    if (latest.current.session !== session || latest.current.source !== source || !latest.current.enabled) return
     inFlight.current = true
     setBusy(true)
     try {
       let request: Record<string, unknown>
       let text: string
       if (draft.panel === 'remind') {
-        const health = await bridge.companionDashboard({ operation: 'reminderHealth' })
-        if (latest.current.session !== session || latest.current.source !== source || !latest.current.enabled) return
         const now = Date.now()
         const current = draft.offsetMs ? { ...draft, at: now + draft.offsetMs } : draft
-        if (localInput(current.at) !== localInput(draft.at) || !['READY', 'PREVIEW'].includes(String(health.notificationStatus))) {
+        if (localInput(current.at) !== localInput(draft.at)) {
           review(current)
           return
         }
         const reminder = createReminder(current.title, localInput(current.at), current.repeat ?? 'once', now, current.at)
         if (!reminder) { review(current); return }
         request = reminder
-        text = (en ? 'Reminder set · ' : '已设提醒 · ') + describe(current, en)
+        text = (en ? 'Saved · ' : '已保存 · ') + describe(current, en)
       } else {
         request = { operation: 'knowledgeAdd', text: draft.title }
         text = en ? 'Saved to your library.' : '已存入资料库。'
@@ -102,9 +101,6 @@ export function useComposerAction({ bridge, session, source, enabled, en, review
       const result = await saveLocal(bridge, request, text, en)
       if (result.ok && latest.current.session === session && latest.current.source === source) clear(source)
       publish(result)
-    } catch {
-      // Notification access could not be established. The editor keeps the exact draft.
-      if (latest.current.session === session && latest.current.source === source && latest.current.enabled) review(draft)
     } finally {
       inFlight.current = false
       setBusy(false)

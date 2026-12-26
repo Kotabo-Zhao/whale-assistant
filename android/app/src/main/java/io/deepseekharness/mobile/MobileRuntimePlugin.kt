@@ -1,6 +1,7 @@
 package io.deepseekharness.mobile
 
 import io.deepseekharness.mobile.companion.AssistantControls
+import io.deepseekharness.mobile.companion.CompanionReminderHealth
 
 import android.Manifest
 import android.app.KeyguardManager
@@ -3952,6 +3953,15 @@ class MobileRuntimePlugin : Plugin() {
         execute(call) {
             val intents = buildList {
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                    if (call.getBoolean("reminders") == true &&
+                        CompanionReminderHealth.read(context) == CompanionReminderHealth.State.CHANNEL_DISABLED
+                    ) {
+                        add(
+                            Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS)
+                                .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName)
+                                .putExtra(Settings.EXTRA_CHANNEL_ID, CompanionReminderHealth.CHANNEL),
+                        )
+                    }
                     add(
                         Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
                             .putExtra(Settings.EXTRA_APP_PACKAGE, context.packageName),

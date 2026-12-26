@@ -2,7 +2,7 @@ import { Capacitor } from '@capacitor/core'
 import type { RuntimeBridge } from '../platform/types'
 
 export type UndoReminder = { operation: 'reminderDelete' | 'recurringDelete'; id: string; expected: string }
-export type LocalReceipt = { ok: boolean; text: string; undo?: UndoReminder }
+export type LocalReceipt = { ok: boolean; text: string; undo?: UndoReminder; notificationStatus?: string }
 
 /** Keep writes single-shot. A lost reply can mean that the first attempt succeeded. */
 export async function saveLocal(bridge: RuntimeBridge, request: Record<string, unknown>, receipt: string, en: boolean): Promise<LocalReceipt> {
@@ -21,6 +21,7 @@ export async function saveLocal(bridge: RuntimeBridge, request: Record<string, u
     return {
       ok: true,
       text: Capacitor.isNativePlatform() ? receipt : (en ? 'Saved in this preview until reload.' : '仅在这次预览中保存，刷新页面即清除。'),
+      ...(created ? { notificationStatus: typeof result.notificationStatus === 'string' ? result.notificationStatus : 'UNAVAILABLE' } : {}),
       ...(undo && { undo }),
     }
   } catch {

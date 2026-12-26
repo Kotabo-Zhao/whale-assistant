@@ -5036,17 +5036,21 @@ export function App() {
    * 那正是小米真机上的进程级闪退根因）。所以这里的弹窗是**建议**开启，便于用户
    * 确认后台保持在跑；服务是否真的起来以原生状态为准。
    */
-  const requestNotificationPermission = useCallback(() => {
+  const declinedNotification = useRef(false)
+  const requestNotificationPermission = useCallback((showGuide = true) => {
     void run('notification-permission', async isCurrent => {
       const result = await withTimeout(
         runtimeBridge.requestNotificationPermission(),
         NOTIFICATION_PERMISSION_TIMEOUT_MS,
       )
       if (!isCurrent()) return
+      declinedNotification.current = !!result && !result.granted && result.supported
+      window.dispatchEvent(new Event('whale:notifications-changed'))
+      window.dispatchEvent(new Event('whale:ui-refresh'))
       const next = await runtimeBridge.getKeepAliveState()
       if (!isCurrent()) return
       setKeepAlive(next)
-      if (result === null || (!result.granted && result.supported)) {
+      if (showGuide && (result === null || (!result.granted && result.supported))) {
         setPermissionGuide({ kind: 'notification-permission' })
       }
     })
@@ -5170,8 +5174,9 @@ export function App() {
   }, [run])
 
   /** 跳到本应用的系统通知设置页：通知权限被拒后只能由用户手动开启。 */
-  const openNotificationSettings = useCallback(() => {
-    void run('open-notification-settings', () => runtimeBridge.openNotificationSettings())
+  const openNotificationSettings = useCallback((reminders = false) => {
+    void run('open-notification-settings', () => reminders
+      ? runtimeBridge.openNotificationSettings({ reminders: true }) : runtimeBridge.openNotificationSettings())
   }, [run])
 
   /**
@@ -5398,8 +5403,8 @@ export function App() {
     else if (!initialSettingsPending) openSettings('models')
   }, [settings, initialSettingsPending, openSettings])
   const manageNotifications = useCallback((permission: boolean) => {
-    if (permission) void requestNotificationPermission()
-    else void openNotificationSettings()
+    if (permission && !declinedNotification.current) void requestNotificationPermission(false)
+    else void openNotificationSettings(true)
   }, [requestNotificationPermission, openNotificationSettings])
   const screen = (() => {
     if (booting && (activeView === 'conversation' || activeView === 'harness' || activeView === 'versions')) {
@@ -5499,7 +5504,7 @@ export function App() {
         /** 三级页的返回键回它的二级页；二级页照旧回设置首页。 */
         const parentPage = SETTINGS_PAGE_META[page].parent
         const backTarget: AppView = parentPage === undefined ? 'settings' : SETTINGS_PAGE_META[parentPage].view
-        return <SettingsScreen key={`${page}-${settingsReadStatus}`} accessibility={accessibility} busy={busy} diagnostic={diagnostic} draft={settingsDraft} keepAlive={keepAlive} lastStop={lastStop} loadDiagnosticLog={loadDiagnosticLog} loadHarnessLog={loadHarnessLog} overlayBall={overlayBall} overlayBallReadFailed={overlayBallReadFailed} onDraftChange={updateSettingsDraft} page={page} runSelfCheck={runSelfCheck} runtime={runtime} settingsReadStatus={settingsReadStatus} shizuku={shizuku} onAuthorize={requestShizukuPermission} onBack={() => backToView(backTarget)} onClearDiagnostic={clearDiagnostic} onConnect={connectShizuku} onDiagnosticSettings={saveDiagnosticSettings} onLaunch={() => launchHarness()} onLaunchConfirmed={() => launchHarnessConfirmed()} onOpenAccessibilitySettings={openAccessibilitySettings} onOpenExternalHarness={openExternalHarness} externalBrowsers={externalBrowsers} onSelectExternalBrowser={selectExternalBrowser} onOpenOverlaySettings={openOverlaySettings} onOpenShizuku={openShizuku} onOpenEnvironment={() => setActiveView('environment')} onOpenDeviceShell={() => setActiveView('settings-device-shell')} onOpenSubpage={target => setActiveView(SETTINGS_PAGE_META[target].view)} onReloadSettings={() => openSettings(page)} onRequestNotificationPermission={requestNotificationPermission} fgsHint={fgsHint} onOpenFgsGuide={feature => setPermissionGuide({ kind: 'background-blocked', feature })} onDismissFgsHint={dismissFgsHintForever} onSaveCredentials={() => saveSettingsDraft()} settledCredentials={settledCredentials.current} onSaveAccessibilityPackages={saveAccessibilityPackages} onSaveAccessibilityPassword={saveAccessibilityPassword} onSetAccessibilityRuntime={setAccessibilityRuntime} onSetAutomationRuleEnabled={setAccessibilityRuleEnabled} onClearAccessibilityPassword={clearAccessibilityPassword} onResetAccessibilityPassword={resetAccessibilityPassword} onShareDiagnostic={shareDiagnostic} />
+        return <SettingsScreen key={`${page}-${settingsReadStatus}`} accessibility={accessibility} busy={busy} diagnostic={diagnostic} draft={settingsDraft} keepAlive={keepAlive} lastStop={lastStop} loadDiagnosticLog={loadDiagnosticLog} loadHarnessLog={loadHarnessLog} overlayBall={overlayBall} overlayBallReadFailed={overlayBallReadFailed} onDraftChange={updateSettingsDraft} page={page} runSelfCheck={runSelfCheck} runtime={runtime} settingsReadStatus={settingsReadStatus} shizuku={shizuku} onAuthorize={requestShizukuPermission} onBack={() => backToView(backTarget)} onClearDiagnostic={clearDiagnostic} onConnect={connectShizuku} onDiagnosticSettings={saveDiagnosticSettings} onLaunch={() => launchHarness()} onLaunchConfirmed={() => launchHarnessConfirmed()} onOpenAccessibilitySettings={openAccessibilitySettings} onOpenExternalHarness={openExternalHarness} externalBrowsers={externalBrowsers} onSelectExternalBrowser={selectExternalBrowser} onOpenOverlaySettings={openOverlaySettings} onOpenShizuku={openShizuku} onOpenEnvironment={() => setActiveView('environment')} onOpenDeviceShell={() => setActiveView('settings-device-shell')} onOpenSubpage={target => setActiveView(SETTINGS_PAGE_META[target].view)} onReloadSettings={() => openSettings(page)} onRequestNotificationPermission={() => requestNotificationPermission()} fgsHint={fgsHint} onOpenFgsGuide={feature => setPermissionGuide({ kind: 'background-blocked', feature })} onDismissFgsHint={dismissFgsHintForever} onSaveCredentials={() => saveSettingsDraft()} settledCredentials={settledCredentials.current} onSaveAccessibilityPackages={saveAccessibilityPackages} onSaveAccessibilityPassword={saveAccessibilityPassword} onSetAccessibilityRuntime={setAccessibilityRuntime} onSetAutomationRuleEnabled={setAccessibilityRuleEnabled} onClearAccessibilityPassword={clearAccessibilityPassword} onResetAccessibilityPassword={resetAccessibilityPassword} onShareDiagnostic={shareDiagnostic} />
       }
     }
   })()

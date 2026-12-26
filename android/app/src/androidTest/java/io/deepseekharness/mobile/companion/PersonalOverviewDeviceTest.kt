@@ -67,6 +67,7 @@ class PersonalOverviewDeviceTest {
             fun remove(expected: String) = dashboard.execute(request("Delete").put("id", id).put("expected", expected))
             try {
                 assertEquals(original, find()?.toString())
+                assertEquals(CompanionReminderHealth.read(context).name, receipt.getString("notificationStatus"))
                 dashboard.execute(request(if (repeat) "Edit" else "Move").put("id", id)
                     .put("expected", original).put("text", "Edited test"))
                 assertTrue(runCatching { remove(original) }.isFailure)

@@ -3,6 +3,7 @@ import { useLanguage } from '../i18n'
 import type { RuntimeBridge } from '../platform/types'
 import { NoteForm, ReminderForm, type Persist } from './DayActions'
 import { Sheet } from './Sheet'
+import { useReminderHealth } from './useReminderHealth'
 import type { LocalDraft } from './localDraft'
 import { saveLocal, type LocalReceipt } from './localSave'
 
@@ -19,26 +20,7 @@ export function ChatLocalReview({ draft, onClose, saved, notifications, bridge, 
   useEffect(() => () => onBusy(false), [onBusy])
   const submitting = useRef(false)
   const [error, setError] = useState('')
-  const [health, setHealth] = useState('')
-  useEffect(() => {
-    if (draft.panel !== 'remind') return
-    let current = 0
-    function check() {
-      const request = ++current
-      if (document.hidden) return
-      void bridge.companionDashboard({ operation: 'reminderHealth' }).then(result => {
-        if (current === request && typeof result.notificationStatus === 'string') setHealth(result.notificationStatus)
-      }).catch(() => { if (current === request) setHealth('UNKNOWN') })
-    }
-    check()
-    window.addEventListener('focus', check)
-    document.addEventListener('visibilitychange', check)
-    return () => {
-      current++
-      window.removeEventListener('focus', check)
-      document.removeEventListener('visibilitychange', check)
-    }
-  }, [bridge, draft.panel])
+  const health = useReminderHealth(bridge, draft.panel === 'remind')
   const submit: Persist = async (request, receipt) => {
     if (submitting.current) return
     submitting.current = true
