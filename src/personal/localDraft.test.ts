@@ -30,6 +30,35 @@ describe('local assistant drafts', () => {
   })
 
   it.each([
+    '明天三点提醒我开会，顺便帮我查路线',
+    '明早八点提醒我喝水，同时记录今天的体重',
+    '半小时后提醒我出门，帮我看看电量',
+    '一小时后提醒我出发。再查一下路况',
+    '新增待办 买火车票，另外查一下车次',
+    '待办：去取书；把明天的提醒列给我',
+    '记一下周五订票，也帮我看一下明天的安排',
+    '记一下滤芯型号，明早八点提醒我下单',
+    'Note: order filters, also check my calendar',
+    'Add a to-do: get milk and then check the weather',
+    'Remind me in 30 minutes to leave. Check traffic first.',
+    '记一下刚才说的地址',
+    '明早八点提醒我这件事',
+    '把那个加入待办',
+    'Remind me in 20 minutes about that',
+  ])('sends all parts of a compound request to the assistant: %s', request => {
+    expect(localDraft(request, now)).toBeNull()
+  })
+
+  it.each([
+    ['两小时后提醒我带伞、钥匙和电脑', '带伞、钥匙和电脑'],
+    ['记一下：收件地址是湖滨路 15 号，三楼东侧', '收件地址是湖滨路 15 号，三楼东侧'],
+    ['待办：买牛奶和面包', '买牛奶和面包'],
+    ['Note: Sam and Jo, table for two', 'Sam and Jo, table for two'],
+  ])('keeps a single item intact: %s', (request, title) => {
+    expect(localDraft(request, now)?.title).toBe(title)
+  })
+
+  it.each([
     ['15 分钟后提醒我出发', 15],
     ['提醒我 2 小时后出发', 120],
     ['半小时后提醒我出发', 30],

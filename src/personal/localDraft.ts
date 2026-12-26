@@ -16,16 +16,24 @@ function number(raw: string) {
   return (tens ? cn.indexOf(tens) : 1) * 10 + (units ? cn.indexOf(units) : 0)
 }
 
+// A local save has just one literal title. Leave any extra instruction or reference
+// to the conversation intact for the assistant instead of splitting it here.
+function needsConversation(title: string, note = false) {
+  if (/然后|并且|顺便|另外|同时|接着|(?:还|再|也|并)帮|提醒我|[，,；;。\n]\s*(?:请|麻烦|帮我|给我|再|也|把)|\b(?:then|also|remind me)\b/iu.test(title)) return true
+  if (!note && /[；;。！!]\s*\S|\.\s+\S/u.test(title)) return true
+  return /^(?:这|那)(?:个|件事|项|条)|^(?:刚才|上面|刚刚|前面)(?:的|说的|那|这)|^(?:about )?(?:this|that|it|the (?:first|second|last) one)[.。!！]?$/iu.test(title.trim())
+}
+
 /** Drafts only. Unclear time, missing title or multi-step requests stay in the conversation. */
 export function localDraft(text: string, now: number): LocalDraft | null {
   const source = text.trim()
   if (!source || source.length > 4100) return null
   const note = source.match(/^(?:(?:请)?(?:帮我)?(?:随手记|记一笔|记个笔记|记下这段|记一下)(?:[：:，,\s]+|(?=\S))|(?:note|take a note)[:\s]+)([\s\S]+)$/i)
   if (note?.[1].trim() && note[1].trim().length <= 4000) {
-    if (/提醒我|然后|并且|再帮|\bremind me\b/i.test(note[1])) return null
+    if (needsConversation(note[1], true)) return null
     return { panel: 'note', title: note[1].trim() }
   }
-  if (source.length > 256 || /[?？\r\n]|然后|并且|再帮|如果|是否|取消|改为|改成|不要/.test(source)) return null
+  if (source.length > 256 || /[?？\r\n]|如果|是否|取消|改为|改成|不要/.test(source)) return null
   // Only a complete command creates a preview. Asking about a list or requesting a
   // reminder must not silently turn into an untimed item.
   const command = source.replace(/^(?:请)?(?:帮我)?/, '')
@@ -34,7 +42,7 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     ?? command.match(/^add (.+) to (?:my |the )?to[- ]?do list$/i)
   if (todo) {
     const title = todo[1].trim()
-    if (!title || title.length > 140 || /^(?:清单|列表|事项|[：:，,]+)$|提醒我|再提醒|并提醒|之后帮|顺便|怎么办|有哪些|怎么做|如何|\b(?:then|remind me)\b|^list\b/i.test(title)) return null
+    if (!title || title.length > 140 || needsConversation(title) || /^(?:清单|列表|事项|[：:，,]+)$|再提醒|并提醒|之后帮|怎么办|有哪些|怎么做|如何|^list\b/i.test(title)) return null
     return { panel: 'todo', title }
   }
   const english = source.match(/^remind me in (\d{1,3}) (minutes?|hours?) (?:to )?(.+)$/i)
@@ -42,7 +50,7 @@ export function localDraft(text: string, now: number): LocalDraft | null {
     const [, amount, unit, body] = english
     const title = body.trim()
     const minutes = Number(amount) * (/^h/i.test(unit) ? 60 : 1)
-    if (!title || title.length > 200 || !minutes || minutes > 43200 || /\b(?:then|and|remind me)\b/i.test(title)) return null
+    if (!title || title.length > 200 || !minutes || minutes > 43200 || needsConversation(title) || /\band\b/i.test(title)) return null
     return { panel: 'remind', title, at: now + minutes * 60_000, offsetMs: minutes * 60_000 }
   }
   const match = source.replace(/^(?:请)?(?:帮我)?/, '')
@@ -52,7 +60,7 @@ export function localDraft(text: string, now: number): LocalDraft | null {
   if (!match || !!match[1] === !!match[9]) return null
   const [, , amount, unit, day, period, hour, minute, digits, , body] = match
   const title = body.trim()
-  if (!title || title.length > 200 || title.includes('提醒我') || /^(?:\d+分?|[零一二三四五六七八九十]+分|分钟?后|[:：])/u.test(title)) return null
+  if (!title || title.length > 200 || needsConversation(title) || /^(?:\d+分?|[零一二三四五六七八九十]+分|分钟?后|[:：])/u.test(title)) return null
   if (amount) {
     const value = number(amount)
     if (!Number.isFinite(value) || value < 1 || value > 720) return null

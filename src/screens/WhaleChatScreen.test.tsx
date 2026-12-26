@@ -157,6 +157,19 @@ describe('WhaleChatScreen', () => {
     await waitFor(() => expect(mockChat).toHaveBeenCalledOnce())
   })
 
+  it('submits the whole multi-part request once without a local side effect', async () => {
+    const companionDashboard = vi.fn().mockResolvedValue({ ok: true, items: [] })
+    render(<WhaleChatScreen bridge={{ ...mockBridge, companionDashboard }} onNavigate={vi.fn()}/>)
+    const message = '明天三点提醒我开会，顺便帮我查路线'
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: message } })
+    expect(screen.queryByRole('button', { name: '保存提醒' })).toBeNull()
+    fireEvent.click(screen.getByRole('button', { name: '发送' }))
+    await screen.findByText('已收到，正在为你处理。')
+    expect(mockChat).toHaveBeenCalledOnce()
+    expect(mockChat).toHaveBeenCalledWith(expect.objectContaining({ message }))
+    expect(companionDashboard).not.toHaveBeenCalledWith(expect.objectContaining({ operation: 'reminderAdd' }))
+  })
+
   it('passes a short follow-up to the same model session and opens the verified reminder from its receipt', async () => {
     const openAgenda = vi.fn()
     const id = 'dfd870fe-44b3-41b2-874e-ac282a2b144d'
