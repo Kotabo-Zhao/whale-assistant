@@ -1,55 +1,177 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="900" height="350" viewBox="0 0 900 350" role="img" aria-label="星标数与下载量累计折线图：星标 2、下载 484（数据抓取于 2026-12-27）">
-  <title>星标与下载量累计（Kotabo-Zhao/whale-assistant）</title>
-  <desc>蓝线为各 Release 资产下载量的累计值，按发布日计入；黄线为星标累计值，按加星时间计入。数据抓取于 2026-12-27。</desc>
-  <style>
-    text { font-family: system-ui, -apple-system, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif; }
-    .label { fill: #57606a; }
-    .metric { fill: #1f2328; font-weight: 600; }
-  </style>
-  <rect x="0.5" y="0.5" width="899" height="349" rx="12" fill="#ffffff" stroke="#d0d7de"/>
-  <text x="66" y="26" class="label" font-size="11">星标累计</text>
-  <text x="66" y="46" class="metric" font-size="19">2</text>
-  <text x="170" y="26" class="label" font-size="11">下载累计</text>
-  <text x="170" y="46" class="metric" font-size="19">484</text>
-  <text x="834.00" y="26" class="label" font-size="11" text-anchor="end">抓取于 2026-12-27</text>
-  <g transform="translate(302, 24)">
-    <rect x="0" y="8" width="12" height="3" rx="1.5" fill="#e3a008"/>
-    <text x="18" y="13" class="label" font-size="11">星标</text>
-    <rect x="58" y="8" width="12" height="3" rx="1.5" fill="#4285f4"/>
-    <text x="76" y="13" class="label" font-size="11">下载</text>
-  </g>
-
-    <line x1="66" y1="298.00" x2="834.00" y2="298.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="302.00" text-anchor="end" font-size="11" fill="#4285f4">0</text>
-    <text x="846.00" y="302.00" text-anchor="start" font-size="11" fill="#e3a008">0</text>
-    <line x1="66" y1="243.00" x2="834.00" y2="243.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="247.00" text-anchor="end" font-size="11" fill="#4285f4">125</text>
-    <text x="846.00" y="247.00" text-anchor="start" font-size="11" fill="#e3a008">1</text>
-    <line x1="66" y1="188.00" x2="834.00" y2="188.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="192.00" text-anchor="end" font-size="11" fill="#4285f4">250</text>
-    <text x="846.00" y="192.00" text-anchor="start" font-size="11" fill="#e3a008">1</text>
-    <line x1="66" y1="133.00" x2="834.00" y2="133.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="137.00" text-anchor="end" font-size="11" fill="#4285f4">375</text>
-    <text x="846.00" y="137.00" text-anchor="start" font-size="11" fill="#e3a008">2</text>
-    <line x1="66" y1="78.00" x2="834.00" y2="78.00" stroke="#8b949e" stroke-opacity="0.22" stroke-width="1"/>
-    <text x="54" y="82.00" text-anchor="end" font-size="11" fill="#4285f4">500</text>
-    <text x="846.00" y="82.00" text-anchor="start" font-size="11" fill="#e3a008">2</text>
-
-    <line x1="66.00" y1="298.00" x2="66.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="66.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">11-25</text>
-    <line x1="210.00" y1="298.00" x2="210.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="210.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-01</text>
-    <line x1="378.00" y1="298.00" x2="378.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="378.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-08</text>
-    <line x1="522.00" y1="298.00" x2="522.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="522.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-14</text>
-    <line x1="690.00" y1="298.00" x2="690.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="690.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-21</text>
-    <line x1="834.00" y1="298.00" x2="834.00" y2="303.00" stroke="#8b949e" stroke-opacity="0.45" stroke-width="1"/>
-    <text x="834.00" y="318.00" text-anchor="middle" font-size="11" fill="#8b949e">12-27</text>
-  <path d="M 66.00 278.64 H 90.00 V 272.92 H 114.00 V 272.92 H 138.00 V 259.72 H 162.00 V 256.64 H 186.00 V 256.64 H 210.00 V 252.68 H 234.00 V 245.64 H 258.00 V 243.00 H 282.00 V 243.00 H 306.00 V 239.04 H 330.00 V 235.96 H 354.00 V 223.20 H 378.00 V 207.36 H 402.00 V 184.04 H 426.00 V 178.76 H 450.00 V 176.56 H 474.00 V 169.08 H 498.00 V 167.32 H 522.00 V 164.68 H 546.00 V 161.60 H 570.00 V 159.40 H 594.00 V 154.12 H 618.00 V 152.36 H 642.00 V 150.60 H 666.00 V 147.52 H 690.00 V 135.20 H 714.00 V 119.80 H 738.00 V 112.76 H 762.00 V 101.76 H 786.00 V 99.56 H 810.00 V 85.04 H 834.00 V 85.04 L 834.00 298.00 L 66.00 298.00 Z" fill="#4285f4" fill-opacity="0.14"/>
-  <path d="M 66.00 278.64 H 90.00 V 272.92 H 114.00 V 272.92 H 138.00 V 259.72 H 162.00 V 256.64 H 186.00 V 256.64 H 210.00 V 252.68 H 234.00 V 245.64 H 258.00 V 243.00 H 282.00 V 243.00 H 306.00 V 239.04 H 330.00 V 235.96 H 354.00 V 223.20 H 378.00 V 207.36 H 402.00 V 184.04 H 426.00 V 178.76 H 450.00 V 176.56 H 474.00 V 169.08 H 498.00 V 167.32 H 522.00 V 164.68 H 546.00 V 161.60 H 570.00 V 159.40 H 594.00 V 154.12 H 618.00 V 152.36 H 642.00 V 150.60 H 666.00 V 147.52 H 690.00 V 135.20 H 714.00 V 119.80 H 738.00 V 112.76 H 762.00 V 101.76 H 786.00 V 99.56 H 810.00 V 85.04 H 834.00 V 85.04" fill="none" stroke="#4285f4" stroke-width="2" stroke-linejoin="round"/>
-  <path d="M 66.00 298.00 H 90.00 V 298.00 H 114.00 V 298.00 H 138.00 V 298.00 H 162.00 V 298.00 H 186.00 V 298.00 H 210.00 V 298.00 H 234.00 V 298.00 H 258.00 V 298.00 H 282.00 V 298.00 H 306.00 V 298.00 H 330.00 V 298.00 H 354.00 V 188.00 H 378.00 V 188.00 H 402.00 V 188.00 H 426.00 V 188.00 H 450.00 V 188.00 H 474.00 V 188.00 H 498.00 V 188.00 H 522.00 V 188.00 H 546.00 V 188.00 H 570.00 V 188.00 H 594.00 V 188.00 H 618.00 V 188.00 H 642.00 V 188.00 H 666.00 V 188.00 H 690.00 V 78.00 H 714.00 V 78.00 H 738.00 V 78.00 H 762.00 V 78.00 H 786.00 V 78.00 H 810.00 V 78.00 H 834.00 V 78.00" fill="none" stroke="#e3a008" stroke-width="2" stroke-linejoin="round"/>
-  <circle cx="834.00" cy="78.00" r="3" fill="#e3a008"/>
-  <circle cx="834.00" cy="85.04" r="3" fill="#4285f4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="544" viewBox="0 0 940 544" role="img" aria-label="Kotabo-Zhao/whale-assistant · 2026-12-27 UTC · 累计下载 484 · 日增量 +35 · 星标 2">
+<title>Kotabo-Zhao/whale-assistant · 2026-12-27 UTC · 累计下载 484 · 日增量 +35 · 星标 2</title>
+<desc>按 UTC 抓取日显示 Release 全部附件累计下载次数、相邻日期快照差及星标数。断线为缺测，横杠表示日增量未知，计数回落用橙色标注。下载次数不代表人数。</desc>
+<style>text{font-family:system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}</style>
+<rect x=".5" y=".5" width="939" height="543" rx="16" fill="#fff" stroke="#d6e0eb"/>
+<text x="36" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">累计下载（次）</text>
+<text x="36" y="73" font-size="34" font-weight="700" fill="#215ac4" text-anchor="start">484</text>
+<text x="248" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">最新日增量</text>
+<text x="248" y="73" font-size="34" font-weight="700" fill="#007c70" text-anchor="start">+35</text>
+<text x="462" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">星标</text>
+<text x="462" y="73" font-size="34" font-weight="700" fill="#ad6108" text-anchor="start">2</text>
+<text x="902" y="35" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">抓取日期  /  UTC</text>
+<text x="902" y="68" font-size="23" font-weight="600" fill="#132f4a" text-anchor="end">2026-12-27</text>
+<path d="M36 94H904" stroke="#dce6ee"/>
+<text x="36" y="119" font-size="16" font-weight="600" fill="#132f4a" text-anchor="start">累计下载</text>
+<text x="902" y="119" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">2026-12-07 至 2026-12-27  ·  21 份快照</text>
+<path d="M66 294H896" stroke="#dce6ee" stroke-dasharray="none"/>
+<text x="57" y="298" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">0</text>
+<path d="M66 257H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="261" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">125</text>
+<path d="M66 220H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="224" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">250</text>
+<path d="M66 183H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="187" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">375</text>
+<path d="M66 146H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="150" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">500</text>
+<text x="36" y="332" font-size="16" font-weight="600" fill="#132f4a" text-anchor="start">每日增量</text>
+<text x="902" y="332" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">相邻两个抓取日的计数之差</text>
+<path d="M66 457H896" stroke="#dce6ee" stroke-dasharray="none"/>
+<text x="57" y="461" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">0</text>
+<path d="M66 409H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="413" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">60</text>
+<path d="M66 361H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
+<text x="57" y="365" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">120</text>
+<path d="M595 54H599.75V54H604.5V54H609.25V54H614V54H618.75V54H623.5V54H628.25V54H633V54H637.75V54H642.5V54H647.25V54H652V54H656.75V54H661.5V54H666.25V36H671V36H675.75V36H680.5V36H685.25V36H690V36" fill="none" stroke="#ad6108" stroke-width="2"/>
+<g><title>2026-12-07 · 下载 116 · 日增量 — · 星标 1</title>
+<circle cx="595" cy="54" r="2.5" fill="#ad6108"/>
+<circle cx="84" cy="259.66" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<text x="84" y="247.66000000000003" font-size="14" font-weight="650" fill="#215ac4" text-anchor="middle">116</text>
+<text x="84" y="448" font-size="14" font-weight="600" fill="#53697d" text-anchor="middle">–</text>
+</g>
+<g><title>2026-12-08 · 下载 120 · 日增量 +4 · 星标 1 · 1 天净变化 4</title>
+<path d="M84 259.66L123.6 258.48" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="123.6" cy="258.48" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="111.6" y="453.8" width="24" height="3.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="123.6" y="446.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">4</text>
+</g>
+<g><title>2026-12-09 · 下载 239 · 日增量 +119 · 星标 1 · 1 天净变化 119</title>
+<path d="M123.6 258.48L163.2 223.26" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="163.2" cy="223.26" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="151.2" y="361.8" width="24" height="95.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="163.2" y="354.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">119</text>
+</g>
+<g><title>2026-12-10 · 下载 268 · 日增量 +29 · 星标 1 · 1 天净变化 29</title>
+<path d="M163.2 223.26L202.8 214.67" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="202.8" cy="214.67" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="190.8" y="433.8" width="24" height="23.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="202.8" y="426.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">29</text>
+</g>
+<g><title>2026-12-11 · 下载 275 · 日增量 +7 · 星标 1 · 1 天净变化 7</title>
+<path d="M202.8 214.67L242.4 212.6" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="242.4" cy="212.6" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="230.4" y="451.4" width="24" height="5.6" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="242.4" y="444.4" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">7</text>
+</g>
+<g><title>2026-12-12 · 下载 289 · 日增量 +14 · 星标 1 · 1 天净变化 14</title>
+<path d="M242.4 212.6L282 208.46" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="282" cy="208.46" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="270" y="445.8" width="24" height="11.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="282" y="438.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">14</text>
+</g>
+<g><title>2026-12-13 · 下载 293 · 日增量 +4 · 星标 1 · 1 天净变化 4</title>
+<path d="M282 208.46L321.6 207.27" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="321.6" cy="207.27" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="309.6" y="453.8" width="24" height="3.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="321.6" y="446.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">4</text>
+</g>
+<g><title>2026-12-14 · 下载 297 · 日增量 +4 · 星标 1 · 1 天净变化 4</title>
+<path d="M321.6 207.27L361.2 206.09" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="361.2" cy="206.09" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="349.2" y="453.8" width="24" height="3.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="361.2" y="446.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">4</text>
+</g>
+<g><title>2026-12-15 · 下载 306 · 日增量 +9 · 星标 1 · 1 天净变化 9</title>
+<path d="M361.2 206.09L400.8 203.42" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="400.8" cy="203.42" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="388.8" y="449.8" width="24" height="7.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="400.8" y="442.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">9</text>
+</g>
+<g><title>2026-12-16 · 下载 309 · 日增量 +3 · 星标 1 · 1 天净变化 3</title>
+<path d="M400.8 203.42L440.4 202.54" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="440.4" cy="202.54" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="428.4" y="454.6" width="24" height="2.4" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="440.4" y="447.6" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">3</text>
+</g>
+<g><title>2026-12-17 · 下载 315 · 日增量 +6 · 星标 1 · 1 天净变化 6</title>
+<path d="M440.4 202.54L480 200.76" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="480" cy="200.76" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="468" y="452.2" width="24" height="4.8" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="480" y="445.2" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">6</text>
+</g>
+<g><title>2026-12-18 · 下载 322 · 日增量 +7 · 星标 1 · 1 天净变化 7</title>
+<path d="M480 200.76L519.6 198.69" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="519.6" cy="198.69" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="507.6" y="451.4" width="24" height="5.6" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="519.6" y="444.4" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">7</text>
+</g>
+<g><title>2026-12-19 · 下载 327 · 日增量 +5 · 星标 1 · 1 天净变化 5</title>
+<path d="M519.6 198.69L559.2 197.21" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="559.2" cy="197.21" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="547.2" y="453" width="24" height="4" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="559.2" y="446" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">5</text>
+</g>
+<g><title>2026-12-20 · 下载 331 · 日增量 +4 · 星标 1 · 1 天净变化 4</title>
+<path d="M559.2 197.21L598.8 196.02" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="598.8" cy="196.02" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="586.8" y="453.8" width="24" height="3.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="598.8" y="446.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">4</text>
+</g>
+<g><title>2026-12-21 · 下载 368 · 日增量 +37 · 星标 1 · 1 天净变化 37</title>
+<path d="M598.8 196.02L638.4 185.07" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="638.4" cy="185.07" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="626.4" y="427.4" width="24" height="29.6" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="638.4" y="420.4" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">37</text>
+</g>
+<g><title>2026-12-22 · 下载 375 · 日增量 +7 · 星标 2 · 1 天净变化 7</title>
+<path d="M638.4 185.07L678 183" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="678" cy="183" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="666" y="451.4" width="24" height="5.6" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="678" y="444.4" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">7</text>
+</g>
+<g><title>2026-12-23 · 下载 409 · 日增量 +34 · 星标 2 · 1 天净变化 34</title>
+<path d="M678 183L717.6 172.94" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="717.6" cy="172.94" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="705.6" y="429.8" width="24" height="27.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="717.6" y="422.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">34</text>
+</g>
+<g><title>2026-12-24 · 下载 433 · 日增量 +24 · 星标 2 · 1 天净变化 24</title>
+<path d="M717.6 172.94L757.2 165.83" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="757.2" cy="165.83" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="745.2" y="437.8" width="24" height="19.2" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="757.2" y="430.8" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">24</text>
+</g>
+<g><title>2026-12-25 · 下载 441 · 日增量 +8 · 星标 2 · 1 天净变化 8</title>
+<path d="M757.2 165.83L796.8 163.46" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="796.8" cy="163.46" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="784.8" y="450.6" width="24" height="6.4" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="796.8" y="443.6" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">8</text>
+</g>
+<g><title>2026-12-26 · 下载 449 · 日增量 +8 · 星标 2 · 1 天净变化 8</title>
+<path d="M796.8 163.46L836.4 161.1" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="836.4" cy="161.1" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="824.4" y="450.6" width="24" height="6.4" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="836.4" y="443.6" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">8</text>
+</g>
+<g><title>2026-12-27 · 下载 484 · 日增量 +35 · 星标 2 · 1 天净变化 35</title>
+<path d="M836.4 161.1L876 150.74" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="690" cy="36" r="2.5" fill="#ad6108"/>
+<circle cx="876" cy="150.74" r="5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<text x="876" y="138.74" font-size="14" font-weight="650" fill="#215ac4" text-anchor="middle">484</text>
+<rect x="864" y="429" width="24" height="28" rx="2" fill="#007c70" opacity="1"/>
+<text x="876" y="422" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">35</text>
+</g>
+<text x="84" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-07</text>
+<text x="163.2" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-09</text>
+<text x="242.4" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-11</text>
+<text x="321.6" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-13</text>
+<text x="400.8" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-15</text>
+<text x="480" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-17</text>
+<text x="559.2" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-19</text>
+<text x="638.4" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-21</text>
+<text x="717.6" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-23</text>
+<text x="796.8" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-25</text>
+<text x="876" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-27</text>
+<text x="36" y="521" font-size="13" font-weight="400" fill="#53697d" text-anchor="start">统计全部 Release 附件的下载次数，含重复和自动下载。</text>
+<text x="902" y="521" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">断线为缺测   ·   – 未知   ·   ↓ 计数回落</text>
 </svg>
