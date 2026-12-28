@@ -125,11 +125,13 @@ pnpm run android:build:lite
 
 `pnpm run android:build:lite` 会自动执行前端编译、`cap sync android` 并构建 Debug APK（输出位于 `android/app/build/outputs/apk/debug/app-debug.apk`）。
 
-## 项目下载与星标
+## APK 下载与 Star
 
-![按 UTC 抓取日记录的累计下载、每日增量和星标](docs/images/star-download-history.svg)
+![APK 累计下载量、APK 每日新增下载量和 Star 数量](docs/images/star-download-history.svg)
 
-下载量合计所有已发布 Release 的附件，包含重复下载和自动化测试。每日增量取相邻两个 UTC 日期的快照差。首日、缺测后的第一天和计数回落日没有可确认的日增量。
+图表只统计已发布版本的 APK。每日新增取相邻两个 UTC 抓取日的 APK 计数差。首次记录、缺测后或计数回落时显示「—」或「↓」。下载次数包含重复下载和历史自动下载，无法推算独立用户数。
+
+每日构建的模拟器测试从同一次 Actions 运行中获取安装包，避免给 Release 增加下载次数。
 
 [查看完整快照与原始出处](docs/stats/downloads.csv) · [统计口径与复核方法](docs/STATS.md)
 
