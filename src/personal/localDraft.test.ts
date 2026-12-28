@@ -16,6 +16,39 @@ describe('local assistant drafts', () => {
   })
 
   it.each([
+    ['待办：核对寄件的地址', '核对寄件的地址'],
+    ['把核对寄件的地址加到待办', '核对寄件的地址'],
+    ['把确认后天的时间放到待办', '确认后天的时间'],
+    ['请帮我把确认交接的地点和时间加入我的待办清单。', '确认交接的地点和时间'],
+    ['把整理试点的具体分工记到待办', '整理试点的具体分工'],
+    ['Todo: verify the address for shipping', 'verify the address for shipping'],
+    ['Add verify the address for shipping to my to-do list', 'verify the address for shipping'],
+    ['Add Check the details of the handoff to the todo list', 'Check the details of the handoff'],
+    ['Add a to-do: confirm the time of the call', 'confirm the time of the call'],
+  ])('keeps an explicit action as the entire to-do title: %s', (request, title) => {
+    expect(localDraft(request, now)).toEqual({ panel: 'todo', title })
+  })
+
+  it.each([
+    '把寄件的地址加到待办',
+    '把核对的地址加入待办',
+    '把核对过的地址加入待办',
+    '把确认后的时间放到待办',
+    '把整理出来的清单加到待办',
+    '把核对无误的地址加到待办',
+    '把核对从邮件里提取的地址加到待办',
+    '把核对上次例会的时间加入待办',
+    '把确认交接的地点和时间并提醒我加入待办',
+    'Add the address for shipping to my to-do list',
+    'Add the time of the call to my to-do list',
+    'Add review the details from my notes to my to-do list',
+    'Add check the details from the handoff to my to-do list',
+    'Add check the details of the handoff and then call Sam to my to-do list',
+  ])('still defers unresolved references and extra instructions: %s', request => {
+    expect(localDraft(request, now)).toBeNull()
+  })
+
+  it.each([
     '添加待办', '打开待办清单', '把牛奶加入待办然后告诉我', '我可以添加待办吗？', '待办 有哪些',
     '新增待办 买牛奶并提醒我', '添加待办清单', 'todo list', 'to-do how does this work?',
     'Add eggs to my to-do list and remind me at 6', '待办：' + '买'.repeat(141),
@@ -66,7 +99,6 @@ describe('local assistant drafts', () => {
     ['记一下：收件地址是湖滨路 15 号，三楼东侧', '收件地址是湖滨路 15 号，三楼东侧'],
     ['待办：买牛奶和面包', '买牛奶和面包'],
     ['把买新的水杯加到待办', '买新的水杯'],
-    ['待办：核对寄件的地址', '核对寄件的地址'],
     ['Note: Sam and Jo, table for two', 'Sam and Jo, table for two'],
   ])('keeps a single item intact: %s', (request, title) => {
     expect(localDraft(request, now)?.title).toBe(title)
