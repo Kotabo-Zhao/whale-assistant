@@ -125,6 +125,14 @@ pnpm run android:build:lite
 
 `pnpm run android:build:lite` 会自动执行前端编译、`cap sync android` 并构建 Debug APK（输出位于 `android/app/build/outputs/apk/debug/app-debug.apk`）。
 
+## 项目下载与星标
+
+![按 UTC 抓取日记录的累计下载、每日增量和星标](docs/images/star-download-history.svg)
+
+下载量合计所有已发布 Release 的附件，包含重复下载和自动化测试。每日增量取相邻两个 UTC 日期的快照差。首日、缺测后的第一天和计数回落日没有可确认的日增量。
+
+[查看完整快照与原始出处](docs/stats/downloads.csv) · [统计口径与复核方法](docs/STATS.md)
+
 ## 开源协议
 
 本项目基于 [MIT License](LICENSE) 开源，第三方依赖许可说明见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。欢迎 Star、提 Issue 或提交 PR 一起完善！
