@@ -162,6 +162,20 @@ jobs:
               --prerelease
           fi
 
+      # 只在本次运行中传递刚发布的 APK，避免测试增加 Release 的下载计数。
+      - name: Share the signed APK with the emulator job
+        if: ${{ !inputs.skip_emulator }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: smoke-apk
+          path: |
+            release-out/${{ steps.meta.outputs.apk }}
+            release-out/SHA256SUMS.txt
+          if-no-files-found: error
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
   emulator-smoke-test:
     name: Cloud Android Emulator Smoke Test
     needs: build-and-release
@@ -181,14 +195,15 @@ jobs:
             sudo udevadm trigger --name-match=kvm
           fi
 
-      - name: Download newly released Lite APK
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          mkdir -p smoke-out
-          gh release download "${{ needs.build-and-release.outputs.tag }}" \
-            -p "${{ needs.build-and-release.outputs.apk }}" \
-            -D smoke-out
+      - name: Download APK from this workflow run
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: smoke-apk
+          path: smoke-out
+
+      - name: Verify the APK before testing
+        working-directory: smoke-out
+        run: sha256sum --check --strict SHA256SUMS.txt
 
       - name: Run Android 14 Emulator Smoke Test
         uses: reactivecircus/android-emulator-runner@v2
