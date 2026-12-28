@@ -10,7 +10,7 @@ import { render } from './stats-svg.mjs'
 const repo = 'Kotabo-Zhao/whale-assistant'
 const history = readCsv(readFileSync(historyPath, 'utf8'), repo)
 const sample = (date, downloads, time = '12:00') => ({
-  date, downloads, stars: 0, apk: 0, captured: `${date}T${time}:00.000Z`,
+  date, downloads, stars: 0, apk: downloads, captured: `${date}T${time}:00.000Z`,
   source: `https://api.github.com/repos/${repo}/releases`,
 })
 
@@ -65,7 +65,7 @@ test('SVG has one visible point for an empty count and keeps only the latest 60 
   const svg = render([row], repo)
   assert.doesNotMatch(svg, /NaN|Infinity/)
   assert.match(svg, /<circle/)
-  assert.match(svg, /日增量 —/)
+  assert.match(svg, /APK 每日新增 —/)
   assert.doesNotMatch(render([row, ...history], repo), /2023-02-01/)
 })
 
@@ -132,4 +132,48 @@ test('recover from Git, exclude inherited charts, verify sources and rerun offli
   assert.equal(readFileSync(chart, 'utf8'), svg)
   writeFileSync(file, data.replace(',1003,', ',1005,'))
   assert.throws(() => cli('--verify'), /Source mismatch/)
+})
+
+test('APK series starts at the first measured value, never at old attachment totals', () => {
+  const before = history.find(r => r.date === '2026-12-27')
+  const first = { ...sample('2026-12-28', 492), apk: 268 }
+  const rows = [before, first]
+  assert.equal(derive(rows)[1].apkDaily, null)
+  assert.equal(derive(rows)[1].apkNet, null)
+  const svg = render(rows, repo)
+  assert.match(svg, /APK 累计下载 268 · APK 每日新增 —/)
+  assert.doesNotMatch(svg, /484|492|NaN/)
+  const later = upsert(rows, { ...first, apk: 269, captured: '2026-12-28T17:00:00.000Z' })
+  assert.equal(derive(later).at(-1).apkDaily, null)
+})
+
+test('APK-only changes, real zeros, missing days and counter resets are independent of other assets', () => {
+  const rows = [
+    { ...sample('2024-12-30', 200), apk: 40 },
+    { ...sample('2024-12-31', 215), apk: 40 },
+    { ...sample('2025-01-01', 214), apk: 42 },
+    { ...sample('2025-01-03', 240), apk: 45 },
+    { ...sample('2025-01-04', 250), apk: 43 },
+  ]
+  assert.deepEqual(derive(rows).map(r => [r.apkDaily, r.apkNet]),
+    [[null, null], [0, 0], [2, 2], [null, 3], [null, -2]])
+  assert.match(render(rows.slice(0, 3), repo), /APK 累计下载 42 · APK 每日新增 \+2/)
+  assert.match(render(rows, repo), /↓/)
+  assert.deepEqual(readCsv(csv(rows), repo), rows)
+  assert.throws(() => readCsv(csv(rows).replace(',2,2\n', ',5,2\n'), repo), /inconsistent/)
+})
+
+test('old CSV migrates without modifying original fields or losing source URLs', () => {
+  const old = csv(history).trimEnd().split('\n').map(line => line.split(',').slice(0, 9).join(',')).join('\n') + '\n'
+  assert.deepEqual(readCsv(old, repo), history)
+  assert.equal(csv(readCsv(old, repo)), csv(history))
+})
+
+test('emulator consumes the workflow artifact without downloading a Release asset', () => {
+  const yaml = readFileSync('.github/workflows/daily-release.yml', 'utf8')
+  assert.doesNotMatch(yaml, /gh\s+release\s+download|\/releases\/download\//)
+  assert.match(yaml, /actions\/upload-artifact@/)
+  assert.match(yaml, /actions\/download-artifact@/)
+  assert.equal(yaml.match(/name: smoke-apk\b/g)?.length, 2)
+  assert.match(yaml, /sha256sum --check --strict SHA256SUMS\.txt/)
 })

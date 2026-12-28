@@ -64,5 +64,5 @@ if (values.verify) {
   await save(out, svg)
 }
 const latest = derive(rows).at(-1)
-if (latest.net < 0) console.warn('Release 计数回落，请检查是否有附件被删除或替换。')
+if (latest.apkNet < 0) console.warn('APK 计数回落，请检查是否有安装包被删除或替换。')
 console.log(JSON.stringify({ repo, snapshots: rows.length, ...latest }, null, 2))

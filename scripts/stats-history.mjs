@@ -3,7 +3,8 @@ import { execFileSync } from 'node:child_process'
 export const chartPath = 'docs/images/star-download-history.svg'
 export const historyPath = 'docs/stats/downloads.csv'
 export const day = date => Date.parse(date) / 86_400_000
-const header = 'date_utc,downloads,daily_delta,interval_days,net_change,stars,apk_downloads,captured_at_utc,source'
+const oldHeader = 'date_utc,downloads,daily_delta,interval_days,net_change,stars,apk_downloads,captured_at_utc,source'
+const header = oldHeader + ',apk_daily_delta,apk_net_change'
 const sourcePrefix = repo => `https://github.com/${repo}/blob/`
 const api = repo => `https://api.github.com/repos/${repo}/releases`
 
@@ -31,26 +32,35 @@ export function derive(rows) {
     const days = prev ? day(row.date) - day(prev.date) : null
     if (prev && !(days > 0)) throw new Error('Duplicate or unordered dates')
     const net = prev ? row.downloads - prev.downloads : null
-    return { ...row, days, net, daily: days === 1 && net >= 0 ? net : null }
+    // 两端都必须有独立 APK 观测。全附件数量或其变化无法推算 APK 历史。
+    const apkNet = prev?.apk != null && row.apk != null ? row.apk - prev.apk : null
+    const apkDaily = days === 1 && apkNet !== null && apkNet >= 0 ? apkNet : null
+    return { ...row, days, net, daily: days === 1 && net >= 0 ? net : null, apkNet, apkDaily }
   })
 }
 
-export function csv(rows) {
-  const lines = derive(rows).map(r =>
-    [r.date, r.downloads, r.daily, r.days, r.net, r.stars, r.apk, r.captured, r.source].join(','))
-  return [header, ...lines].join('\n') + '\n'
+function serialize(rows, schema) {
+  const lines = derive(rows).map(r => {
+    const fields = [r.date, r.downloads, r.daily, r.days, r.net, r.stars, r.apk, r.captured, r.source]
+    if (schema === header) fields.push(r.apkDaily, r.apkNet)
+    return fields.join(',')
+  })
+  return [schema, ...lines].join('\n') + '\n'
 }
+
+export const csv = rows => serialize(rows, header)
 
 export function readCsv(input, repo) {
   const text = input.replaceAll('\r\n', '\n')
   const lines = text.trimEnd().split('\n')
-  if (lines.shift() !== header || !lines.length) throw new Error('Missing CSV header or snapshots')
+  const schema = lines.shift()
+  if (![oldHeader, header].includes(schema) || !lines.length) throw new Error('Missing CSV header or snapshots')
   const rows = lines.map(line => {
     const [date, downloads, , , , stars, apk, captured, source] = line.split(',')
     return validate({ date, downloads: Number(downloads), stars: Number(stars),
       apk: apk === '' ? null : Number(apk), captured, source }, repo)
   })
-  if (csv(rows) !== text) throw new Error('Noncanonical CSV or inconsistent deltas')
+  if (serialize(rows, schema) !== text) throw new Error('Noncanonical CSV or inconsistent deltas')
   return rows
 }
 
