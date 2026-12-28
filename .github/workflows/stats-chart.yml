@@ -1,61 +1,64 @@
 name: Stats chart (stars + downloads)
 
-# README「项目数据」那张折线图的自动刷新：每天抓一次 GitHub 的星标与 Release 下载量，
-# 有变化就提交一张新图。数据口径与画图逻辑都在 scripts/star-download-chart.mjs，
-# 这里只负责按日程跑它、把结果推回去。
-
 on:
   schedule:
-    # 03:17 UTC = 北京 11:17。故意避开整点：GitHub 的定时任务在整点最容易排队延迟。
     - cron: '17 3 * * *'
-  # 发版后立刻补一次：新 Release 一挂上就有下载计数，等不到第二天的定时任务。
   release:
     types: [published]
+  # daily-release.yml 用 GITHUB_TOKEN 发版，不能只依赖 release 事件。
+  workflow_run:
+    workflows: ['Daily Whale Assistant Release']
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
 
 permissions:
-  # 读星标/Release 需要 contents:read，把图提交回 main 需要 write。
   contents: write
 
 concurrency:
-  # 手动触发撞上定时触发时只保留后一次，避免两个 job 抢同一条提交。
   group: stats-chart
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   refresh:
-    name: Regenerate docs/images/star-download-history.svg
+    if: >-
+      github.repository == 'Kotabo-Zhao/whale-assistant' &&
+      (github.event_name != 'workflow_run' ||
+       (github.event.workflow_run.conclusion == 'success' &&
+        github.event.workflow_run.head_repository.full_name == github.repository))
     runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      BRANCH: ${{ github.event.repository.default_branch }}
     steps:
+      # 始终执行默认分支的代码，不读取触发方的产物或标签代码。
       - uses: actions/checkout@v4
         with:
-          # 三个触发源里 release 落的是标签（detached HEAD），直接 push 会把提交丢在无分支状态；
-          # 统一钉到默认分支，图永远长在 main 上。
-          ref: ${{ github.event.repository.default_branch || 'main' }}
+          ref: ${{ github.event.repository.default_branch }}
+          fetch-depth: 1
 
-      - name: Set up Node.js 24.14.0
-        uses: actions/setup-node@v4
+      - uses: actions/setup-node@v4
         with:
           node-version: '24.14.0'
 
-      - name: Regenerate the chart
-        # 脚本优先读 GITHUB_TOKEN，读不到才回落到本机的 gh CLI；workflow 里没有 gh 登录态。
+      - name: Test snapshot logic
+        run: node --test scripts/star-download-chart.test.mjs
+
+      - name: Record snapshot and regenerate SVG
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        # 显式传当前仓库。脚本默认值也是 Kotabo-Zhao/whale-assistant；
-        # 旧默认 Kotabo-Zhao/deepseek-phone-agent 的 stargazers 会 404，工作流因此整段失败。
-        run: node scripts/star-download-chart.mjs --repo "${{ github.repository }}"
+        run: node scripts/star-download-chart.mjs --repo "$GITHUB_REPOSITORY"
 
-      - name: Commit when the data moved
+      - name: Commit CSV and SVG together
         run: |
           set -euo pipefail
-          if git diff --quiet -- docs/images/star-download-history.svg; then
-            echo "同一天里重复跑，图没变，不产生提交"
+          git add -- docs/stats/downloads.csv docs/images/star-download-history.svg
+          if git diff --cached --quiet; then
+            echo 'No change to the snapshot or chart.'
             exit 0
           fi
-          git config user.name  'github-actions[bot]'
+          git diff --cached --check
+          git config user.name 'github-actions[bot]'
           git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
-          git add docs/images/star-download-history.svg
-          # [skip ci]：这张图每天都带着新的抓取日期，不值得为它跑一次完整的 Android 构建。
-          git commit -m 'docs: 刷新星标与下载量折线图 [skip ci]'
-          git push
+          git commit -m 'docs: 更新下载与星标快照 [skip ci]'
+          git push origin "HEAD:refs/heads/$BRANCH"
