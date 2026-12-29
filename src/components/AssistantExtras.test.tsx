@@ -83,6 +83,26 @@ describe('Assistant controls', () => {
     expect(slider).toHaveValue('120')
   })
 
+  it('keeps the existing engine until TinyASR model installation is confirmed', async () => {
+    const initial = {
+      configured: true, baseUrl: '', hasRecordPermission: true, autoSpeakPet: false, speed: 1, voice: '',
+      asrEngine: 'auto' as const, tinyAsrAvailable: true, tinyAsrReady: false,
+    }
+    vi.mocked(runtimeBridge.getVoiceConfig!).mockResolvedValue(initial)
+    vi.mocked(runtimeBridge.saveVoiceConfig!).mockRejectedValueOnce(new Error('download'))
+      .mockResolvedValueOnce({ ...initial, asrEngine: 'tinyasr', tinyAsrReady: true })
+    render(<VoiceOptions/>)
+    fireEvent.click(screen.getByText('语音和桌宠大小'))
+    const engine = await screen.findByLabelText('语音识别引擎')
+    expect(engine).toHaveValue('auto')
+    fireEvent.change(engine, { target: { value: 'tinyasr' } })
+    expect(await screen.findByText('安装或切换失败，请检查网络和存储后重试。')).toBeVisible()
+    expect(engine).toHaveValue('auto')
+    fireEvent.change(engine, { target: { value: 'tinyasr' } })
+    await waitFor(() => expect(engine).toHaveValue('tinyasr'))
+    expect(runtimeBridge.saveVoiceConfig).toHaveBeenLastCalledWith({ asrEngine: 'tinyasr' })
+  })
+
   it('keeps failed input available for correction and clears it on close', async () => {
     vi.mocked(runtimeBridge.saveVoiceConfig!).mockRejectedValueOnce(new Error('storage'))
     render(<VoiceOptions/>)

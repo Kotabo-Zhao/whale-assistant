@@ -49,6 +49,7 @@ internal object WhaleVoiceEngine {
     private const val KEY_VOICE = "voice"
     private const val KEY_SPEED = "speed"
     private const val KEY_AUTO_SPEAK = "auto_speak_pet"
+    private const val KEY_ASR_ENGINE = "asr_engine"
 
     const val DEFAULT_BASE_URL = "https://api.siliconflow.cn/v1"
     const val DEFAULT_ASR_MODEL = "FunAudioLLM/SenseVoiceSmall"
@@ -63,6 +64,7 @@ internal object WhaleVoiceEngine {
         val voice: String,
         val speed: Float,
         val autoSpeakPet: Boolean,
+        val asrEngine: String = "auto",
     )
 
     private val mainHandler by lazy { Handler(Looper.getMainLooper()) }
@@ -83,6 +85,7 @@ internal object WhaleVoiceEngine {
     @Volatile private var localSttLatch: CountDownLatch? = null
     private val localSttResult = AtomicReference<Result<String>?>(null)
     @Volatile private var usingLocalStt: Boolean = false
+    @Volatile private var tinyRecording: TinyAsrRecording? = null
     @Volatile var isRecording: Boolean = false
         private set
 
@@ -113,7 +116,8 @@ internal object WhaleVoiceEngine {
         val voice = prefs.getString(KEY_VOICE, DEFAULT_VOICE)?.trim()?.takeIf { it.isNotEmpty() } ?: DEFAULT_VOICE
         val speed = prefs.getFloat(KEY_SPEED, 1.05f).coerceIn(0.7f, 1.5f)
         val autoSpeak = prefs.getBoolean(KEY_AUTO_SPEAK, true)
-        return Config(key, baseUrl.trimEnd('/'), voice, speed, autoSpeak)
+        return Config(key, baseUrl.trimEnd('/'), voice, speed, autoSpeak,
+            prefs.getString(KEY_ASR_ENGINE, "auto")?.takeIf { it in setOf("auto", "tinyasr") } ?: "auto")
     }
 
     fun saveConfig(
@@ -123,9 +127,15 @@ internal object WhaleVoiceEngine {
         voice: String? = null,
         speed: Float? = null,
         autoSpeakPet: Boolean? = null,
+        asrEngine: String? = null,
     ): Config {
         val prefs = context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        if (asrEngine != null) {
+            require(asrEngine in setOf("auto", "tinyasr")) { "未知语音引擎" }
+            if (asrEngine == "tinyasr") TinyAsrModels.install(context.applicationContext)
+        }
         val edit = prefs.edit()
+        if (asrEngine != null) edit.putString(KEY_ASR_ENGINE, asrEngine)
         if (apiKey != null) edit.putString(KEY_API_KEY, apiKey.trim())
         if (!baseUrl.isNullOrBlank()) edit.putString(KEY_BASE_URL, baseUrl.trim().trimEnd('/'))
         if (!voice.isNullOrBlank()) edit.putString(KEY_VOICE, voice.trim())
@@ -141,13 +151,17 @@ internal object WhaleVoiceEngine {
         return JSONObject()
             .put("configured", true)
             .put("cloudConfigured", cloudConfigured)
-            .put("engine", if (cloudConfigured) "siliconflow_cloud" else "android_local_offline")
+            .put("asrEngine", cfg.asrEngine)
+            .put("tinyAsrAvailable", TinyAsrNative.available)
+            .put("tinyAsrReady", TinyAsrModels.ready(context))
+            .put("partialText", tinyRecording?.partial.orEmpty())
+            .put("engine", if (cfg.asrEngine == "tinyasr") "tinyasr" else if (cloudConfigured) "siliconflow_cloud" else "android_local_offline")
             .put("baseUrl", cfg.baseUrl)
             .put("voice", cfg.voice)
             .put("speed", cfg.speed.toDouble())
             .put("autoSpeakPet", cfg.autoSpeakPet)
             .put("hasRecordPermission", hasRecordPermission(context))
-            .put("asrModel", if (cloudConfigured) DEFAULT_ASR_MODEL else "Android 系统离线语音识别")
+            .put("asrModel", if (cfg.asrEngine == "tinyasr") "TinyASR 中文离线" else if (cloudConfigured) DEFAULT_ASR_MODEL else "Android 系统语音识别")
             .put("ttsModel", if (cloudConfigured) DEFAULT_TTS_MODEL else "Android 系统离线朗读")
     }
 
@@ -357,6 +371,16 @@ internal object WhaleVoiceEngine {
         cancelRecording()
 
         val cfg = readConfig(app)
+        if (cfg.asrEngine == "tinyasr") {
+            return try {
+                tinyRecording = TinyAsrRecording.start(app)
+                isRecording = true
+                null
+            } catch (t: Throwable) {
+                isRecording = false
+                t.message ?: "TinyASR 无法开始录音"
+            }
+        }
         if (cfg.apiKey.isBlank()) {
             // 零配置本地离线语音识别（Android 原生 SpeechRecognizer）
             if (!SpeechRecognizer.isRecognitionAvailable(app)) {
@@ -458,6 +482,8 @@ internal object WhaleVoiceEngine {
 
     @Synchronized
     fun cancelRecording() {
+        tinyRecording?.cancel()
+        tinyRecording = null
         val rec = recorder
         val file = recordFile
         val sr = localRecognizer
@@ -478,6 +504,14 @@ internal object WhaleVoiceEngine {
 
     /** 停止录音并返回识别文字（本地离线 SpeechRecognizer 或云端 SenseVoiceSmall）。 */
     fun stopAndTranscribe(context: Context): Result<String> {
+        val tiny = synchronized(this) {
+            tinyRecording?.also { isRecording = false }
+        }
+        if (tiny != null) {
+            val result = tiny.finish()
+            synchronized(this) { if (tinyRecording === tiny) tinyRecording = null }
+            return result
+        }
         if (usingLocalStt) {
             val sr: SpeechRecognizer?
             val latch: CountDownLatch?

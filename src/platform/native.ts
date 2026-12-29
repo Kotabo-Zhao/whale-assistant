@@ -243,7 +243,7 @@ interface NativeRuntimePlugin {
   setCompanionQuickSetting(options: { field: keyof CompanionQuickSettings; value: boolean }): Promise<CompanionQuickSettings>
   setCompanionPreset(options: { preset: 'fluent' | 'balanced' | 'strict' }): Promise<CompanionQuickSettings>
   getVoiceConfig(): Promise<WhaleVoiceConfig>
-  saveVoiceConfig(options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }): Promise<WhaleVoiceConfig>
+  saveVoiceConfig(options: { asrEngine?: 'auto' | 'tinyasr'; apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }): Promise<WhaleVoiceConfig>
   testVoiceSpeak(options: { text?: string }): Promise<{ ok: boolean }>
   cancelVoiceRecording(): Promise<void>
   startVoiceRecording(): Promise<{ ok: boolean; error?: string }>

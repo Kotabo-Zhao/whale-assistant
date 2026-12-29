@@ -166,6 +166,19 @@ export function VoiceOptions() {
     } catch { setMessage(t('未能保存，请重试')) } finally { setBusy(false) }
   }
 
+  async function selectEngine(asrEngine: 'auto' | 'tinyasr') {
+    if (busy || !runtimeBridge.saveVoiceConfig) return
+    setBusy(true)
+    setMessage(asrEngine === 'tinyasr' ? (en ? 'Downloading and verifying Chinese model…' : '正在下载并校验中文模型（约 38 MB）…') : '')
+    try {
+      const next = await runtimeBridge.saveVoiceConfig({ asrEngine })
+      if (next.asrEngine !== asrEngine || (asrEngine === 'tinyasr' && !next.tinyAsrReady)) throw new Error('Unexpected engine state')
+      setVoice(next)
+      setMessage(en ? 'Voice engine saved.' : '语音引擎已保存。')
+    } catch { setMessage(en ? 'Could not install or switch engine. Check connection and storage, then retry.' : '安装或切换失败，请检查网络和存储后重试。') }
+    finally { setBusy(false) }
+  }
+
   async function requestMic() {
     if (busy || !runtimeBridge.requestRecordAudioPermission) return
     setBusy(true)
@@ -195,6 +208,16 @@ export function VoiceOptions() {
       </label>
       <PetSizeSlider/>
       {runtimeBridge.saveVoiceConfig ? <>
+        {voice?.tinyAsrAvailable && <div className="whale-voice-row">
+          <label>{en ? 'Speech recognition' : '语音识别引擎'}
+            <select aria-label={en ? 'Speech recognition engine' : '语音识别引擎'} disabled={busy}
+              value={voice.asrEngine ?? 'auto'} onChange={event => void selectEngine(event.target.value as 'auto' | 'tinyasr')}>
+              <option value="auto">{en ? 'Existing (system / cloud)' : '原有模式（系统 / 云端）'}</option>
+              <option value="tinyasr">{en ? 'TinyASR Chinese (offline)' : 'TinyASR 中文（离线）'}</option>
+            </select>
+          </label>
+          <span>{voice.tinyAsrReady ? (en ? 'Model installed' : '模型已安装') : (en ? 'Download ~38 MB once' : '首次下载约 38 MB')}</span>
+        </div>}
         <div className="whale-voice-row">
           <input type="password" autoComplete="off" value={key} disabled={busy}
             aria-label={en ? 'Voice API key' : '语音 API Key'}

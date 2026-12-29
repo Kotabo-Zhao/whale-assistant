@@ -80,6 +80,12 @@ jobs:
       - name: Sync Capacitor Android assets
         run: pnpm run android:sync
 
+      - name: Set up TinyASR Rust target
+        run: |
+          rustup toolchain install stable --profile minimal
+          rustup target add aarch64-linux-android --toolchain stable
+          rustup default stable
+
       - name: Set up Gradle & bootstrap wrapper
         uses: gradle/actions/setup-gradle@v4
         with:

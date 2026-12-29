@@ -530,6 +530,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
   const [recording, setRecording] = useState(false)
   const [transcribing, setTranscribing] = useState(false)
   const [voiceNote, setVoiceNote] = useState('')
+  const [voicePartial, setVoicePartial] = useState('')
   const [uploadNotice, setUploadNotice] = useState('')
   const anyOverlayOpen = !!guideOpen || !!review || detailsOpen || !!preview || pickerOpen || sessionsOpen || workspaceOpen || openPage !== null || slashOpen || taskSheetOpen || !!workers.selected
   useChatPresence(bridge, isVisible && !anyOverlayOpen)
@@ -1734,6 +1735,24 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
     document.addEventListener('visibilitychange', onVisibility)
     return () => { document.removeEventListener('visibilitychange', onVisibility); cancel() }
   }, [bridge, isVisible, activeId])
+  useEffect(() => {
+    setVoicePartial('')
+    if (!recording || !bridge.getVoiceConfig) return
+    let active = true
+    let pending = false
+    const refresh = async () => {
+      if (pending || !active) return
+      pending = true
+      try {
+        const config = await bridge.getVoiceConfig?.()
+        if (active && config?.asrEngine === 'tinyasr') setVoicePartial(config.partialText ?? '')
+      } catch { /* Preview is optional; final transcription is independent. */ }
+      finally { pending = false }
+    }
+    const timer = window.setInterval(() => { void refresh() }, 300)
+    void refresh()
+    return () => { active = false; window.clearInterval(timer) }
+  }, [recording, bridge])
   const toggleVoiceRecord = async (): Promise<void> => {
     if (transcribing || !isVisible || document.hidden || (recordingSession.current && !recording)) return
     const generation = ++voiceGeneration.current
@@ -2808,7 +2827,7 @@ function ChatView({ bridge, onNavigate, isVisible = true, connected = true, chec
           aria-label={voiceNote === '__recording__' ? t('正在听你说话') : voiceNote === '__transcribing__' ? t('正在识别语音') : (voiceNote || uploadNotice)}
         >
           {voiceNote === '__recording__' ? (
-            <span className="whale-voice-wave" aria-hidden="true"><i /><i /><i /><i /></span>
+            <><span className="whale-voice-wave" aria-hidden="true"><i /><i /><i /><i /></span>{voicePartial && <span>{voicePartial}</span>}</>
           ) : voiceNote === '__transcribing__' ? (
             <span className="whale-typing-dots" aria-hidden="true"><i /><i /><i /></span>
           ) : (

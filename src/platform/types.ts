@@ -1638,6 +1638,10 @@ export interface WhaleVoiceConfig {
   speed: number
   autoSpeakPet: boolean
   hasRecordPermission: boolean
+  asrEngine?: 'auto' | 'tinyasr'
+  tinyAsrAvailable?: boolean
+  tinyAsrReady?: boolean
+  partialText?: string
   asrModel?: string
   ttsModel?: string
 }
@@ -1681,7 +1685,7 @@ export interface RuntimeBridge {
   addWhaleAppControlListener?: (listener: (event: WhaleAppControlEvent) => void) => Promise<ListenerHandle>
   consumeWhaleShortcut?: () => Promise<WhaleShortcut>
   getVoiceConfig?: () => Promise<WhaleVoiceConfig>
-  saveVoiceConfig?: (options: { apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }) => Promise<WhaleVoiceConfig>
+  saveVoiceConfig?: (options: { asrEngine?: 'auto' | 'tinyasr'; apiKey?: string; baseUrl?: string; voice?: string; speed?: number; autoSpeakPet?: boolean }) => Promise<WhaleVoiceConfig>
   testVoiceSpeak?: (text?: string) => Promise<{ ok: boolean }>
   cancelVoiceRecording?: () => Promise<void>
   startVoiceRecording?: () => Promise<{ ok: boolean; error?: string }>

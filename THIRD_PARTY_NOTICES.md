@@ -22,6 +22,10 @@ in `assets/public/whale-art/NOTICE.md`. The code license does not cover this
 artwork. The screenshots in `docs/personal/` containing the character follow the same illustration license. Set `WHALE_COMMUNITY_ART=0` before building the web bundle to omit
 this pack, then sync Android. Review other assets separately before distribution.
 
+## Optional offline TinyASR speech recognition
+
+[TinyASR upstream revision ded454f](https://github.com/dkaraush/tinyasr/tree/ded454fb883c967cbb970a866170ada4b7f85fc9) is vendored unmodified under Apache-2.0. Chinese INT4 weights and Silero VAD are downloaded on explicit selection from the same pinned revision and verified before installation. TinyASR license: [Apache-2.0](legal/licenses/tinyasr-LICENSE.txt); Silero VAD: [MIT](legal/licenses/silero-vad-LICENSE.txt). The model pack is not bundled in the APK. Whale-owned code remains MIT.
+
 ## Software
 
 | Component | Purpose | License |

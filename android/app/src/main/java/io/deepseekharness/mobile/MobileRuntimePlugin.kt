@@ -4232,6 +4232,7 @@ class MobileRuntimePlugin : Plugin() {
                 voice = voice,
                 speed = speed,
                 autoSpeakPet = autoSpeak,
+                asrEngine = call.getString("asrEngine"),
             )
             JSObject(io.deepseekharness.mobile.companion.WhaleVoiceEngine.snapshotJson(context).toString())
         }
