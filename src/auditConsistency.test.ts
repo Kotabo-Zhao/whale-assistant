@@ -83,9 +83,11 @@ describe('audit copy matches the code', () => {
   it('points the stats chart at this repository', () => {
     const script = read('scripts/star-download-chart.mjs')
     const workflow = read('.github/workflows/stats-chart.yml')
-    expect(script).toContain("arg('repo', 'Kotabo-Zhao/whale-assistant')")
+    expect(script).toMatch(/repo:\s*\{\s*type:\s*'string',\s*default:\s*'Kotabo-Zhao\/whale-assistant'\s*\}/)
     expect(script).not.toContain('deepseek-phone-agent')
-    expect(workflow).toContain('--repo "${{ github.repository }}"')
+    expect(workflow).toContain('--repo "$GITHUB_REPOSITORY"')
+    expect(workflow).toContain("github.repository == 'Kotabo-Zhao/whale-assistant'")
+    expect(workflow).toContain('github.event.workflow_run.head_repository.full_name == github.repository')
   })
 
   it('runs vitest in the daily Lite release and leaves the heavy script suite out', () => {
