@@ -1,24 +1,24 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="940" height="544" viewBox="0 0 940 544" role="img" aria-label="Kotabo-Zhao/whale-assistant · 2026-12-30 UTC · APK 累计下载 275 · APK 每日新增 +6 · Star 2">
-<title>Kotabo-Zhao/whale-assistant · 2026-12-30 UTC · APK 累计下载 275 · APK 每日新增 +6 · Star 2</title>
+<svg xmlns="http://www.w3.org/2000/svg" width="940" height="544" viewBox="0 0 940 544" role="img" aria-label="Kotabo-Zhao/whale-assistant · 2026-12-31 UTC · APK 累计下载 276 · APK 每日新增 +1 · Star 2">
+<title>Kotabo-Zhao/whale-assistant · 2026-12-31 UTC · APK 累计下载 276 · APK 每日新增 +1 · Star 2</title>
 <desc>按 UTC 抓取日显示 Release 中 APK 的累计下载次数、相邻日期的 APK 净增量及 Star 数量。断线为缺测，横杠表示数据未知，计数回落用橙色标注。下载次数不代表人数。</desc>
 <style>text{font-family:system-ui,"PingFang SC","Microsoft YaHei","Noto Sans CJK SC",sans-serif;font-variant-numeric:tabular-nums}</style>
 <rect x=".5" y=".5" width="939" height="543" rx="16" fill="#fff" stroke="#d6e0eb"/>
 <text x="36" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">APK 累计下载（次）</text>
-<text x="36" y="73" font-size="34" font-weight="700" fill="#215ac4" text-anchor="start">275</text>
+<text x="36" y="73" font-size="34" font-weight="700" fill="#215ac4" text-anchor="start">276</text>
 <text x="248" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">APK 每日新增（次）</text>
-<text x="248" y="73" font-size="34" font-weight="700" fill="#007c70" text-anchor="start">+6</text>
+<text x="248" y="73" font-size="34" font-weight="700" fill="#007c70" text-anchor="start">+1</text>
 <text x="462" y="34" font-size="14" font-weight="500" fill="#53697d" text-anchor="start">Star 数量</text>
 <text x="462" y="73" font-size="34" font-weight="700" fill="#ad6108" text-anchor="start">2</text>
 <text x="902" y="35" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">抓取日期  /  UTC</text>
-<text x="902" y="68" font-size="23" font-weight="600" fill="#132f4a" text-anchor="end">2026-12-30</text>
+<text x="902" y="68" font-size="23" font-weight="600" fill="#132f4a" text-anchor="end">2026-12-31</text>
 <path d="M36 94H904" stroke="#dce6ee"/>
-<path d="M595 54H599.13V54H603.26V54H607.39V54H611.52V54H615.65V54H619.78V54H623.91V54H628.04V54H632.17V54H636.3V54H640.43V54H644.57V54H648.7V54H652.83V54H656.96V36H661.09V36H665.22V36H669.35V36H673.48V36H677.61V36H681.74V36H685.87V36H690V36" fill="none" stroke="#ad6108" stroke-width="2"/>
+<path d="M595 54H598.96V54H602.92V54H606.88V54H610.83V54H614.79V54H618.75V54H622.71V54H626.67V54H630.63V54H634.58V54H638.54V54H642.5V54H646.46V54H650.42V54H654.38V36H658.33V36H662.29V36H666.25V36H670.21V36H674.17V36H678.13V36H682.08V36H686.04V36H690V36" fill="none" stroke="#ad6108" stroke-width="2"/>
 <circle cx="595" cy="54" r="2.5" fill="#ad6108"><title>2026-12-07 · Star 1</title></circle>
-<circle cx="690" cy="36" r="2.5" fill="#ad6108"><title>2026-12-30 · Star 2</title></circle>
+<circle cx="690" cy="36" r="2.5" fill="#ad6108"><title>2026-12-31 · Star 2</title></circle>
 <text x="36" y="521" font-size="13" font-weight="400" fill="#53697d" text-anchor="start">只统计 APK 下载次数，含历史自动下载和重复下载。</text>
 <text x="902" y="521" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">断线为缺测   ·   – 未知   ·   ↓ 计数回落</text>
 <text x="36" y="119" font-size="16" font-weight="600" fill="#132f4a" text-anchor="start">APK 累计下载</text>
-<text x="902" y="119" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">2026-12-28 至 2026-12-30  ·  3 份 APK 快照</text>
+<text x="902" y="119" font-size="13" font-weight="400" fill="#53697d" text-anchor="end">2026-12-28 至 2026-12-31  ·  4 份 APK 快照</text>
 <path d="M66 294H896" stroke="#dce6ee" stroke-dasharray="none"/>
 <text x="57" y="298" font-size="12" font-weight="400" fill="#53697d" text-anchor="end">0</text>
 <path d="M66 257H896" stroke="#dce6ee" stroke-dasharray="3 4"/>
@@ -43,19 +43,26 @@
 <text x="84" y="448" font-size="14" font-weight="600" fill="#53697d" text-anchor="middle">–</text>
 </g>
 <g><title>2026-12-29 · APK 下载 269 · 每日新增 +1 · Star 2 · 1 天净变化 1</title>
-<path d="M84 170.05L480 169.59" fill="none" stroke="#215ac4" stroke-width="3"/>
-<circle cx="480" cy="169.59" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
-<rect x="468" y="445" width="24" height="12" rx="2" fill="#007c70" opacity="0.78"/>
-<text x="480" y="438" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">1</text>
+<path d="M84 170.05L348 169.59" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="348" cy="169.59" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="336" y="445" width="24" height="12" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="348" y="438" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">1</text>
 </g>
 <g><title>2026-12-30 · APK 下载 275 · 每日新增 +6 · Star 2 · 1 天净变化 6</title>
-<path d="M480 169.59L876 166.81" fill="none" stroke="#215ac4" stroke-width="3"/>
-<circle cx="876" cy="166.81" r="5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
-<text x="876" y="154.81" font-size="14" font-weight="650" fill="#215ac4" text-anchor="middle">275</text>
-<rect x="864" y="385" width="24" height="72" rx="2" fill="#007c70" opacity="1"/>
-<text x="876" y="378" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">6</text>
+<path d="M348 169.59L612 166.81" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="612" cy="166.81" r="3.5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<rect x="600" y="385" width="24" height="72" rx="2" fill="#007c70" opacity="0.78"/>
+<text x="612" y="378" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">6</text>
+</g>
+<g><title>2026-12-31 · APK 下载 276 · 每日新增 +1 · Star 2 · 1 天净变化 1</title>
+<path d="M612 166.81L876 166.35" fill="none" stroke="#215ac4" stroke-width="3"/>
+<circle cx="876" cy="166.35" r="5" fill="#215ac4" stroke="white" stroke-width="1.5"/>
+<text x="876" y="154.35" font-size="14" font-weight="650" fill="#215ac4" text-anchor="middle">276</text>
+<rect x="864" y="445" width="24" height="12" rx="2" fill="#007c70" opacity="1"/>
+<text x="876" y="438" font-size="13" font-weight="600" fill="#007c70" text-anchor="middle">1</text>
 </g>
 <text x="84" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-28</text>
-<text x="480" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-29</text>
-<text x="876" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-30</text>
+<text x="348" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-29</text>
+<text x="612" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-30</text>
+<text x="876" y="482" font-size="13" font-weight="400" fill="#53697d" text-anchor="middle">12-31</text>
 </svg>
