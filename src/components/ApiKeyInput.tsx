@@ -1,4 +1,6 @@
-import { useEffect, useRef } from 'react'
+import { useEffect, useRef, useState } from 'react'
+import { Capacitor } from '@capacitor/core'
+import { readCredentialClipboard } from '../platform/native'
 import { t } from '../i18n'
 
 /**
@@ -36,15 +38,58 @@ export function maskApiKey(value: string): string {
  *   掩码带 `aria-hidden`：它只是给眼睛看的确认，不该混进字段的可读名。
  */
 export function ApiKeyInput({
-  value, onValueChange, placeholder, maxLength = 200, ariaLabel,
+  value, onValueChange, placeholder, maxLength = 200, ariaLabel, disabled = false, allowPaste = false, showMask = true, autoFocusField = false,
 }: {
   value: string
   onValueChange: (value: string) => void
   placeholder?: string
   maxLength?: number
   ariaLabel?: string
+  disabled?: boolean
+  allowPaste?: boolean
+  showMask?: boolean
+  autoFocusField?: boolean
 }) {
   const input = useRef<HTMLInputElement | null>(null)
+  const latestChange = useRef(onValueChange)
+  latestChange.current = onValueChange
+  const lastReported = useRef(value)
+  const pending = useRef(false)
+  const [pasting, setPasting] = useState(false)
+  const [pasteError, setPasteError] = useState(false)
+  const isAndroid = Capacitor.getPlatform() === 'android'
+  const currentValue = useRef(value)
+  currentValue.current = value
+
+  function report(text: string) {
+    if (text === lastReported.current) return
+    lastReported.current = text
+    latestChange.current(text)
+  }
+
+  async function pasteCredential() {
+    const element = input.current
+    if (!element || element.matches(':disabled') || pending.current) return
+    const before = element.value
+    const originalValue = currentValue.current
+    pending.current = true
+    setPasting(true)
+    setPasteError(false)
+    try {
+      const raw = await readCredentialClipboard()
+      if (input.current !== element || element.matches(':disabled') || element.value !== before || currentValue.current !== originalValue) return
+      const text = raw.replace(/[\r\n]/g, '')
+      if (!text.trim() || text.length > maxLength) { setPasteError(true); return }
+      // Replace the whole credential, not the selection: no native selection/menu interaction.
+      element.value = text
+      report(text)
+    } catch {
+      if (input.current === element) setPasteError(true)
+    } finally {
+      pending.current = false
+      if (input.current === element) setPasting(false)
+    }
+  }
 
   useEffect(() => {
     const element = input.current
@@ -52,20 +97,26 @@ export function ApiKeyInput({
     // 有焦点就一个字都不回写：任何回写都可能打断输入法组合，或抹掉刚打的字符。
     if (document.activeElement === element) return
     element.value = value
+    lastReported.current = value
   }, [value])
 
   return (
     <>
       <input
         ref={input}
+        data-focus={autoFocusField ? '' : undefined}
+        disabled={disabled}
+        inputMode="text"
+        autoCapitalize="none"
+        autoCorrect="off"
         type="password"
-        autoComplete="new-password"
+        autoComplete={allowPaste ? "off" : "new-password"}
         spellCheck={false}
         maxLength={maxLength}
         defaultValue={value}
         placeholder={placeholder}
         aria-label={ariaLabel}
-        onChange={event => onValueChange(event.currentTarget.value)}
+        onChange={event => report(event.currentTarget.value)}
         /*
          * 安卓输入法的「粘贴」不一定派发 change：有的实现只改 value 并触发一次 input，
          * 有的连 input 都不发。只挂 onChange 就会出现「粘完值还在 DOM 里、state 还是空」
@@ -73,16 +124,20 @@ export function ApiKeyInput({
          * 这里三条都补上：input 直接同步；paste 延迟到 WebView 写完 value 再读一次；
          * 组合输入结束时也同步一次。
          */
-        onInput={event => onValueChange(event.currentTarget.value)}
+        onInput={event => report(event.currentTarget.value)}
+        onContextMenu={event => { if (allowPaste && isAndroid) event.preventDefault() }}
         onPaste={() => {
           window.setTimeout(() => {
             const element = input.current
-            if (element !== null) onValueChange(element.value)
+            if (element !== null && !element.matches(':disabled')) report(element.value)
           }, 0)
         }}
-        onCompositionEnd={event => onValueChange(event.currentTarget.value)}
+        onCompositionEnd={event => report(event.currentTarget.value)}
+        onBlur={event => { if (allowPaste) report(event.currentTarget.value) }}
       />
-      {value !== '' && (
+      {allowPaste && <button type="button" className="button button-secondary credential-paste" disabled={disabled || pasting} onClick={() => void pasteCredential()}>{t('粘贴密钥')}</button>}
+      {pasteError && <small role="status">{t('无法粘贴，请复制有效密钥后重试。')}</small>}
+      {showMask && value !== '' && (
         <small className="api-key-mask" aria-hidden="true">{t('已输入 {0}', maskApiKey(value))}</small>
       )}
     </>

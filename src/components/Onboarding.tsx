@@ -1,5 +1,6 @@
 import { Capacitor } from '@capacitor/core'
 import { Sheet } from '../personal/Sheet'
+import { ApiKeyInput } from './ApiKeyInput'
 import { useRef, useState } from 'react'
 import { t, useLanguage, saveLanguage } from '../i18n'
 import { ArrowRight, BookOpen, KeyRound, MessageCircle, Sparkles, X } from 'lucide-react'
@@ -41,10 +42,10 @@ export function Onboarding({
   const language = useLanguage()
   const [saving, setSaving] = useState(false)
   const [saveFailed, setSaveFailed] = useState(false)
-  const [keyLength, setKeyLength] = useState(0)
-  const [keyCleaned, setKeyCleaned] = useState(false)
+  const [rawKey, setRawKey] = useState('')
+  const normalizedKey = normalizeApiKey(rawKey)
+  const keyCleaned = normalizedKey !== rawKey
   const [showKey, setShowKey] = useState(false)
-  const keyInput = useRef<HTMLInputElement | null>(null)
   const savePending = useRef(false)
 
   const keyConfiguredHere = settings?.configuredModelProviders.includes('deepseek') === true
@@ -56,15 +57,9 @@ export function Onboarding({
     configuredModelProviders: [],
   }
 
-  const syncApiKey = (input: HTMLInputElement): void => {
-    const normalized = normalizeApiKey(input.value)
-    setKeyLength(normalized.length)
-    setKeyCleaned(normalized !== input.value)
-  }
-
   const saveModelSettings = async (): Promise<void> => {
     if (busy !== null || savePending.current || settings === null || onSaveSettings === undefined) return
-    const apiKey = normalizeApiKey(keyInput.current?.value ?? '')
+    const apiKey = normalizedKey
     if (apiKey === '') return
     savePending.current = true
     setSaving(true)
@@ -72,9 +67,7 @@ export function Onboarding({
     try {
       const saved = await onSaveSettings({ ...baseSettings, providerApiKeys: { deepseek: apiKey } })
       if (saved) {
-        if (keyInput.current !== null) keyInput.current.value = ''
-        setKeyLength(0)
-        setKeyCleaned(false)
+        setRawKey('')
         onDone()
       } else setSaveFailed(true)
     } catch {
@@ -86,38 +79,18 @@ export function Onboarding({
   }
 
   const keyField = (
-    <input
-      ref={keyInput}
-      data-focus=""
-      disabled={saving}
-      type="password"
-      inputMode="text"
-      autoComplete="off"
-      autoCapitalize="none"
-      autoCorrect="off"
-      spellCheck={false}
-      enterKeyHint="done"
-      maxLength={512}
-      placeholder={t('粘贴 API Key')}
-      onChange={event => syncApiKey(event.currentTarget)}
-      onInput={event => syncApiKey(event.currentTarget)}
-      onPaste={() => {
-        window.setTimeout(() => {
-          if (keyInput.current !== null) syncApiKey(keyInput.current)
-        }, 0)
-      }}
-      onCompositionEnd={event => syncApiKey(event.currentTarget)}
-      onBlur={event => syncApiKey(event.currentTarget)}
-    />
+    <ApiKeyInput value={rawKey} onValueChange={setRawKey} ariaLabel="DeepSeek API Key"
+      allowPaste showMask={false} autoFocusField disabled={saving} maxLength={512}
+      placeholder={t('粘贴 API Key')} />
   )
-  const canSave = busy === null && !saving && settings !== null && onSaveSettings !== undefined && keyLength > 0
+  const canSave = busy === null && !saving && settings !== null && onSaveSettings !== undefined && normalizedKey.length > 0
   if (connectOnly) {
     const en = language === 'en'
     return <Sheet title={en ? 'Connect DeepSeek' : '开启智能对话'} onClose={onDone} busy={saving}>
       <form className="tide-form" onSubmit={event => { event.preventDefault(); void saveModelSettings() }}>
         <p>{en ? 'DeepSeek processes your messages and charges by usage. Notes and reminders work offline.' : '对话由 DeepSeek 处理，按用量计费。随手记和提醒可以离线使用。'}</p>
         {Capacitor.isNativePlatform() ? <>
-          <label><span>DeepSeek API Key</span>{keyField}</label>
+          <div className="credential-field"><span>DeepSeek API Key</span>{keyField}</div>
           {saveFailed && <p role="alert">{t('未能保存配置，输入已保留，请重试。')}</p>}
           <button type="submit" className="tide-cta" disabled={!canSave}>{saving ? (en ? 'Saving…' : '正在保存…') : (en ? 'Save and continue' : '保存并继续')}</button>
         </> : <p>{en ? 'Connect from the Android app. This preview does not save API keys.' : '请在安卓客户端连接。网页预览不保存密钥。'}</p>}
@@ -154,10 +127,10 @@ export function Onboarding({
         {showKey && (
           <form className="onboarding-body" onSubmit={event => { event.preventDefault(); void saveModelSettings() }}>
             <p>{language === 'en' ? 'Use your own DeepSeek service. Messages you send go to DeepSeek and may incur charges.' : '连接你自己的 DeepSeek 服务。发送的对话会交给 DeepSeek 处理，按实际用量计费。'}</p>
-            <label className="field">
+            <div className="field">
               <span>DeepSeek API Key</span>
               {keyField}
-            </label>
+            </div>
             {keyCleaned && <p className="onboarding-status">{t('已自动去掉空格、换行与引号。')}</p>}
             <button className="button button-primary" type="submit" disabled={!canSave}>
               <KeyRound size={18} />{t('保存 API Key')}

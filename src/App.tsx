@@ -2382,9 +2382,12 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
               )
             })}
           </div>
-          <label className="field">
+          <div className="field">
             <span>{selectedProviderOption.label} API Key · {selectedProviderOption.environmentVariable}</span>
             <ApiKeyInput
+              key={selectedProvider}
+              allowPaste
+              ariaLabel={`${selectedProviderOption.label} API Key · ${selectedProviderOption.environmentVariable}`}
               placeholder={settings.harnessConfiguredModelProviders?.includes(selectedProvider) === true
                 && (!settings.configuredModelProviders.includes(selectedProvider) || clearedProviders.includes(selectedProvider))
                 ? t("已在 Harness 中配置，留空保持不变")
@@ -2405,7 +2408,7 @@ function SettingsScreen({ accessibility, busy, diagnostic, draft, keepAlive, loa
                 invalidateCatalog(selectedProvider)
               }}
             />
-          </label>
+          </div>
           <div className="credential-actions">
             <button
               className="button button-primary compact-button"

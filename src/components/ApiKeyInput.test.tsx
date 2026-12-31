@@ -1,6 +1,11 @@
-import { fireEvent, render, screen } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { FormEvent } from 'react'
+import { Capacitor } from '@capacitor/core'
 import { ApiKeyInput, maskApiKey } from './ApiKeyInput'
+
+const clipboard = vi.hoisted(() => vi.fn<() => Promise<string>>())
+vi.mock('../platform/native', () => ({ readCredentialClipboard: clipboard }))
 
 /**
  * 密钥框必须是非受控的：Android 输入法在组合态（拼音/联想）里每敲一个字都会触发 change，
@@ -81,5 +86,92 @@ describe('ApiKeyInput 掩码提示', () => {
 
     rerender(<ApiKeyInput value="" onValueChange={() => {}} />)
     expect(screen.queryByText(/已输入/)).not.toBeInTheDocument()
+  })
+})
+
+describe('API key clipboard workaround', () => {
+  beforeEach(() => { clipboard.mockReset() })
+
+  it('pastes a masked key without submitting or opening the native menu', async () => {
+    clipboard.mockResolvedValue('unit-test-key-123')
+    const onValueChange = vi.fn()
+    const submit = vi.fn((e: FormEvent) => e.preventDefault())
+    const { container } = render(<form onSubmit={submit}><ApiKeyInput value="" onValueChange={onValueChange} allowPaste /></form>)
+    expect(clipboard).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: '粘贴密钥' }))
+    await waitFor(() => expect(onValueChange.mock.calls).toEqual([['unit-test-key-123']]))
+    expect(inputOf(container)).toHaveAttribute('type', 'password')
+    expect(inputOf(container)).toHaveValue('unit-test-key-123')
+    expect(submit).not.toHaveBeenCalled()
+    expect(screen.queryByText('unit-test-key-123')).not.toBeInTheDocument()
+  })
+
+  it.each(['', '   ', 'x'.repeat(201)])('preserves existing input for unusable clipboard text', async raw => {
+    clipboard.mockResolvedValue(raw)
+    const onValueChange = vi.fn()
+    const { container } = render(<ApiKeyInput value="existing" onValueChange={onValueChange} allowPaste />)
+    fireEvent.click(screen.getByRole('button', { name: '粘贴密钥' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('无法粘贴')
+    expect(inputOf(container)).toHaveValue('existing')
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('suppresses context menu only on Android API key fields', () => {
+    const platform = vi.spyOn(Capacitor, 'getPlatform').mockReturnValue('android')
+    try {
+      const { container, rerender } = render(<ApiKeyInput value="" onValueChange={() => {}} allowPaste />)
+      expect(fireEvent.contextMenu(inputOf(container))).toBe(false)
+      rerender(<ApiKeyInput value="" onValueChange={() => {}} />)
+      expect(fireEvent.contextMenu(inputOf(container))).toBe(true)
+      platform.mockReturnValue('web')
+      rerender(<ApiKeyInput value="" onValueChange={() => {}} allowPaste />)
+      expect(fireEvent.contextMenu(inputOf(container))).toBe(true)
+      expect(clipboard).not.toHaveBeenCalled()
+    } finally { platform.mockRestore() }
+  })
+
+  it('handles clipboard access failure without clearing the key', async () => {
+    clipboard.mockRejectedValue(new Error('denied'))
+    const onValueChange = vi.fn()
+    const { container } = render(<ApiKeyInput value="existing" onValueChange={onValueChange} allowPaste />)
+    fireEvent.click(screen.getByRole('button', { name: '粘贴密钥' }))
+    expect(await screen.findByRole('status')).toHaveTextContent('无法粘贴')
+    expect(inputOf(container)).toHaveValue('existing')
+    expect(onValueChange).not.toHaveBeenCalled()
+  })
+
+  it('does not overwrite new typing while clipboard read is pending', async () => {
+    let resolve!: (value: string) => void
+    clipboard.mockReturnValue(new Promise(r => { resolve = r }))
+    const onValueChange = vi.fn()
+    const { container } = render(<ApiKeyInput value="" onValueChange={onValueChange} allowPaste />)
+    fireEvent.click(screen.getByRole('button', { name: '粘贴密钥' }))
+    fireEvent.input(inputOf(container), { target: { value: 'new-typing' } })
+    await act(() => { resolve('old-clipboard'); return Promise.resolve() })
+    expect(inputOf(container)).toHaveValue('new-typing')
+    expect(onValueChange.mock.calls).toEqual([['new-typing']])
+  })
+
+  it('ignores clipboard results after switching provider', async () => {
+    let resolve!: (value: string) => void
+    clipboard.mockReturnValue(new Promise(r => { resolve = r }))
+    const first = vi.fn(), second = vi.fn()
+    const { container, rerender } = render(<ApiKeyInput key="first" value="" onValueChange={first} allowPaste />)
+    fireEvent.click(screen.getByRole('button', { name: '粘贴密钥' }))
+    rerender(<ApiKeyInput key="second" value="" onValueChange={second} allowPaste />)
+    await act(() => { resolve('old-provider-key'); return Promise.resolve() })
+    expect(inputOf(container)).toHaveValue('')
+    expect(first).not.toHaveBeenCalled()
+    expect(second).not.toHaveBeenCalled()
+  })
+
+  it('allows normal input and delayed native paste events without a duplicate callback', async () => {
+    const onValueChange = vi.fn()
+    const { container } = render(<ApiKeyInput value="" onValueChange={onValueChange} allowPaste />)
+    const input = inputOf(container)
+    fireEvent.paste(input)
+    fireEvent.input(input, { target: { value: 'unit-test-key' } })
+    await act(async () => { await new Promise(r => setTimeout(r, 5)) })
+    expect(onValueChange.mock.calls).toEqual([['unit-test-key']])
   })
 })

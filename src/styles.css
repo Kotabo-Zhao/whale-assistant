@@ -1664,6 +1664,17 @@ button:disabled {
   background: var(--surface);
 }
 
+.credential-paste {
+  align-self: flex-start;
+  min-height: 40px;
+}
+
+.credential-field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
 .credential-actions {
   display: flex;
   justify-content: flex-end;

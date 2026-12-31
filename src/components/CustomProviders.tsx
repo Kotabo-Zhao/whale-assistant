@@ -220,7 +220,9 @@ export function CustomProviders({
         <AlertTriangle size={18} aria-hidden="true" />
         <div><span>{t('HTTP 连接不安全：API Key 和请求内容可能以明文传输，建议改用 HTTPS。')}</span></div>
       </div>}
-      <label className="field"><span>{provider.name || provider.id} API Key</span><ApiKeyInput
+      <div className="field"><span>{provider.name || provider.id} API Key</span><ApiKeyInput
+        key={provider.id}
+        allowPaste
         ariaLabel={`${provider.name || provider.id} API Key`}
         value={credentials[provider.id] ?? ''}
         placeholder={harnessConfigured.includes(provider.id) && (!configured.includes(provider.id) || cleared.includes(provider.id))
@@ -236,7 +238,7 @@ export function CustomProviders({
           onClear(cleared.filter(id => id !== provider.id))
           invalidate(cardKey)
           forgetResult(cardKey)
-        }} /></label>
+        }} /></div>
       <div className="credential-actions">
         {onTestConnectivity && (
           <button

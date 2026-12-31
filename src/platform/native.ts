@@ -125,6 +125,7 @@ import {
 } from './validation'
 
 interface NativeRuntimePlugin {
+  readCredentialClipboard(): Promise<{ text?: string }>
   whaleNativeChat(request: { message: string; history?: Array<{ role: 'user' | 'assistant'; text: string; modelText?: string; local?: boolean }>; sessionId?: string; requestId?: string; images?: string[]; clientTurnIndex?: number; rebuildHistory?: boolean; lastAssistantTurnId?: string; resetSession?: boolean; thinkingEffort?: 'none' | 'low' | 'high' | 'max' }): Promise<{ reply: string; steps: Array<{ tool: string; label: string; ok: boolean; durationMs: number }>; model: string; elapsedMs: number; mode: string; suggestions?: string[]; cancelled?: boolean; compressionRatio?: number; savedChars?: number; cacheHitRatio?: number; prefixFresh?: boolean; approvals?: Array<{ id: string; state: string }>; ok?: boolean; reset?: boolean }>
   getThinkingEffort(): Promise<{ effort: 'none' | 'low' | 'high' | 'max'; saved?: boolean }>
   setThinkingEffort(options: { effort: ThinkingPreference }): Promise<{ effort: ThinkingPreference }>
@@ -323,6 +324,15 @@ interface NativeRuntimePlugin {
 
 const MAX_TERMINAL_INPUT_BYTES = 256 * 1024
 const NativeRuntime = registerPlugin<NativeRuntimePlugin>('MobileRuntime')
+
+/** User-initiated only; never log or persist clipboard contents here. */
+export async function readCredentialClipboard(): Promise<string> {
+  if (Capacitor.isNativePlatform()) {
+    const result = await NativeRuntime.readCredentialClipboard()
+    return typeof result.text === 'string' ? result.text : ''
+  }
+  return navigator.clipboard?.readText ? navigator.clipboard.readText() : ''
+}
 
 function validatedListener<T>(validator: (value: unknown) => T, listener: (event: T) => void): (event: T) => void {
   return event => {

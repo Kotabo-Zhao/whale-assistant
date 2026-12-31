@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Mic } from 'lucide-react'
 import { t, useLanguage } from '../i18n'
+import { ApiKeyInput } from './ApiKeyInput'
 import { runtimeBridge } from '../platform/native'
 import type { WhaleVoiceConfig } from '../platform/types'
 
@@ -219,10 +220,10 @@ export function VoiceOptions() {
           <span>{voice.tinyAsrReady ? (en ? 'Model installed' : '模型已安装') : (en ? 'Download ~38 MB once' : '首次下载约 38 MB')}</span>
         </div>}
         <div className="whale-voice-row">
-          <input type="password" autoComplete="off" value={key} disabled={busy}
-            aria-label={en ? 'Voice API key' : '语音 API Key'}
+          <ApiKeyInput allowPaste showMask={false} value={key} disabled={busy}
+            ariaLabel={en ? 'Voice API key' : '语音 API Key'} maxLength={512}
             placeholder={voice?.configured ? (en ? 'Configured · enter to replace' : '已配置，输入新密钥可更换') : 'SiliconFlow API Key'}
-            onChange={event => setKey(event.target.value)}/>
+            onValueChange={setKey}/>
           <button type="button" className="whale-perm-chip" disabled={busy || !key.trim()}
             onClick={() => void saveKey()}>{en ? 'Save' : '保存'}</button>
         </div>

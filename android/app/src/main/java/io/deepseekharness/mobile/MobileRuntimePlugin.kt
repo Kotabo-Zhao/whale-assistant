@@ -402,6 +402,29 @@ class MobileRuntimePlugin : Plugin() {
         private val AUTOMATION_RULE_ID = Regex("^[A-Za-z0-9._-]{1,64}$")
     }
 
+    /** Only an explicit paste button in the trusted local settings UI calls this. */
+    @PluginMethod
+    fun readCredentialClipboard(call: PluginCall) {
+        val host = activity ?: run { call.reject("Clipboard unavailable", "CLIPBOARD_UNAVAILABLE"); return }
+        host.runOnUiThread {
+            if (host.isFinishing || host.isDestroyed || !host.hasWindowFocus()) {
+                call.reject("Clipboard unavailable", "CLIPBOARD_UNAVAILABLE")
+                return@runOnUiThread
+            }
+            try {
+                // Plain text only: never dereference clipboard URIs or access a provider.
+                val clipboard = host.getSystemService(android.content.ClipboardManager::class.java)
+                val clip = clipboard?.primaryClip
+                val text = if (clip != null && clip.itemCount > 0) clip.getItemAt(0).text?.toString().orEmpty() else ""
+                if (text.length > 4096) call.reject("Clipboard text too long", "CLIPBOARD_TOO_LONG")
+                else call.resolve(JSObject().put("text", text))
+            } catch (_: Exception) {
+                // Never include clipboard contents or vendor exception details in logs or errors.
+                call.reject("Clipboard unavailable", "CLIPBOARD_UNAVAILABLE")
+            }
+        }
+    }
+
     /** 权限：应用内桥接；校验语言白名单；仅返回保存结果，不返回私有配置。 */
     @PluginMethod
     fun setAppLanguage(call: PluginCall) {

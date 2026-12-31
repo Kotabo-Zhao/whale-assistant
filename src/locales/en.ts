@@ -1064,6 +1064,8 @@ export const english: Readonly<Record<string, string>> = {
   "开始对话前需登录 DeepSeek 账号、保存一份 API Key，或在下方「自定义供应商」里填好第三方接口。若状态尚未同步，或凭据来自 Harness 的其他来源，可以直接打开。": "Before chatting, sign in to DeepSeek, save an API key, or fill in a third-party endpoint under 自定义供应商 (custom providers) below. If the status has not synced yet or the credential comes from another Harness source, you can open it directly.",
   "用第三方接口？这步可以跳过，装好环境后在「设置 → 模型供应商 → 自定义供应商」里填 Base URL 与密钥。": "Using a third-party API? You can skip this step; after the runtime is installed, fill in the Base URL and key under Settings → Model providers → Custom providers.",
   "开始对话前需登录 DeepSeek 账号或保存一份模型 API Key。": "Before chatting, sign in to DeepSeek or save a model API key.",
+  "粘贴密钥": "Paste key",
+  "无法粘贴，请复制有效密钥后重试。": "Could not paste. Copy a valid key and try again.",
   "粘贴 API Key": "Paste the API key",
   "DeepSeek 账号": "DeepSeek account",
   "已登录，可使用账号模型": "Signed in; account models are available",
